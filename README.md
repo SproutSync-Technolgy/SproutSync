@@ -70,7 +70,7 @@ Licensing remains a team decision; no open-source license is assumed.
 The [December prototype rollout](docs/prototype-rollout.md) records the latest
 source audit, phased tasks, branch strategy, acceptance evidence and remaining
 design/workflow work. [Published stores and role access](docs/store-and-role-access.md)
-documents public buyer projections, staff permissions and migration 0025.
+documents public buyer projections, staff permissions and migrations 0025–0026.
 
 For a complete explanation of implemented features and proposed additions, read
 the [feature guide](docs/feature-guide.md). The [MVP readiness assessment](docs/mvp-readiness.md)

@@ -123,6 +123,7 @@
   .app-sidebar .workspace-nav-item { color:#dcebe1; }
   .app-sidebar .workspace-nav-item.selected { color:#d4f27a; }
   .app-sidebar .workspace-nav-item:hover { color:white; background:#ffffff12; }
+  .app-sidebar .workspace-nav-item.selected:hover { color:#d4f27a; }
   .app-sidebar .workspace-nav-section-toggle:hover { color:white; }
   .app-sidebar .workspace-nav-highlight { background:#ffffff12; box-shadow:none; }
   .app-sidebar .app-brand { color:white; }
