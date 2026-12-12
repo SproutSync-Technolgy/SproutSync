@@ -157,13 +157,17 @@ focused branch from the resulting main, the owner below and its acceptance gate.
 - Initial public frontend: production build and typecheck passed; four isolated
   public browser journeys passed (desktop images, directory/contact flow,
   empty/error/private states, mobile layout/keyboard navigation).
-- API suite: 158 tests passed before the additional grant-identity regression;
-  affected authorization/telemetry suites and that regression are checked again
-  after the final changes. Ruff passed.
+- API suite: 159 tests passed after the grant-identity and batched directory
+  review fixes. Ruff passed, including the rollback-only PostgreSQL harness.
 - Actual hosted PostgreSQL: `scripts/verify_store_rbac.py` passed with 0025 inside
   an outer rollback transaction. It verified owner/role checks, anonymous table
   denial, public contact projection, ratings, moderation retention and inactive
   denial; schema revision and table presence were restored. No persistent
   migration or real-user role changes were made by that check.
 - Repository inventory, seven setup tests and five dependency tests passed.
-- Final browser/build/remote integration results remain to be recorded.
+- Authenticated/public browser regression: the broad run passed 39 of 42 checks;
+  three stale telemetry selectors were corrected to assert accessible readings
+  and the current empty message. All eight affected telemetry/navigation/store
+  checks then passed. This establishes all 42 cases across the run and reruns.
+- Connected frontend production build passed. Final direct-store/pagination and
+  remote integration results remain to be recorded.
