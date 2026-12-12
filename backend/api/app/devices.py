@@ -602,7 +602,7 @@ def live_devices(
         owners = select(EvaluatorAccess.owner_id).where(
             or_(
                 EvaluatorAccess.evaluator_id == user.id,
-                EvaluatorAccess.evaluator_email == user.email.lower(),
+                (EvaluatorAccess.evaluator_id.is_(None)) & (EvaluatorAccess.evaluator_email == user.email.lower()),
             )
         )
         query = query.where(Device.owner_id.in_(owners))
