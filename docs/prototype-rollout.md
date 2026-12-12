@@ -175,4 +175,9 @@ focused branch from the resulting main, the owner below and its acceptance gate.
   Together with the authenticated cases this covers 44 distinct browser checks.
 - Permanent migration application is awaiting identification of the intended
   database target. The checkout's existing data was not migrated by validation.
-- Remote integration results remain to be recorded.
+- Selected sidebar contrast was checked after section animation completed;
+  selected/hovered items retain the lime accent and the focused browser case
+  passed. Public/sign-in and role/store screenshots were inspected locally.
+- Delivery uses non-forced atomic pushes of the plan, frontend, backend and
+  merged main refs. `origin/main` had no concurrent commits at the final fetch.
+  Push completion must be verified against remote commit IDs.
