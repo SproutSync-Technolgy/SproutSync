@@ -62,6 +62,10 @@ list can correctly mean that no records are granted to the current user.
 
 API_TAGS = [
     {
+        "name": "marketplace",
+        "description": "Anonymous published storefronts, own-grower listing management and audited administrator moderation. Public routes never expose private user profiles.",
+    },
+    {
         "name": "health",
         "description": "Public liveness and database/schema readiness. Start here after deployment.",
     },

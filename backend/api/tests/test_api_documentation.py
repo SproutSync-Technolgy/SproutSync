@@ -30,7 +30,7 @@ def test_swagger_and_canonical_openapi_contract():
         for operation in methods.values():
             operation_ids.append(operation["operationId"])
             assert len(operation["description"]) > 120, path
-            if path in ("/api/v1/health", "/api/v1/ready"):
+            if path in ("/api/v1/health", "/api/v1/ready") or path.startswith("/api/v1/public/stores"):
                 assert not operation.get("security")
             else:
                 assert operation["security"] == [{"SupabaseSession": []}]

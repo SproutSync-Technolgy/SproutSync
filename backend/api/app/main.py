@@ -21,6 +21,8 @@ from app.config import settings
 from app.db import get_db
 from app.models import AccessRequest, ActivityLog, Batch, Device, EvaluatorAccess, TelemetryReading, User
 from app.devices import router as device_router
+from app.marketplace import router as marketplace_router
+from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
 from app.api_documentation import API_DESCRIPTION, API_TAGS, install_openapi_docs
 from app.docs_portal import install_docs_portal
@@ -62,6 +64,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(device_router)
+app.include_router(marketplace_router)
 
 
 def require_operator(user: User = Depends(get_current_user)) -> User:
@@ -69,6 +72,25 @@ def require_operator(user: User = Depends(get_current_user)) -> User:
     if user.role not in ("operator", "admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Operator access required")
     return user
+
+
+require_grower = require_permission("batches.manage")
+
+
+@app.get("/api/v1/auth/capabilities", tags=["auth"])
+def auth_capabilities(user: User = Depends(get_current_user)):
+    """Return canonical application capabilities for the verified active session.
+
+    Legacy superadmin accounts map to administrator permissions. Unknown and
+    inactive identities receive no capabilities. Resource ownership and evaluator
+    grants remain additional requirements on every protected operation.
+    """
+    role = canonical_role(user.role)
+    return {
+        "role": role,
+        "permissions": sorted(PERMISSIONS.get(role, ())) if user.is_active else [],
+        "scope": "fleet" if role == "admin" else "own" if role == "operator" else "granted" if role == "evaluator" else "public",
+    }
 
 
 def require_superadmin(user: User = Depends(get_current_user)) -> User:
@@ -303,7 +325,7 @@ def list_batches(
     elif user.role == "evaluator":
         owners = db.scalars(
             text(
-                "SELECT owner_id FROM evaluator_access WHERE evaluator_id = :uid OR evaluator_email = :email"
+                "SELECT owner_id FROM evaluator_access WHERE evaluator_id = :uid OR (evaluator_id IS NULL AND lower(evaluator_email) = :email)"
             ),
             {"uid": user.id, "email": user.email.lower()},
         ).all()
@@ -329,10 +351,10 @@ def list_batches(
 )
 def create_batch(
     payload: BatchCreateRequest,
-    user: User = Depends(require_operator),
+    user: User = Depends(require_grower),
     db: Session = Depends(get_db),
 ) -> BatchResponse:
-    """Create a production batch (operator/admin/superadmin).
+    """Create a production batch (owning operator only).
 
     Saves a real batch owned by the caller and returns 201. Replace the example
     code and dates with actual batch details; include timezone offsets in dates.
@@ -351,13 +373,13 @@ def create_batch(
 def update_batch(
     batch_id: int,
     payload: BatchUpdateRequest,
-    user: User = Depends(require_operator),
+    user: User = Depends(require_grower),
     db: Session = Depends(get_db),
 ) -> BatchResponse:
-    """Update a batch owned by the caller (operator/admin/superadmin).
+    """Update a batch owned by the caller (operator only).
 
     Only submitted fields change. Ownership cannot be transferred here. Even an
-    elevated admin must own the target batch; missing/foreign batches return 404.
+    operator must own the target batch; missing/foreign batches return 404.
     Stage/status changes are persisted and do not command hardware.
     """
     query = select(Batch).where(Batch.id == batch_id)
@@ -380,12 +402,12 @@ def update_batch(
 )
 def archive_batch(
     batch_id: int,
-    user: User = Depends(require_operator),
+    user: User = Depends(require_grower),
     db: Session = Depends(get_db),
 ) -> BatchResponse:
-    """Archive the caller's batch without deleting its history (operator/admin/superadmin).
+    """Archive the caller's batch without deleting its history (operator only).
 
-    Sets status to archived and returns the saved batch. Even an elevated admin
+    Sets status to archived and returns the saved batch. The operator
     must own the target batch. Missing or foreign batch returns 404; repeating
     the operation keeps it archived. No physical hardware action is sent.
     """

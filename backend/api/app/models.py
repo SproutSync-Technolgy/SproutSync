@@ -4,6 +4,7 @@ from datetime import datetime
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Float, ForeignKey, ForeignKeyConstraint, Index, Integer, String, UniqueConstraint, Uuid, func, text
 from uuid import UUID
+from uuid import uuid4
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -36,6 +37,48 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     sessions: Mapped[list["SessionRecord"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class StoreListing(Base):
+    """A grower's intentionally public store, private until publication."""
+
+    __tablename__ = "store_listings"
+    __table_args__ = (
+        CheckConstraint("price_per_kg > 0 and price_per_kg <= 1000000", name="store_price_check"),
+        CheckConstraint("min_order_kg > 0 and min_order_kg <= 10000", name="store_minimum_check"),
+        CheckConstraint("availability in ('available','limited','sold_out')", name="store_availability_check"),
+        CheckConstraint("moderation in ('visible','hidden')", name="store_moderation_check"),
+        CheckConstraint("photo_key in ('harvest','growing','early','packed','market')", name="store_photo_check"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    store_name: Mapped[str] = mapped_column(String(120))
+    city: Mapped[str] = mapped_column(String(120))
+    pickup: Mapped[str] = mapped_column(String(240))
+    hours: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    price_per_kg: Mapped[float] = mapped_column(Float)
+    min_order_kg: Mapped[float] = mapped_column(Float)
+    availability: Mapped[str] = mapped_column(String(16), default="sold_out", server_default="sold_out")
+    next_harvest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    contact_phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    contact_email: Mapped[str] = mapped_column(String(320), default="", server_default="")
+    description: Mapped[str] = mapped_column(String(2000), default="", server_default="")
+    photo_key: Mapped[str] = mapped_column(String(16), default="harvest", server_default="harvest")
+    published: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    moderation: Mapped[str] = mapped_column(String(16), default="visible", server_default="visible")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StoreModeration(Base):
+    """Private, attributable store moderation history."""
+
+    __tablename__ = "store_moderation"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    store_id: Mapped[str] = mapped_column(ForeignKey("store_listings.id", ondelete="RESTRICT"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    moderation: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class SessionRecord(Base):

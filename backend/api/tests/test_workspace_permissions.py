@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from app.auth import get_current_user
 from app.db import Base, get_db
 from app.main import app
-from app.models import Batch, EvaluatorAccess, User
+from app.models import Batch, Device, EvaluatorAccess, User
 
 
 @pytest.fixture
@@ -84,6 +84,18 @@ def test_evaluator_cannot_mutate_batches(workspace):
         ).status_code
         == 403
     )
+
+
+def test_email_match_cannot_override_a_grant_bound_to_another_identity(workspace):
+    client, db, operator, evaluator, other, batch = workspace
+    db.add(EvaluatorAccess(owner_id=operator.id, evaluator_id=other.id, evaluator_email=evaluator.email))
+    db.add(Device(owner_id=operator.id, name="Private chamber", serial_number="GRANT-IDENTITY-TEST"))
+    db.commit()
+    app.dependency_overrides[get_current_user] = lambda: evaluator
+    assert client.get("/api/v1/batches").json() == []
+    snapshot = client.get("/api/v1/devices/live")
+    assert snapshot.status_code == 200
+    assert snapshot.json()["devices"] == []
     assert client.post(f"/api/v1/batches/{batch.id}/archive").status_code == 403
     db.refresh(batch)
     assert batch.stage == "soaking" and batch.status == "active"
