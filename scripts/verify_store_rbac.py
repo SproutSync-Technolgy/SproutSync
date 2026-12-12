@@ -24,15 +24,18 @@ def verify():
         connection.rollback()
         transaction = connection.begin()
         try:
-            if original == "0024_telemetry_history_compat":
-                path = Path(__file__).resolve().parents[1] / "backend/api/migrations/versions/0025_store_rbac.py"
-                spec = importlib.util.spec_from_file_location("store_migration", path)
+            current = original
+            for name in ("0025_store_rbac", "0026_store_directory"):
+                path = Path(__file__).resolve().parents[1] / f"backend/api/migrations/versions/{name}.py"
+                spec = importlib.util.spec_from_file_location(name, path)
                 migration = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(migration)
-                with Operations.context(MigrationContext.configure(connection)):
-                    migration.upgrade()
-            elif original != "0025_store_rbac":
-                raise RuntimeError("Validation requires database revision 0024 or 0025; no changes committed")
+                if current == migration.down_revision:
+                    with Operations.context(MigrationContext.configure(connection)):
+                        migration.upgrade()
+                    current = migration.revision
+            if current != "0026_store_directory":
+                raise RuntimeError("Validation requires database revision 0024, 0025 or 0026; no changes committed")
 
             actors = {}
             for role in ("operator", "other", "evaluator", "pending", "admin", "superadmin"):
@@ -93,6 +96,7 @@ def verify():
             role_as("anon")
             denied("select * from public.store_listings")
             denied("select * from public.store_moderation")
+            denied("select * from public.published_store_projection")
             denied("select public.own_store_listing()")
             denied(save, {"listing": json.dumps(listing)})
             # Synthetic fixture may follow existing names; request its stable sorted page.
@@ -103,6 +107,9 @@ def verify():
             assert public_store["rating_average"] == 4 and public_store["rating_count"] == 1
             assert not {"owner_id", "moderation", "published", "google_subject", "email"} & public_store.keys()
             assert public_store["contact_email"] == "public-contact@example.invalid"
+            detail = connection.scalar(text("select public.public_store_details(:id)"), {"id": store_id})
+            assert detail == public_store
+            assert connection.scalar(text("select public.public_store_details('not-a-store')")) is None
 
             role_as("admin")
             connection.execute(text("select public.moderate_store_listing(:id,'hidden','Synthetic moderation review')"), {"id": store_id})
@@ -111,6 +118,7 @@ def verify():
             denied("select public.moderate_store_listing(:id,'visible','Unauthorized restoration')", {"id": store_id})
             role_as("anon")
             assert not any(s["id"] == store_id for s in connection.scalar(text("select public.public_store_directory(100,0)")))
+            assert connection.scalar(text("select public.public_store_details(:id)"), {"id": store_id}) is None
 
             connection.exec_driver_sql("RESET ROLE")
             connection.execute(text("update public.users set is_active=false where id=:id"), {"id": actors["operator"][0]})

@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -103,18 +103,23 @@ def public_query():
     )
 
 
-def public_response(db: Session, listing: StoreListing) -> PublicListingResponse:
-    response = PublicListingResponse.model_validate(listing)
-    # Only independent evaluator records contribute. No private identity leaves here.
-    aggregate = db.execute(text("""
-        select round(avg(e.rating), 1), count(e.id)
+def public_ratings(db: Session, owner_ids: list[int]) -> dict[int, tuple[float | None, int]]:
+    if not owner_ids:
+        return {}
+    rows = db.execute(text("""
+        select b.owner_id, round(avg(e.rating), 1), count(e.id)
         from evaluations e join batches b on b.id=e.batch_id
         join users u on u.id=e.evaluator_id
-        where b.owner_id=:owner and u.role='evaluator' and u.is_active=true
-          and e.evaluator_id<>b.owner_id
-    """), {"owner": listing.owner_id}).one()
-    response.rating_average = float(aggregate[0]) if aggregate[0] is not None else None
-    response.rating_count = aggregate[1]
+        where b.owner_id in :owners and u.role='evaluator' and u.is_active=true
+          and e.evaluator_id<>b.owner_id group by b.owner_id
+    """).bindparams(bindparam("owners", expanding=True)), {"owners": owner_ids})
+    return {row[0]: (float(row[1]) if row[1] is not None else None, row[2]) for row in rows}
+
+
+def public_response(listing: StoreListing, ratings: dict[int, tuple[float | None, int]]) -> PublicListingResponse:
+    response = PublicListingResponse.model_validate(listing)
+    # Only independent evaluator records contribute. No private identity leaves here.
+    response.rating_average, response.rating_count = ratings.get(listing.owner_id, (None, 0))
     return response
 
 
@@ -130,8 +135,9 @@ def public_stores(
     ratings. Inactive growers, drafts and moderated stores are excluded. Stable
     ordering is by store name and ID; no private operational evidence is returned.
     """
-    rows = db.scalars(public_query().order_by(StoreListing.store_name, StoreListing.id).offset(offset).limit(limit))
-    return [public_response(db, row) for row in rows]
+    rows = db.scalars(public_query().order_by(StoreListing.store_name, StoreListing.id).offset(offset).limit(limit)).all()
+    ratings = public_ratings(db, [row.owner_id for row in rows])
+    return [public_response(row, ratings) for row in rows]
 
 
 @router.get("/public/stores/{store_id}", response_model=PublicListingResponse)
@@ -145,7 +151,7 @@ def public_store(store_id: str, db: Session = Depends(get_db)):
     listing = db.scalar(public_query().where(StoreListing.id == store_id))
     if listing is None:
         raise HTTPException(404, "Store not available")
-    return public_response(db, listing)
+    return public_response(listing, public_ratings(db, [listing.owner_id]))
 
 
 @router.get("/operator/store", response_model=PrivateListingResponse | None)
