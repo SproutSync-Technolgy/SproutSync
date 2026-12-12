@@ -17,6 +17,10 @@ anonymous buyer access enforced at the data boundary.
 - The published HTML is reachable and names bundle `index-EhfOGY_R.js` and
   stylesheet `index-fVh80_9W.css`. Native/browser automation is unavailable in
   this session. HTTP/source inspection is not visual acceptance evidence.
+- Archive SHA-256: `9d960480f19b145a8ade79bd4319ec260dc3dfd22e005f3311479e545e6be161`.
+  The downloaded public bundle contains the archive's home, My trays, Roles &
+  access, Grower approvals and demo-data markers. This confirms matching screen
+  vocabulary, not a byte-identical deployment or a visual comparison.
 - The prototype uses localStorage fixtures, demo credential checks, fake email
   verification, simulated telemetry and client-side mutations. These are design
   demonstrations, not production implementations. Preserve real Supabase Auth,
@@ -116,5 +120,50 @@ hardening should not be undone as a convenience rollback.
 ## Execution record
 
 - Phase 0: source/reference inventory and plan recorded before development.
-- Validation and remaining work will be updated with observed results; no phase
-  is complete solely because its files exist.
+- Phase 1: reused installed dependencies and semantic controls; imported the
+  seven actual referenced images with attribution; applied Figtree/Fraunces and
+  the forest/emerald/lime palette. No dependency installation was needed.
+- Phase 2: implemented public home, process/roles explanation, guest directory,
+  storefront, real sign-in entry points and workspace navigation. Reused working
+  production modules rather than importing simulated localStorage mutations.
+  Existing authenticated screen bodies have not all been rebuilt to the new
+  prototype's detailed layouts.
+- Phase 3: implemented migration 0025, distinct capabilities, grower store
+  persistence, public projection, independent aggregate ratings, private audited
+  moderation and stricter evaluator/production checks. API and hosted RPC/RLS
+  tests cover the important rejected paths. See [store/access contract](store-and-role-access.md).
+- Phase 4: connected own-store editing, administrative moderation, role guide,
+  permitted records/report summaries, deep links and Back/Forward. Validation is
+  recorded below when complete.
+
+## Ordered remaining implementation backlog
+
+These are real follow-up slices, not completed prototype features. Each needs a
+focused branch from the resulting main, the owner below and its acceptance gate.
+
+| ID | Owner / branch | Work and acceptance |
+| --- | --- | --- |
+| SS-PROT-01 | Frontend + backend, staff onboarding slice | Persist requested role, chamber/accreditation proof and review decisions; submitted applications remain pending until an authorized decision; rejected/resubmitted states retain history; real provider email verification and administrator second factor must replace demo codes |
+| SS-PROT-02 | Backend/database + frontend, quality workflow slice | Persist requested → claimed → completed quality checks with evaluator assignment, four criterion scores, discrepancy notes and actor/time; concurrent claims have one winner; revoked grants cannot submit; preserve original telemetry |
+| SS-PROT-03 | Backend/database + frontend, batch traceability slice | Extend current stage records to the prototype's explicit tray occupancy, seed-lot, weighed harvest/rejection and sanitation release; units and unique active-tray constraints must hold under concurrent requests |
+| SS-PROT-04 | Frontend, authenticated visual parity | Rebuild grower/evaluator/admin home and detail layouts section by section using existing live modules; compare requested screens at desktop/mobile; preserve current telemetry freshness and zero/missing distinctions |
+| SS-PROT-05 | Backend + frontend, support and listing reports | Add bounded anonymous abuse intake, moderation cases, support replies and appeals with audit and rate limiting; no fake submission or external delivery acknowledgment |
+| SS-PROT-06 | Backend/operations + frontend, profiles and services | Persist reviewed operating profiles; show actual service/backup evidence; implement backup/restore only with tested recovery and authorized environment targets; no simulated success |
+| SS-PROT-07 | Mobile engineer, `feature/frontend` or focused mobile branch | Apply buyer discovery and staff field-flow parity in Flutter, including persisted guest saves and native contact handoff; validate native builds and device behavior separately |
+| SS-PROT-08 | QA/product owner | Full screen-by-screen comparison against published prototype, accessibility review, role UAT and production rollout. Browser automation cannot substitute for actual hardware/food-process validation |
+
+## Validation evidence
+
+- Initial public frontend: production build and typecheck passed; four isolated
+  public browser journeys passed (desktop images, directory/contact flow,
+  empty/error/private states, mobile layout/keyboard navigation).
+- API suite: 158 tests passed before the additional grant-identity regression;
+  affected authorization/telemetry suites and that regression are checked again
+  after the final changes. Ruff passed.
+- Actual hosted PostgreSQL: `scripts/verify_store_rbac.py` passed with 0025 inside
+  an outer rollback transaction. It verified owner/role checks, anonymous table
+  denial, public contact projection, ratings, moderation retention and inactive
+  denial; schema revision and table presence were restored. No persistent
+  migration or real-user role changes were made by that check.
+- Repository inventory, seven setup tests and five dependency tests passed.
+- Final browser/build/remote integration results remain to be recorded.

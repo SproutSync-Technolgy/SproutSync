@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { MotionConfig } from "motion/react";
 import { supabase } from "./supabase";
-import { PublicHome, Products, SystemPage } from "./components/PublicSite";
+import { PublicHome, Products, SystemPage, RoleEntry } from "./components/PublicSite";
 import { ProtoAuth, type AuthMode } from "./components/ProtoAuth";
 import { PersonalDetails } from "./components/PersonalDetails";
 // import { GoogleVerification } from "./components/GoogleVerification"; // Archived in src/assets/archive/GoogleVerification.archived.tsx
@@ -30,21 +30,19 @@ function SessionRouter() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [authMode, setAuthMode] = useState<AuthMode | null>(() => window.location.pathname === "/register" ? "register" : window.location.pathname === "/login" ? "login" : null);
+  const [authMode, setAuthMode] = useState<AuthMode | null>(() => window.location.pathname === "/register" ? "register" : window.location.pathname === "/forgot" ? "reset" : window.location.pathname === "/login" ? "login" : null);
   const [recovery, setRecovery] = useState(
     window.location.pathname === "/reset-password",
   );
   const path = window.location.pathname.replace(/\/$/, "") || "/";
   const superadminRoute =
-    path === "/superadmin" || path.startsWith("/superadmin/");
+    path === "/superadmin" || path.startsWith("/superadmin/") || path === "/admin" || path.startsWith("/admin/");
+  const staffRoute = path === "/workspace" || path.startsWith("/workspace/");
+  const roleHint = new URLSearchParams(window.location.search).get("role");
   const operatorRoute =
     path === "/operator" ||
     path.startsWith("/operator/") ||
     superadminRoute;
-  useEffect(() => {
-    if (path === "/admin" || path.startsWith("/admin/"))
-      window.location.replace("/superadmin");
-  }, [path]);
   useEffect(() => {
     let live = true;
     supabase.auth.getSession().then(({ data, error }) => {
@@ -191,7 +189,7 @@ function SessionRouter() {
       window.location.replace("/superadmin");
       return <Loading />;
     }
-    if (isOperator(profile) && !isSuperAdmin(profile) && !operatorRoute && path !== "/mobile") {
+    if (isOperator(profile) && !isSuperAdmin(profile) && !operatorRoute && !staffRoute && path !== "/mobile") {
       window.location.replace("/operator");
       return <Loading />;
     }
@@ -204,6 +202,10 @@ function SessionRouter() {
           onSignOut={signOut}
         />
       );
+    if (["/login", "/register", "/forgot"].includes(path)) {
+      window.location.replace(isSuperAdmin(profile) ? "/admin/overview" : "/workspace/overview");
+      return <Loading />;
+    }
     if (!operatorRoute && path === "/")
       window.history.replaceState({}, "", "/dashboard");
     return (
@@ -216,7 +218,7 @@ function SessionRouter() {
       </Suspense>
     );
   }
-  if (operatorRoute || path === "/dashboard" || path === "/mobile")
+  if (operatorRoute || staffRoute || path === "/dashboard" || path === "/mobile")
     return (
       <ProtoAuth
         operatorOnly={operatorRoute}
@@ -224,17 +226,11 @@ function SessionRouter() {
         onSuccess={() => setAuthMode(null)}
       />
     );
+  if (path === "/login" && !roleHint) return <RoleEntry />;
+  if (authMode) return <ProtoAuth initialMode={authMode} onClose={() => window.location.assign("/")} onSuccess={() => setAuthMode(null)} />;
   return (
     <>
       <PublicHome />
-      {authMode && (
-        <ProtoAuth
-          isModal
-          initialMode={authMode}
-          onClose={() => setAuthMode(null)}
-          onSuccess={() => setAuthMode(null)}
-        />
-      )}
     </>
   );
 }

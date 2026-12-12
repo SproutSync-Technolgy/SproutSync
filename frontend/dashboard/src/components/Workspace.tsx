@@ -43,6 +43,9 @@ import {
   Pencil,
   Trash2,
   AlertTriangle,
+  Store,
+  Shield,
+  History,
 } from "lucide-react";
 import { apiFetch, supabase } from "../supabase";
 import {
@@ -95,38 +98,58 @@ import { ChamberOverview } from "./ChamberOverview";
 import { RecordForm, localDateTime, type Field } from "./RecordForm";
 import {aggregationLabel, deviceIsConnected} from "../data/deviceHealth";
 import {measurement, ReadingSummary} from "./ReadingSummary";
+import { RoleAccessGuide, StoreEditor, StoreModeration } from "./StoreManagement";
+import { WorkspaceRecords } from "./WorkspaceRecords";
 
 export function getRolePages(profile: Profile, hasGrant: boolean) {
-  if (profile.role === "pending" || (!hasGrant && !isSuperAdmin(profile))) {
+  if (!["admin", "superadmin", "operator", "evaluator"].includes(profile.role) || (!hasGrant && !isSuperAdmin(profile))) {
     return [{ key: "home", title: profile.role === "operator" ? "Connect a device" : "Access Pending", icon: ShieldCheck }];
   }
   if (isSuperAdmin(profile)) {
     return [
       { key: "home", title: "Overview", icon: LayoutDashboard },
       { key: "accounts", title: "Accounts", icon: Users },
+      { key: "approvals", title: "Approvals", icon: UserCheck },
+      { key: "roles", title: "Roles & access", icon: Shield },
+      { key: "moderation", title: "Listings & moderation", icon: Store },
+      { key: "registry", title: "Chambers & devices", icon: Cpu },
+      { key: "production", title: "Batches", icon: Sprout },
       { key: "readings", title: "Readings", icon: Activity },
       { key: "alerts", title: "Alerts", icon: Bell },
       { key: "audit", title: "Audit Log", icon: FileText },
+      { key: "reports", title: "Reports", icon: Printer },
     ];
   }
   if (isStrictOperator(profile) || profile.role === "operator") {
     return [
-      { key: "home", title: "Overview", icon: LayoutDashboard },
-      { key: "production", title: "Batch Production", icon: Sprout },
-      { key: "readings", title: "Readings", icon: Activity },
-      { key: "irrigation", title: "Irrigation & Water", icon: Droplets },
+      { key: "home", title: "Home", icon: LayoutDashboard },
+      { key: "production", title: "My trays", icon: Sprout },
+      { key: "irrigation", title: "Watering", icon: Droplets },
+      { key: "readings", title: "Conditions", icon: Activity },
       { key: "alerts", title: "Alerts", icon: Bell },
-      { key: "system", title: "Chamber & Access", icon: Settings },
+      { key: "system", title: "Machine & repairs", icon: Settings },
+      { key: "evaluations", title: "My evaluations", icon: ClipboardCheck },
+      { key: "listing", title: "My store", icon: Store },
+      { key: "reports", title: "Reports", icon: Printer },
+      { key: "logs", title: "Activity history", icon: History },
     ];
   }
-  // Evaluator
+  // Evaluator: production and telemetry stay read-only and grant-scoped.
   return [
-    { key: "home", title: "Overview", icon: LayoutDashboard },
-    { key: "production", title: "Batch Evaluations", icon: ClipboardCheck },
-    { key: "readings", title: "Readings", icon: Activity },
-    { key: "evidence", title: "Evidence & Checks", icon: CheckCircle2 },
-    { key: "alerts", title: "Alerts", icon: Bell },
+    { key: "home", title: "Home", icon: LayoutDashboard },
+    { key: "production", title: "Batch evaluations", icon: ClipboardCheck },
+    { key: "readings", title: "Conditions", icon: Activity },
+    { key: "evidence", title: "Test checklist", icon: CheckCircle2 },
+    { key: "reports", title: "Reports", icon: Printer },
   ];
+}
+
+const routeToPage: Record<string, string> = { overview: "home", batches: "production", irrigation: "irrigation", readings: "readings", alerts: "alerts", devices: "system", evaluations: "evaluations", listing: "listing", reports: "reports", logs: "logs", accounts: "accounts", approvals: "approvals", roles: "roles", moderation: "moderation", chambers: "registry", audit: "audit", evidence: "evidence", profile: "settings" };
+const pageToRoute = Object.fromEntries(Object.entries(routeToPage).map(([route, page]) => [page, route]));
+function requestedWorkspacePage() {
+  const parts = window.location.pathname.split("/").filter(Boolean);
+  if (!parts[1]) return "home";
+  return routeToPage[parts[1]] ?? "denied";
 }
 const date = (value: string | null) =>
   value
@@ -270,11 +293,11 @@ export default function Workspace({
   const evaluator = isEvaluator(profile);
   const operator = isOperator(profile);
   const roleLabel = superadmin
-    ? "Superadmin"
+    ? "Administrator"
     : strictOperator
       ? "Operator"
       : "Evaluator";
-  const [page, setPage] = useState("home");
+  const [page, setPage] = useState(requestedWorkspacePage);
   const reduceMotion = useReducedMotion();
   const pageHeading = useRef<HTMLHeadingElement>(null);
   const focusPageHeading = useRef(false);
@@ -417,11 +440,12 @@ export default function Workspace({
   const hasGrant = hasActiveGrant(profile, data);
   const nav = getRolePages(profile, hasGrant);
 
+  const pageAllowed = nav.some((item) => item.key === page) || page === "settings";
   useEffect(() => {
-    if (!nav.some((item) => item.key === page) && page !== "settings") {
-      setPage("home");
-    }
-  }, [nav, page]);
+    const sync = () => setPage(requestedWorkspacePage());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
   const reload = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
@@ -491,6 +515,10 @@ export default function Workspace({
     setPage(key);
     setMenu(false);
     setQuery("");
+    if (key === "approvals") setAccountRoleFilter("pending");
+    else if (key === "accounts") setAccountRoleFilter("all");
+    const base = superadmin ? "/admin" : "/workspace";
+    window.history.pushState({}, "", `${base}/${pageToRoute[key] ?? key}`);
   }
   function open(next: Dialog) {
     setDialogError("");
@@ -965,6 +993,13 @@ export default function Workspace({
               transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
               className="workspace-page space-y-6"
             >
+              {!pageAllowed && <section className="surface"><ShieldCheck size={32} /><h2 className="mt-4 text-xl font-bold">This page isn’t available for your role</h2><p className="public-note my-4">Your approved role and workspace grants determine which pages you can open.</p><Btn onClick={() => navigate("home")}>Back to home</Btn></section>}
+              {pageAllowed && <>
+              {pageAllowed && page === "listing" && strictOperator && <StoreEditor />}
+              {pageAllowed && page === "moderation" && superadmin && <StoreModeration />}
+              {pageAllowed && page === "roles" && superadmin && <RoleAccessGuide />}
+              {pageAllowed && ["reports", "logs", "evaluations"].includes(page) && <WorkspaceRecords page={page} data={data} profile={profile} />}
+              {pageAllowed && page === "registry" && superadmin && <section className="surface"><SectionTitle title="Chambers & devices" subtitle="Fleet registry and last recorded connection. Equipment actions belong to the owning grower." />{table(["Chamber", "Owner", "Serial", "Status", "Last seen"], data.devices.map((device) => [device.name, `Operator #${device.owner_id}`, device.serial_number, device.status, date(device.last_seen_at)]), "No chambers registered yet.")}</section>}
               {page === "home" && (hasGrant || superadmin) && showWelcome && (
                 <section className="welcome-panel" aria-labelledby="workspace-welcome-title">
                   <div>
@@ -1951,9 +1986,10 @@ export default function Workspace({
                   </section>
                 </div>
               )}
-              {page === "accounts" && superadmin && (() => {
+              {(page === "accounts" || page === "approvals") && superadmin && (() => {
                 const query = accountSearchQuery.toLowerCase().trim();
                 const filteredAccounts = accounts.filter((acc) => {
+                  if (page === "approvals" && acc.role !== "pending") return false;
                   if (accountRoleFilter !== "all") {
                     if (accountRoleFilter === "superadmin") {
                       if (acc.role !== "superadmin" && acc.role !== "admin") return false;
@@ -2756,6 +2792,7 @@ export default function Workspace({
                   </section>
                 </div>
               )}
+              </>}
             </motion.div>
           )}
         </main>

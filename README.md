@@ -67,6 +67,11 @@ Read [architecture](docs/architecture.md), [technology stack](docs/tech-stack.md
 [contribution rules](CONTRIBUTING.md), and [security](SECURITY.md).
 Licensing remains a team decision; no open-source license is assumed.
 
+The [December prototype rollout](docs/prototype-rollout.md) records the latest
+source audit, phased tasks, branch strategy, acceptance evidence and remaining
+design/workflow work. [Published stores and role access](docs/store-and-role-access.md)
+documents public buyer projections, staff permissions and migration 0025.
+
 For a complete explanation of implemented features and proposed additions, read
 the [feature guide](docs/feature-guide.md). The [MVP readiness assessment](docs/mvp-readiness.md)
 separates the working connected prototype from unfinished acceptance criteria.

@@ -17,10 +17,11 @@ export function WorkspaceNavigation({
   const id = useId();
   const sections = [
     { title: "", keys: ["home"] },
-    { title: items.some((item) => item.key === "irrigation") ? "Production" : "Review", keys: ["production", "irrigation", "evidence"] },
-    { title: "Monitoring", keys: ["readings", "alerts"] },
-    { title: "Administration", keys: ["accounts", "audit"] },
-    { title: "", keys: ["system"] },
+    { title: items.some((item) => item.key === "irrigation") ? "Growing" : "Review", keys: ["production", "irrigation", "readings", "evidence"] },
+    { title: "Care", keys: ["alerts", "system", "registry"] },
+    { title: "Selling & quality", keys: ["evaluations", "listing"] },
+    { title: "Administration", keys: ["approvals", "accounts", "roles", "moderation"] },
+    { title: "Records", keys: ["reports", "logs", "audit"] },
   ];
   const [collapsed, setCollapsed] = useState<string[]>([]);
   useEffect(() => {

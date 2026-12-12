@@ -204,7 +204,7 @@ export const emptyWorkspace: WorkspaceData = {
 export const isSuperAdmin = (profile: Profile) =>
   ["superadmin", "admin"].includes(profile.role);
 export const isOperator = (profile: Profile) =>
-  ["operator", "admin", "superadmin"].includes(profile.role);
+  profile.role === "operator";
 export const isStrictOperator = (profile: Profile) =>
   profile.role === "operator";
 export const isEvaluator = (profile: Profile) =>
