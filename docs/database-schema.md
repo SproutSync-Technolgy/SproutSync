@@ -1,5 +1,9 @@
 # Database Schema
 
+The additive [store and role access migration](store-and-role-access.md) adds
+private-by-default grower stores and audited moderation while separating staff
+capabilities. It follows telemetry compatibility migration 0024.
+
 ## 1. Schema conventions
 
 Every table has an immutable primary key, creation time, and explicit foreign

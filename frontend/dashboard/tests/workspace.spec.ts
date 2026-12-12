@@ -136,7 +136,7 @@ test("evaluator grants use hosted RPCs, support multiple accounts and tolerate r
     return route.fulfill({json:{access:{id:1,owner_id:1,evaluator_email:"first@example.invalid"},already_granted:true}});
   });
   await page.goto("/operator");
-  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Chamber & Access",exact:true}).click();
+  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Machine & repairs",exact:true}).click();
   await expect(page.getByText("first@example.invalid",{exact:true})).toBeVisible();
   await expect(page.getByText("second@example.invalid",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Grant by Email",exact:true}).click();
@@ -188,8 +188,8 @@ test("live packets refresh without adding history and averages remain labelled",
   await page.route(`https://${authHost}/rest/v1/telemetry_readings*`,route => route.fulfill({json:[average]}));
   await page.route("**/api/v1/devices/live*",route => {polls++;return route.fulfill({json:{devices:[device],readings:[average],latest_readings:[{...latest,temperature_c:polls===1 ? 27.12 : 28.34}],minute_previews:[preview],stale_seconds:30,mqtt:{connected:false,state:"disconnected",stale_seconds:30}}});});
   await page.goto("/operator");
-  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Readings",exact:true}).click();
-  await expect(page.getByText("28.34 °C",{exact:true})).toBeVisible();
+  await page.getByRole("navigation",{name:"Main navigation"}).getByRole("button",{name:"Conditions",exact:true}).click();
+  await expect(page.getByRole("button",{name:/Air Temperature: 28\.34 °C/})).toBeVisible();
   await expect(page.getByText("5-min average",{exact:true})).toBeVisible();
   await expect(page.getByText("1-min average · in progress",{exact:true})).toBeVisible();
   await expect(page.getByRole("row").filter({hasText:"5-min average"})).toContainText("150");
@@ -236,7 +236,7 @@ test("header search navigates pages by keyboard and finds an older permitted bat
   await search.fill("sensors");
   await search.press("ArrowDown");
   await search.press("Enter");
-  await expect(page.getByRole("heading",{level:1,name:"Readings",exact:true})).toBeFocused();
+  await expect(page.getByRole("heading",{level:1,name:"Conditions",exact:true})).toBeFocused();
   await search.fill("older");
   const result=page.getByRole("option").filter({hasText:"MB-OLDER-090"});
   await expect(result).toBeVisible();
@@ -273,7 +273,7 @@ test("global search handles retries, literal text, empty results and mobile dism
   expect(await page.evaluate(() => 'searchInjected' in window)).toBe(false);
   await page.getByRole("button",{name:"Clear workspace search"}).click();
   await search.fill("chamber");
-  await expect(page.getByRole("option").filter({hasText:"Chamber & Access"})).toBeVisible();
+  await expect(page.getByRole("option").filter({hasText:"Machine & repairs"})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path:"test-results/global-search-mobile.png",fullPage:true});
   await search.press("Escape");
@@ -287,7 +287,7 @@ test("evaluator search offers permitted pages and an actionable saved alert", as
   const search=page.getByRole("combobox",{name:"Search workspace",exact:true});
   await search.focus();
   await expect(page.getByRole("option").filter({hasText:"Accounts"})).toHaveCount(0);
-  await expect(page.getByRole("option").filter({hasText:"Chamber & Access"})).toHaveCount(0);
+  await expect(page.getByRole("option").filter({hasText:"Machine & repairs"})).toHaveCount(0);
   await search.fill("reservoir");
   await page.getByRole("option").filter({hasText:"Inspect shared reservoir"}).click();
   const dialog=page.getByRole("dialog",{name:"Inspect shared reservoir",exact:true});
@@ -307,7 +307,7 @@ test("reference chamber cards open that chamber's readings without invented cond
   await page.screenshot({path:"test-results/reference-chamber-overview.png",fullPage:true});
   await card.click();
   await expect(page.getByLabel("Filter readings by chamber")).toHaveValue("1");
-  await expect(page.getByRole("heading",{level:1,name:"Readings",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{level:1,name:"Conditions",exact:true})).toBeVisible();
 });
 
 test("first device is discovered over Wi-Fi and registered without an administrator grant", async ({ page }) => {
@@ -341,7 +341,7 @@ test("first device is discovered over Wi-Fi and registered without an administra
   await expect(connectedCard).toBeVisible();
   await expect(connectedCard).toContainText("Awaiting first packet");
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Explore SproutSync" }).getByRole("button", { name: "Chamber & Access", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Explore SproutSync" }).getByRole("button", { name: "Machine & repairs", exact: true })).toBeVisible();
 });
 
 test("Bluetooth reads the SproutSync identity before allowing registration", async ({ page }) => {
@@ -411,9 +411,8 @@ test("signup collects profile details and opens dashboard", async ({
   page,
 }) => {
   await mock(page, "evaluator", false);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Sign up", exact: true }).click();
-  const dialog = page.getByRole("dialog");
+  await page.goto("/register");
+  const dialog = page.locator(".account-card");
   await expect(dialog.getByText("New accounts start")).toHaveCount(0);
   await dialog.getByLabel("Email address").fill(user.email);
   await dialog.getByLabel("Password", { exact: true }).fill("testing-password");
@@ -428,7 +427,7 @@ test("signup collects profile details and opens dashboard", async ({
   await page.getByLabel("Last name").fill("Green");
   await page.getByRole("button", { name: "Open dashboard" }).click();
   await expect(page.getByText("Welcome back, Pat.")).toBeVisible();
-  await expect(page).toHaveURL(/dashboard/);
+  await expect(page).toHaveURL(/workspace\/overview/);
   await page.reload();
   await expect(page.getByText("Welcome back, Pat.")).toBeVisible();
   await page.getByRole("button", { name: "Dismiss welcome" }).click();
@@ -458,7 +457,7 @@ test("operator connects a granted device, waits for telemetry, and sees saved li
     return route.fulfill({ status: 202, json: device });
   });
   await page.goto("/operator");
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Chamber & Access", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Machine & repairs", exact: true }).click();
   await page.getByRole("button", { name: "Add device", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add device", exact: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -476,13 +475,13 @@ test("operator connects a granted device, waits for telemetry, and sees saved li
   readings = [{ id: 100, device_id: 1, temperature_c: 26.2, humidity_percent: 87, water_temperature_c: 20.4, light_lux: 0, water_level_percent: null, wastewater_level_percent: null, sensor_status: "NONE", voltage: 5.02, sd_ok: true, recorded_at: now, received_at: now }];
   await expect(dialog.getByRole("status")).toContainText("Device detected", { timeout: 10000 });
   await dialog.getByRole("button", { name: "View live readings" }).click();
-  await expect(page.getByText("26.2 °C", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Air Temperature: 26\.2 °C/ }).first()).toBeVisible();
   await expect(page.getByText("0 lux", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("No reading", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /no current reading\. No reading\./ })).toHaveCount(2);
   await page.screenshot({ path: "test-results/live-readings-mobile.png", fullPage: true });
   await page.getByLabel("Filter readings by chamber").selectOption("2");
-  await expect(page.getByText("No sensor readings available for this chamber selection.")).toBeVisible();
-  await expect(page.getByText("26.2 °C", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No sensor readings recorded for this chamber.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Air Temperature: 26\.2 °C/ })).toHaveCount(0);
   await page.getByLabel("Filter readings by chamber").selectOption("1");
   mqttConnected = false;
   device = { ...device, status: "offline" };
@@ -490,8 +489,8 @@ test("operator connects a granted device, waits for telemetry, and sees saved li
   // Saved readings remain visible after the operator reloads.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Readings", exact: true }).click();
-  await expect(page.getByText("26.2 °C", { exact: true }).first()).toBeVisible();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Conditions", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Air Temperature: 26\.2 °C/ }).first()).toBeVisible();
 });
 test("evaluator cannot enter operator route or see operational controls", async ({
   page,
@@ -508,13 +507,13 @@ test("evaluator cannot enter operator route or see operational controls", async 
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }).locator(".workspace-nav-label"),
-  ).toHaveText(["Overview", "Batch Evaluations", "Evidence & Checks", "Readings", "Alerts"]);
+  ).toHaveText(["Home", "Batch evaluations", "Conditions", "Test checklist", "Reports"]);
   await expect(
-    page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Chamber & Access", exact: true }),
+    page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Machine & repairs", exact: true }),
   ).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("button", { name: "Batch Evaluations", exact: true })
+    .getByRole("button", { name: "Batch evaluations", exact: true })
     .click();
   await expect(page.getByText("MB-001", { exact: true })).toBeVisible();
   await expect(
@@ -529,7 +528,7 @@ test("evaluator cannot enter operator route or see operational controls", async 
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("button", { name: "Evidence & Checks", exact: true })
+    .getByRole("button", { name: "Test checklist", exact: true })
     .click();
   await page.getByText("Rating guide", { exact: true }).click();
   await expect(page.getByText("Use the standard five-point rubric for every batch"))
@@ -547,7 +546,7 @@ test("operator real batch form and minimal signout", async ({
   await expect(page).toHaveURL(/operator/);
   await page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("button", { name: "Batch Production", exact: true })
+    .getByRole("button", { name: "My trays", exact: true })
     .click();
   await page.getByRole("button", { name: "New batch", exact: true }).click();
   await page.getByLabel("Batch code").fill("MB-002");
@@ -597,7 +596,7 @@ test("operator real batch form and minimal signout", async ({
   await expect(dialog).toBeHidden();
   await page
     .getByRole("navigation", { name: "Main navigation" })
-    .getByRole("button", { name: "Chamber & Access", exact: true })
+    .getByRole("button", { name: "Machine & repairs", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Sensors & chamber equipment" }),
@@ -614,7 +613,7 @@ test("task forms supply defaults, explain errors and preserve input on retry", a
   await mock(page);
   await page.goto("/operator");
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  await nav.getByRole("button", {name: "Batch Production", exact: true}).click();
+  await nav.getByRole("button", {name: "My trays", exact: true}).click();
   await page.getByRole("button", {name: "New batch", exact: true}).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Batch code")).toHaveValue("MB-002");
@@ -634,7 +633,7 @@ test("task forms supply defaults, explain errors and preserve input on retry", a
   await dialog.getByRole("button", {name: "Cancel", exact: true}).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", {name: "New batch", exact: true})).toBeFocused();
-  await nav.getByRole("button", {name: "Irrigation & Water", exact: true}).click();
+  await nav.getByRole("button", {name: "Watering", exact: true}).click();
   await page.getByRole("button", {name: "Add schedule", exact: true}).click();
   await expect(dialog.getByLabel("Chamber", {exact: true})).toHaveValue("1");
   await expect(dialog.getByText("Save a plan for the operator. This does not send a pump command.")).toBeVisible();
@@ -680,7 +679,7 @@ test("history pagination stays compact with thousands of readings", async ({ pag
   const readings = Array.from({length: 2000}, (_, index) => ({id: index + 1, device_id: 1, temperature_c: 25, humidity_percent: 85, water_temperature_c: null, light_lux: 0, water_level_percent: null, wastewater_level_percent: null, aggregation: "raw", recorded_at: new Date(Date.now() - index * 60000).toISOString()}));
   await page.route(`https://${authHost}/rest/v1/telemetry_readings*`, (route) => route.fulfill({json: readings}));
   await page.goto("/operator");
-  await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "Readings", exact: true}).click();
+  await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "Conditions", exact: true}).click();
   const pages = page.getByRole("navigation", {name: "Table pages"}).first();
   await expect(pages.getByRole("button")).toHaveCount(6);
   await expect(pages).toContainText("Page 1 of 200");
@@ -736,7 +735,7 @@ test("mobile bottom navigation and records fit 390px without overflow", async ({
   await mock(page, "evaluator");
   await page.goto("/mobile");
   const mobile = page.getByRole("navigation", { name: "Mobile navigation" });
-  await mobile.getByRole("button", { name: "Batch Evaluations", exact: true }).click();
+  await mobile.getByRole("button", { name: "Batch evaluations", exact: true }).click();
   await expect(page.getByText("MB-001", { exact: true })).toBeVisible();
   expect(
     await page.evaluate(
@@ -861,7 +860,7 @@ test("landing download opens an APK download instead of the mobile simulator", a
   await expect(page.getByText("System ready", { exact: true })).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Download mobile app", exact: true })
+    .getByRole("link", { name: "Get the mobile app", exact: true })
     .first()
     .click();
   expect((await download).suggestedFilename()).toBe("sproutsync-preview.apk");
@@ -893,7 +892,7 @@ test("Amaro telemetry exports respect Josh's chamber filter and preserve zero re
   } }));
   await page.context().addInitScript(() => { window.print = () => {}; });
   await page.goto("/operator");
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Readings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Conditions", exact: true }).click();
   await page.getByLabel("Filter readings by chamber").selectOption("1");
   const downloadReady = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download CSV", exact: true }).click();
@@ -919,7 +918,7 @@ test("Amaro telemetry exports respect Josh's chamber filter and preserve zero re
   await page.getByLabel("Filter readings by chamber").selectOption("3");
   await expect(page.getByRole("button", { name: "Download CSV", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Branded report", exact: true })).toBeDisabled();
-  await expect(page.getByText("No sensor readings available for this chamber selection.")).toBeVisible();
+  await expect(page.getByText("No sensor readings recorded for this chamber.")).toBeVisible();
 });
 
 test("telemetry history pagination stays compact, readable, and usable on mobile", async ({ page }) => {
@@ -945,7 +944,7 @@ test("telemetry history pagination stays compact, readable, and usable on mobile
   } }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/operator");
-  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Readings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Conditions", exact: true }).click();
 
   const pagination = page.getByRole("navigation", { name: "Table pages" });
   await expect(page.getByText("Showing 1-10 of 180 loaded records", { exact: true })).toBeVisible();
@@ -1054,10 +1053,10 @@ test("IoT fault status and aggregated history stay distinct from live sensor val
   } }));
   await page.goto("/operator");
   await expect(page.getByText("1 linked device · 1 reporting a sensor fault", { exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Readings", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Conditions", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "Hourly average" })).toContainText("60");
-  const temperature = page.locator("div.rounded-2xl").filter({ has: page.getByText("Air Temperature", { exact: true }) }).first();
-  await expect(temperature.getByText("26.2 °C", { exact: true })).toBeVisible();
+  const temperature = page.getByRole("button", { name: /^Air Temperature:/ });
+  await expect(temperature.locator(".telemetry-reading-value").filter({hasText: "26.2"})).toBeVisible();
   await expect(temperature.getByText("99 °C", { exact: true })).toHaveCount(0);
   await expect(page.getByText("The chamber reports SENSOR_FAULT. Unavailable measurements appear as a dash.")).toBeVisible();
   await page.screenshot({ path: "test-results/iot-archive-live-history.png", fullPage: true });
@@ -1068,25 +1067,25 @@ test("reference sidebar supports keyboard sections and keeps shortcut navigation
   await mock(page);
   await page.goto("/operator");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  const production = nav.getByRole("button", { name: "Production", exact: true });
+  const production = nav.getByRole("button", { name: "Growing", exact: true });
   await expect(production).toHaveAttribute("aria-expanded", "true");
   await production.click();
-  await expect(nav.getByRole("button", { name: "Batch Production", exact: true })).toBeHidden();
+  await expect(nav.getByRole("button", { name: "My trays", exact: true })).toBeHidden();
   await production.press("Enter");
-  await nav.getByRole("button", { name: "Batch Production", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Batch Production" })).toBeFocused();
-  await expect(nav.getByRole("button", { name: "Batch Production", exact: true })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("button", { name: "My trays", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "My trays" })).toBeFocused();
+  await expect(nav.getByRole("button", { name: "My trays", exact: true })).toHaveAttribute("aria-current", "page");
   await production.click();
   await expect(nav.getByLabel("Contains current page")).toBeVisible();
-  await nav.getByRole("button", { name: "Overview", exact: true }).click();
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
   await page.locator("summary").filter({hasText: "How this workspace works"}).click();
   await page.getByRole("button", { name: /^Step 1: Batch / }).click();
   await expect(production).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText("MB-001", { exact: true })).toBeVisible();
-  await nav.getByRole("button", { name: "Readings", exact: true }).click();
-  await nav.getByRole("button", { name: "Overview", exact: true }).click();
+  await nav.getByRole("button", { name: "Conditions", exact: true }).click();
+  await nav.getByRole("button", { name: "Home", exact: true }).click();
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
-  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeFocused();
   await page.screenshot({ path: "test-results/reference-sidebar-desktop.png", fullPage: true });
 });
 
@@ -1098,17 +1097,17 @@ test("reference navigation exposes every page on mobile and respects reduced mot
   await page.getByRole("button", { name: "Open navigation", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Explore SproutSync" });
   const nav = dialog.getByRole("navigation", { name: "All workspace pages" });
-  await expect(nav.getByRole("button", { name: "Overview", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Home", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/reference-sidebar-mobile.png", fullPage: true });
-  await nav.getByRole("button", { name: "Readings", exact: true }).click();
+  await nav.getByRole("button", { name: "Conditions", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("heading", { level: 1, name: "Readings" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Conditions" })).toBeFocused();
   await expect(page.locator(".workspace-page")).toHaveCSS("opacity", "1");
   await expect(page.locator(".workspace-page")).toHaveCSS("filter", "blur(0px)");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const more = page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "More", exact: true });
   await more.click();
-  await expect(nav.getByRole("button", { name: "Chamber & Access", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Machine & repairs", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(more).toBeFocused();
@@ -1128,7 +1127,7 @@ test("clicking a batch star opens a preselected rating and saves comments only o
     } else await route.fulfill({ json: evaluations });
   });
   await page.goto("/dashboard");
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Batch Evaluations", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Batch evaluations", exact: true }).click();
   await page.getByRole("button", { name: "Rate MB-001 4 out of 5", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("radio", { name: "4", exact: true })).toBeChecked();
@@ -1215,4 +1214,70 @@ test("empty or unavailable account APIs never fabricate accounts or successful c
   await page.locator(".accounts-directory-table").getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.locator(".accounts-directory-table").getByRole("row")).toHaveCount(0);
   await expect(page.getByText("No accounts match the current search query or filter.")).toBeVisible();
+});
+
+test("grower store saves explicit public contacts and preserves inputs after failure", async ({ page }) => {
+  await mock(page);
+  let saved: Record<string, unknown> | null = null;
+  let fail = true;
+  await page.route(`https://${authHost}/rest/v1/rpc/own_store_listing`, (route) => route.fulfill({ json: null }));
+  await page.route(`https://${authHost}/rest/v1/rpc/save_store_listing`, (route) => {
+    saved = route.request().postDataJSON().listing;
+    return route.fulfill(fail ? { status: 503, json: { message: "Unavailable" } } : { json: { ...saved, id: "store-1", owner_id: 1, moderation: "visible", updated_at: new Date().toISOString() } });
+  });
+  await page.goto("/workspace/listing");
+  await page.getByLabel("Store name", { exact: true }).fill("Fresh Valley");
+  await page.getByLabel("City or municipality").fill("Manila");
+  await page.getByLabel("Pickup instructions").fill("Farm gate pickup");
+  await page.getByLabel("Public email", { exact: true }).fill("shop@example.invalid");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Save store", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("store service is unavailable");
+  await expect(page.getByLabel("Store name", { exact: true })).toHaveValue("Fresh Valley");
+  fail = false;
+  await page.getByRole("button", { name: "Save store", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("published to the buyer directory");
+  expect(saved).toMatchObject({ contact_email: "shop@example.invalid", published: true });
+  expect(saved).not.toHaveProperty("owner_id");
+  expect(saved).not.toHaveProperty("moderation");
+  await page.screenshot({ path: "../../.tools/prototype-grower-store.png", fullPage: true });
+});
+
+test("administrator moderation requires an explanation and never publishes a draft", async ({ page }) => {
+  await mock(page, "superadmin");
+  let store = { id: "store-1", owner_id: 1, store_name: "Private grower draft", city: "Manila", published: false, moderation: "visible", updated_at: new Date().toISOString() };
+  await page.route(`https://${authHost}/rest/v1/rpc/admin_store_listings`, (route) => route.fulfill({ json: [store] }));
+  await page.route(`https://${authHost}/rest/v1/rpc/moderate_store_listing`, (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ store_id: "store-1", new_moderation: "hidden", decision_reason: "Pickup details need verification" });
+    store = { ...store, moderation: "hidden" };
+    return route.fulfill({ json: store });
+  });
+  await page.goto("/admin/moderation");
+  await page.getByRole("button", { name: "Hide store", exact: true }).click();
+  await page.getByLabel("Decision reason").fill("Pickup details need verification");
+  await page.getByRole("button", { name: "Save moderation decision" }).click();
+  await expect(page.getByRole("button", { name: "Restore eligibility", exact: true })).toBeVisible();
+  await expect(page.getByText(/Private draft · Hidden by administrator/)).toBeVisible();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Roles & access", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Four roles, clear access" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Guest buyer" })).toBeVisible();
+  await page.screenshot({ path: "../../.tools/prototype-admin-roles.png", fullPage: true });
+});
+
+test("role denied deep links never open store management", async ({ page }) => {
+  await mock(page, "evaluator");
+  const managementCalls: string[] = [];
+  page.on("request", (request) => { if (/own_store_listing|save_store_listing|admin_store_listings/.test(request.url())) managementCalls.push(request.url()); });
+  await page.goto("/workspace/listing");
+  await expect(page.getByRole("heading", { name: "This page isn’t available for your role" })).toBeVisible();
+  await expect(page.getByLabel("Store name", { exact: true })).toHaveCount(0);
+  expect(managementCalls).toEqual([]);
+  await page.getByRole("button", { name: "Back to home" }).click();
+  await expect(page).toHaveURL(/workspace\/overview/);
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Reports", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Workspace report" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Workspace report" })).toBeVisible();
 });

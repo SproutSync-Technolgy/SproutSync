@@ -117,3 +117,15 @@
 @media(max-width:760px) { .public-container { padding-inline:20px; }.public-header-inner { padding-inline:16px; gap:12px; }.public-sign-in { display:none; }.public-header-actions .public-button { padding:10px 14px; font-size:12px; }.public-hero { grid-template-columns:1fr; padding-block:45px 60px; }.public-hero h1 { max-width:560px; }.public-chamber { max-width:560px; width:100%; justify-self:center; }.public-section { padding-block:56px; }.public-feature-grid,.public-store-detail { grid-template-columns:1fr; gap:28px; }.public-feature-dark { padding-block:56px; }.public-store-grid,.public-paths { grid-template-columns:repeat(2,1fr); }.public-paths article:last-child { grid-column:1/-1; }.public-section-header { align-items:flex-start; flex-direction:column; }.public-footer-grid { gap:30px; grid-template-columns:1fr 1fr; }.public-footer-grid > div:first-child { grid-column:1/-1; }.public-directory-tools { flex-wrap:wrap; }.public-directory-tools label:first-child { flex-basis:100%; }.store-editor-grid { grid-template-columns:1fr; } }
 @media(max-width:480px) { .public-brand { gap:5px; font-size:15px; }.public-hero-facts { gap:7px; }.public-hero-facts dd { font-size:10px; }.public-role-map,.public-store-grid,.public-paths { grid-template-columns:1fr; }.public-journey { grid-template-columns:repeat(2,1fr); gap:12px; }.public-photo-strip { grid-template-columns:1fr; }.public-photo-strip img { max-height:280px; }.public-store-detail h1 { font-size:34px; }.public-role-map a,.public-paths article { padding:22px; }.public-hero .public-cta-row > a { width:100%; } }
 @media(prefers-reduced-motion:reduce) { .public-site *, .public-site *::before, .public-site *::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; } }
+@media(min-width:1024px) {
+  .app-sidebar { width:272px; color:#dcebe1; border-right-color:#ffffff10; }
+  .app-body { padding-left:272px; }
+  .app-sidebar .workspace-nav-item { color:#dcebe1; }
+  .app-sidebar .workspace-nav-item.selected { color:#d4f27a; }
+  .app-sidebar .workspace-nav-item:hover { color:white; background:#ffffff12; }
+  .app-sidebar .workspace-nav-section-toggle:hover { color:white; }
+  .app-sidebar .workspace-nav-highlight { background:#ffffff12; box-shadow:none; }
+  .app-sidebar .app-brand { color:white; }
+  .app-sidebar .app-brand > span:first-child { background:white; border-radius:16px; padding:5px; width:42px; height:42px; }
+}
+@media print { .workspace-report button { display:none!important; } }

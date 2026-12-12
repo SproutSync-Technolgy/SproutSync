@@ -45,8 +45,9 @@ export function ProtoAuth({
     return () => clearTimeout(timer);
   }, [cooldown]);
   const verification = mode === "verify" || mode === "verify-recovery";
+  const entryRole = /\/(admin|superadmin)(\/|$)/.test(location.pathname) ? "Administrator" : new URLSearchParams(location.search).get("role") === "evaluator" ? "Evaluator" : operatorOnly || new URLSearchParams(location.search).get("role") === "operator" ? "Grower" : "";
   const title = {
-    login: operatorOnly ? "Operator sign in" : "Welcome back",
+    login: entryRole ? `${entryRole} sign in` : "Welcome back",
     register: "Create your account",
     verify: "Check your email",
     reset: "Reset your password",
@@ -109,6 +110,7 @@ export function ProtoAuth({
           } else {
             setNotice("Account created. Please sign in to continue.");
             switchMode("login");
+            setNotice("Account created. Follow any verification instructions in your email, then sign in. Staff access requires approval.");
           }
         }
       } else if (mode === "reset") {
@@ -195,10 +197,10 @@ export function ProtoAuth({
           : mode === "register"
             ? "Start your SproutSync journey."
             : mode === "reset"
-              ? "Enter your account email to receive a reset code."
+              ? "Enter your account email to receive a password reset link."
               : mode === "new-password"
                 ? "Use at least 8 characters for your new password."
-                : "Sign in to your growing workspace."}
+                : "Sign in with your approved staff account. Your assigned role determines access."}
       </p>
       <form onSubmit={submit} className="space-y-4">
         <fieldset disabled={busy} className="space-y-4">
