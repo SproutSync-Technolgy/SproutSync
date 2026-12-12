@@ -5,6 +5,7 @@ import { supabase } from "../supabase";
 import { errorMessage } from "../data/workspace";
 import { Logo, Btn, GoogleIcon } from "./ProtoPrimitives";
 import { useDialog } from "./useDialog";
+import chamber from "../assets/prototype/chamber.png";
 
 export type AuthMode =
   | "login"
@@ -108,7 +109,6 @@ export function ProtoAuth({
           if (signIn.data.session) {
             onSuccess();
           } else {
-            setNotice("Account created. Please sign in to continue.");
             switchMode("login");
             setNotice("Account created. Follow any verification instructions in your email, then sign in. Staff access requires approval.");
           }
@@ -334,9 +334,10 @@ export function ProtoAuth({
   );
   if (!isModal)
     return (
-      <main className="account-page">
-        <div className="account-card">{content}</div>
-      </main>
+      <div className="prototype-auth">
+        <aside className="prototype-auth-aside"><a href="/" className="public-brand"><Logo className="h-11 w-11" /><strong>SproutSync</strong></a><div><span className="public-kicker">From seed to your next harvest</span><h2>Good growing starts with <em>a clear view.</em></h2><p>One shared process for growers, independent quality checkers and local buyers. Your approved role keeps your workspace focused.</p><img src={chamber} alt="SproutSync concept chamber with three growing trays" /></div><small>Chamber illustration · Real measurements stay in authorized workspaces.</small></aside>
+        <main className="account-page"><div className="account-card">{content}</div></main>
+      </div>
     );
   return (
     <div

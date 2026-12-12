@@ -159,7 +159,7 @@ focused branch from the resulting main, the owner below and its acceptance gate.
   empty/error/private states, mobile layout/keyboard navigation).
 - API suite: 159 tests passed after the grant-identity and batched directory
   review fixes. Ruff passed, including the rollback-only PostgreSQL harness.
-- Actual hosted PostgreSQL: `scripts/verify_store_rbac.py` passed with 0025 inside
+- Actual hosted PostgreSQL: `scripts/verify_store_rbac.py` passed with 0025–0026 inside
   an outer rollback transaction. It verified owner/role checks, anonymous table
   denial, public contact projection, ratings, moderation retention and inactive
   denial; schema revision and table presence were restored. No persistent
@@ -169,5 +169,10 @@ focused branch from the resulting main, the owner below and its acceptance gate.
   three stale telemetry selectors were corrected to assert accessible readings
   and the current empty message. All eight affected telemetry/navigation/store
   checks then passed. This establishes all 42 cases across the run and reruns.
-- Connected frontend production build passed. Final direct-store/pagination and
-  remote integration results remain to be recorded.
+- Connected frontend production build passed. The six final public tests passed,
+  including direct lookup beyond the directory page, load-more reachability,
+  runtime response validation, contact encoding and the role/sign-in layout.
+  Together with the authenticated cases this covers 44 distinct browser checks.
+- Permanent migration application is awaiting identification of the intended
+  database target. The checkout's existing data was not migrated by validation.
+- Remote integration results remain to be recorded.
