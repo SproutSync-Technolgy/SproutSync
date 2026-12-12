@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { MotionConfig } from "motion/react";
 import { supabase } from "./supabase";
-import { ProtoLanding } from "./components/ProtoLanding";
+import { PublicHome, Products, SystemPage } from "./components/PublicSite";
 import { ProtoAuth, type AuthMode } from "./components/ProtoAuth";
 import { PersonalDetails } from "./components/PersonalDetails";
 // import { GoogleVerification } from "./components/GoogleVerification"; // Archived in src/assets/archive/GoogleVerification.archived.tsx
@@ -30,7 +30,7 @@ function SessionRouter() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode | null>(() => window.location.pathname === "/register" ? "register" : window.location.pathname === "/login" ? "login" : null);
   const [recovery, setRecovery] = useState(
     window.location.pathname === "/reset-password",
   );
@@ -101,6 +101,9 @@ function SessionRouter() {
     window.location.assign(operatorRoute ? "/operator" : "/");
   }
   if (path === "/download") return <MobileDownload />;
+  if (path === "/products" || path.startsWith("/products/")) return <Products storeId={path.split("/")[2]} />;
+  if (path === "/system") return <SystemPage />;
+  if (path === "/" && !recovery) return <PublicHome />;
   if (checking) return <Loading />;
   if (recovery)
     return (
@@ -223,11 +226,7 @@ function SessionRouter() {
     );
   return (
     <>
-      <ProtoLanding
-        onSignIn={() => setAuthMode("login")}
-        onSignUp={() => setAuthMode("register")}
-        onDownload={() => window.location.assign("/download?start=1")}
-      />
+      <PublicHome />
       {authMode && (
         <ProtoAuth
           isModal

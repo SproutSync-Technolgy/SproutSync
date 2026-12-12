@@ -1,0 +1,66 @@
+import { expect, test, type Page } from "@playwright/test";
+import { loadEnv } from "vite";
+
+const authHost = new URL(loadEnv("test", "../..", "VITE_").VITE_SUPABASE_URL).hostname;
+const sample = {
+  id: "store-0001", store_name: "Green Valley", city: "Manila", pickup: "Farm gate", hours: "8–5",
+  price_per_kg: 60, min_order_kg: 1, availability: "available", next_harvest_at: null,
+  contact_phone: "+639123456789", contact_email: "public@example.invalid", description: "Fresh sprouts for local pickup.",
+  photo_key: "harvest", updated_at: "2026-12-12T00:00:00Z", rating_average: 4.5, rating_count: 2,
+};
+async function directory(page: Page, data: unknown = [sample], status = 200) {
+  await page.route(`https://${authHost}/**`, (route) => route.fulfill({
+    status: route.request().url().includes("public_store_directory") ? status : 200,
+    json: route.request().url().includes("public_store_directory") ? data : {},
+  }));
+}
+test("public home exposes all four roles and local nonempty images", async ({ page }) => {
+  await directory(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "I manage the system" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Browse fresh sprouts", exact: true }).first()).toHaveAttribute("href", "/products");
+  for (const image of await page.getByRole("img").all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
+  }
+  await expect(page.getByText(/simulated live|Live demo data/)).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: "../../.tools/prototype-home-desktop.png", fullPage: true });
+});
+test("guest directory filters stores and opens explicitly published contacts", async ({ page }) => {
+  await directory(page);
+  await page.goto("/products");
+  await expect(page.getByRole("heading", { name: "Green Valley" })).toBeVisible();
+  await page.getByLabel("Search growers or city").fill("Cebu");
+  await expect(page.getByRole("heading", { name: "No stores match your search" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("link", { name: /Green Valley/ }).click();
+  await expect(page.getByRole("heading", { name: "Green Valley", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Call the grower" })).toHaveAttribute("href", "tel:+639123456789");
+  await expect(page.getByRole("link", { name: "Email the grower" })).toHaveAttribute("href", "mailto:public@example.invalid");
+});
+test("empty, unavailable and hidden stores remain distinct", async ({ page }) => {
+  await directory(page, []);
+  await page.goto("/products");
+  await expect(page.getByRole("heading", { name: "No stores published yet" })).toBeVisible();
+  await page.goto("/products/store-hidden");
+  await expect(page.getByRole("heading", { name: "This store isn’t available" })).toBeVisible();
+  await directory(page, { message: "Unavailable" }, 503);
+  await page.goto("/products");
+  await expect(page.getByRole("heading", { name: "We couldn’t load the stores" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+test("buyer mobile layout and keyboard navigation fit a narrow screen", async ({ page }) => {
+  await directory(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("navigation", { name: "Public mobile navigation" }).getByRole("link", { name: "Fresh sprouts" }).click();
+  await expect(page.getByRole("heading", { name: "Green Valley" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "../../.tools/prototype-directory-mobile.png", fullPage: true });
+});
