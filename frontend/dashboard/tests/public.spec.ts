@@ -9,10 +9,12 @@ const sample = {
   photo_key: "harvest", updated_at: "2026-12-12T00:00:00Z", rating_average: 4.5, rating_count: 2,
 };
 async function directory(page: Page, data: unknown = [sample], status = 200) {
-  await page.route(`https://${authHost}/**`, (route) => route.fulfill({
-    status: route.request().url().includes("public_store_directory") ? status : 200,
-    json: route.request().url().includes("public_store_directory") ? data : {},
-  }));
+  await page.route(`https://${authHost}/**`, (route) => {
+    const details = route.request().url().includes("public_store_details");
+    const listing = route.request().url().includes("public_store_directory");
+    const target = details ? route.request().postDataJSON().target_store_id : null;
+    return route.fulfill({ status: details || listing ? status : 200, json: details && Array.isArray(data) ? data.find((row) => row.id === target) ?? null : listing ? data : {} });
+  });
 }
 test("public home exposes all four roles and local nonempty images", async ({ page }) => {
   await directory(page);
@@ -38,7 +40,7 @@ test("guest directory filters stores and opens explicitly published contacts", a
   await page.getByRole("link", { name: /Green Valley/ }).click();
   await expect(page.getByRole("heading", { name: "Green Valley", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Call the grower" })).toHaveAttribute("href", "tel:+639123456789");
-  await expect(page.getByRole("link", { name: "Email the grower" })).toHaveAttribute("href", "mailto:public@example.invalid");
+  await expect(page.getByRole("link", { name: "Email the grower" })).toHaveAttribute("href", "mailto:public%40example.invalid");
 });
 test("empty, unavailable and hidden stores remain distinct", async ({ page }) => {
   await directory(page, []);
@@ -63,4 +65,32 @@ test("buyer mobile layout and keyboard navigation fit a narrow screen", async ({
   await expect(page.getByRole("heading", { name: "Green Valley" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "../../.tools/prototype-directory-mobile.png", fullPage: true });
+});
+
+test("direct storefront lookup works beyond the directory page and pagination keeps later growers reachable", async ({ page }) => {
+  const stores = Array.from({ length: 101 }, (_, i) => ({ ...sample, id: `store-${i}`, store_name: `Grower ${String(i).padStart(3, "0")}` }));
+  await directory(page, stores);
+  await page.route(`https://${authHost}/rest/v1/rpc/public_store_directory`, (route) => {
+    const { page_limit, page_offset } = route.request().postDataJSON();
+    return route.fulfill({ json: stores.slice(page_offset, page_offset + page_limit) });
+  });
+  await page.goto("/products/store-100");
+  await expect(page.getByRole("heading", { name: "Grower 100", exact: true })).toBeVisible();
+  await page.goto("/products");
+  await page.getByLabel("Search growers or city").fill("Grower 100");
+  await expect(page.getByRole("heading", { name: "No stores match your search" })).toBeVisible();
+  await page.getByRole("button", { name: "Load more growers" }).click();
+  await expect(page.getByRole("heading", { name: "Grower 100", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more growers" })).toHaveCount(0);
+});
+
+test("role entry is separate from grants and real sign-in keeps password form labels", async ({ page }) => {
+  await directory(page);
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { name: "Choose your workspace" })).toBeVisible();
+  await page.getByRole("link", { name: "Sign in as quality evaluator", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Evaluator sign in" })).toBeVisible();
+  await expect(page.getByLabel("Email address", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "../../.tools/prototype-sign-in-desktop.png", fullPage: true });
 });

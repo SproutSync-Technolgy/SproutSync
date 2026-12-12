@@ -35,20 +35,44 @@ export async function directoryRequest<T>(name: string, args: Record<string, unk
   return data as T;
 }
 
-export function useDirectory() {
+function isPublicStore(value: unknown): value is PublicStore {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return ["id", "store_name", "city", "pickup", "hours", "contact_phone", "contact_email", "description", "updated_at"].every((key) => typeof row[key] === "string")
+    && Number.isFinite(Date.parse(String(row.updated_at)))
+    && ["price_per_kg", "min_order_kg"].every((key) => typeof row[key] === "number" && Number.isFinite(row[key]) && Number(row[key]) > 0)
+    && ["available", "limited", "sold_out"].includes(String(row.availability))
+    && PHOTO_KEYS.some((key) => key === row.photo_key)
+    && (row.next_harvest_at === null || typeof row.next_harvest_at === "string" && Number.isFinite(Date.parse(row.next_harvest_at)))
+    && (row.rating_average === null || typeof row.rating_average === "number" && row.rating_average >= 1 && row.rating_average <= 5)
+    && typeof row.rating_count === "number" && Number.isInteger(row.rating_count) && row.rating_count >= 0;
+}
+
+export function useDirectory(storeId?: string) {
   const [stores, setStores] = useState<PublicStore[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    directoryRequest<PublicStore[]>("public_store_directory", {}, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-      .then((data) => { if (!controller.signal.aborted) setStores(data); })
+    const name = storeId ? "public_store_details" : "public_store_directory";
+    const args = storeId ? { target_store_id: storeId } : { page_limit: 100, page_offset: offset };
+    directoryRequest<unknown>(name, args, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then((data) => {
+        const rows = storeId ? data === null ? [] : [data] : data;
+        if (!Array.isArray(rows) || !rows.every(isPublicStore)) throw new Error("The store service returned an invalid response. Please try again later.");
+        if (!controller.signal.aborted) {
+          setStores((current) => offset && !storeId ? [...new Map([...current, ...rows].map((row) => [row.id, row])).values()] : rows);
+          setHasMore(!storeId && rows.length === 100);
+        }
+      })
       .catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [attempt]);
-  return { stores, loading, error, retry: () => setAttempt((n) => n + 1) };
+  }, [attempt, storeId, offset]);
+  return { stores, loading, error, hasMore, loadMore: () => { if (!loading && hasMore) setOffset(stores.length); }, retry: () => setAttempt((n) => n + 1) };
 }

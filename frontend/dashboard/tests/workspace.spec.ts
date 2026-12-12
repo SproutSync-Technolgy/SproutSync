@@ -1261,6 +1261,8 @@ test("administrator moderation requires an explanation and never publishes a dra
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Roles & access", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Four roles, clear access" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Guest buyer" })).toBeVisible();
+  await expect(page.locator(".app-sidebar .workspace-nav-section-content").first()).toHaveCSS("opacity", "1");
+  await expect(page.locator(".app-sidebar").getByRole("button", { name: "Roles & access", exact: true })).toHaveCSS("color", "rgb(212, 242, 122)");
   await page.screenshot({ path: "../../.tools/prototype-admin-roles.png", fullPage: true });
 });
 
