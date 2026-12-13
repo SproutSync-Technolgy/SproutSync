@@ -1,6 +1,26 @@
 # SproutSync Field: mobile purpose and delivery
 
-Updated 10 November 2026.
+Updated 14 December 2026.
+
+## Getting started
+
+On the website, select **Download mobile app** to request the Android package.
+The [download page](http://localhost:5173/download) also offers a manual download.
+Older links to `/app` and `/mobile` open that page without downloading a file.
+The regular website still works at a phone-sized viewport. See the
+[field release guide](field-release.md) for USB requirements and signing.
+
+The first launch shows two short introduction screens. **Skip** and **Get started**
+open the same sign-in screen. The app remembers the first visit on this device
+even when the introduction is interrupted. Returning users see sign-in directly.
+An existing session continues through the required security and profile checks.
+
+- Buyers select **Browse growers as a guest**. Search by grower or city,
+  filter on availability and use the heart to keep a grower in **Saved** on this
+  phone. Back returns to sign-in.
+- Growers, evaluators and administrators sign in once. Their approved role
+  determines their workspace. **Home** puts urgent work ahead of other records.
+  The top bar holds search, scan and refresh. The bottom bar switches sections.
 
 ## Why a separate mobile application?
 
@@ -22,7 +42,7 @@ does not make an old device measurement fresh.
 
 | Area / feature | Purpose and actual behavior | Boundary |
 | --- | --- | --- |
-| Today | Friendly greeting, active batch/chamber/open-alert counts, urgent alerts, individual chamber conditions, next saved rinse plan, recent active batches | Real authorized records; sample labels remain visible. Counts reflect available sources and a failure notice identifies unavailable data |
+| Home | Friendly greeting, active batch/chamber/open-alert counts, urgent alerts, individual chamber conditions, next saved rinse plan, recent active batches | Real authorized records; sample labels remain visible. Counts reflect available sources and a failure notice identifies unavailable data |
 | Chamber cards | Temperature, humidity and available tank level for that particular device, reading age, heartbeat status and source | No invented readings or cross-chamber temperature. Readings older than five minutes, missing/future timestamps, sample devices and refresh failures cannot be labelled recent/live |
 | Chamber details | Device identity, heartbeat, firmware if supplied and recent maintenance | Operators can record maintenance against the selected device; no second scan is required |
 | Label scanning | Camera scan or manual batch code/chamber serial opens a visible authorized record | Accepts plain identifiers and `sproutsync://batch/MB-001` or `sproutsync://device/SS-001`; arbitrary website links are rejected. A label grants no access |
@@ -44,7 +64,7 @@ also removed from the main mobile journey: every promoted action has an outcome.
 
 ## A normal round
 
-1. Open Today and check urgent alerts and each chamber's measurement age.
+1. Open Home and check urgent alerts and each chamber's measurement age.
 2. Scan the chamber label, inspect its identity and conditions, and record any
    maintenance performed. A maintenance record is human evidence, not a command.
 3. Open a batch by search or scan. The operator updates stage/notes; an evaluator
@@ -68,7 +88,7 @@ also removed from the main mobile journey: every promoted action has an outcome.
 This palette is a product choice for readable greenhouse use, not a scientific
 claim that one color is universally best. Status also has words and icons.
 Layouts use wrapping content, persistent labels, large star targets, local-time
-dates, scrollable details and four labelled navigation destinations.
+dates, scrollable details and labelled navigation destinations tailored to the task.
 Motion is a short 180 ms fade rather than a constantly moving dashboard.
 
 The design takes the at-a-glance, per-device organization from
@@ -98,10 +118,9 @@ added for this redesign.
 
 ## Review and release
 
-The GreenGenie/agriculture-reference update adds shared workspace search, a
-quieter greeting and labelled field shortcuts in Android preview 0.2.1+4. Search
-is available from every tab and queries all permitted saved records through the
-same RLS-protected function as web, rather than only filtering the current list.
+Android 0.3.1+6 keeps workspace search in the app bar on each staff tab.
+It searches permitted records through the same row-level security function as
+the web dashboard. The search in the tray list only filters that list.
 See [search, references and verification](workspace-search-and-design.md).
 
 Use `flutter analyze`, `flutter test` and the existing Android build helper.

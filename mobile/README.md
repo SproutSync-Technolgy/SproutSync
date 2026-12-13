@@ -1,11 +1,18 @@
 # SproutSync Mobile
 
 The Flutter app shares Supabase Auth and database access policies with the web app.
-Android, iOS and web host projects are included.
+Use **Download mobile app** on the website to get the Android package.
+The browser uses the regular responsive dashboard.
 
-Mobile is the field companion to the web planning and oversight workspace. Its
-four primary areas are Today, Batches, Alerts, and Account. Scanning is available
-from every area. A user can scan the label on
+The introduction appears on the first visit. Skip it or finish it to reach sign-in.
+Returning users go straight to sign-in or resume their active session. Buyers can
+choose **Browse growers as a guest** and use **Growers** and **Saved** without
+creating an account.
+
+Staff have four areas. **Home** prioritizes alerts and assigned work. The middle
+tabs match the role, such as **Trays** and **Machine** for growers or **Requests**
+and **Conditions** for evaluators. **Account** contains preferences and sign-out.
+Search, scan and refresh are in the app bar. A user can scan the label on
 a batch or chamber at the point of work, open its shared record, record maintenance
 as an operator, submit an independent assessment as an evaluator, and respond to
 alerts. Historical reports, exports, access management, and detailed planning stay
