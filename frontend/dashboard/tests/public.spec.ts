@@ -20,9 +20,9 @@ test("public home exposes all four roles and local nonempty images", async ({ pa
   await directory(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "I manage the system" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Browse fresh sprouts", exact: true }).first()).toHaveAttribute("href", "/products");
-  for (const image of await page.getByRole("img").all()) {
+  await expect(page.getByRole("button", { name: "Administrator console",exact:true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Browse fresh sprouts", exact: true }).first()).toBeVisible();
+  for (const image of await page.locator("img").all()) {
     await image.scrollIntoViewIfNeeded();
     await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
   }
@@ -34,12 +34,14 @@ test("guest directory filters stores and opens explicitly published contacts", a
   await directory(page);
   await page.goto("/products");
   await expect(page.getByRole("heading", { name: "Green Valley" })).toBeVisible();
-  await page.getByLabel("Search growers or city").fill("Cebu");
-  await expect(page.getByRole("heading", { name: "No stores match your search" })).toBeVisible();
+  await page.getByPlaceholder("Search grower, city or pickup point…").fill("Cebu");
+  await expect(page.getByRole("heading", { name: "No growers match your filters" })).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByRole("link", { name: /Green Valley/ }).click();
+  await page.getByRole("button", { name: /Fresh mung bean sprouts from Green Valley/ }).click();
   await expect(page.getByRole("heading", { name: "Green Valley", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Call the grower" })).toHaveAttribute("href", "tel:+639123456789");
+  await page.getByRole("button", {name:"Call grower",exact:true}).click();
+  await expect(page.getByRole("link", { name: "Open dialer" })).toHaveAttribute("href", "tel:+639123456789");
+  await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
   await expect(page.getByRole("link", { name: "Email the grower" })).toHaveAttribute("href", "mailto:public%40example.invalid");
 });
 test("empty, unavailable and hidden stores remain distinct", async ({ page }) => {
@@ -47,10 +49,10 @@ test("empty, unavailable and hidden stores remain distinct", async ({ page }) =>
   await page.goto("/products");
   await expect(page.getByRole("heading", { name: "No stores published yet" })).toBeVisible();
   await page.goto("/products/store-hidden");
-  await expect(page.getByRole("heading", { name: "This store isn’t available" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This store isn't available right now" })).toBeVisible();
   await directory(page, { message: "Unavailable" }, 503);
   await page.goto("/products");
-  await expect(page.getByRole("heading", { name: "We couldn’t load the stores" })).toBeVisible();
+  await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 test("buyer mobile layout and keyboard navigation fit a narrow screen", async ({ page }) => {
@@ -61,7 +63,7 @@ test("buyer mobile layout and keyboard navigation fit a narrow screen", async ({
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
   await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("navigation", { name: "Public mobile navigation" }).getByRole("link", { name: "Fresh sprouts" }).click();
+  await page.getByRole("navigation", { name: "Mobile",exact:true }).getByRole("button", { name: "Fresh sprouts" }).click();
   await expect(page.getByRole("heading", { name: "Green Valley" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: "../../.tools/prototype-directory-mobile.png", fullPage: true });
@@ -77,8 +79,8 @@ test("direct storefront lookup works beyond the directory page and pagination ke
   await page.goto("/products/store-100");
   await expect(page.getByRole("heading", { name: "Grower 100", exact: true })).toBeVisible();
   await page.goto("/products");
-  await page.getByLabel("Search growers or city").fill("Grower 100");
-  await expect(page.getByRole("heading", { name: "No stores match your search" })).toBeVisible();
+  await page.getByPlaceholder("Search grower, city or pickup point…").fill("Grower 100");
+  await expect(page.getByRole("heading", { name: "No growers match your filters" })).toBeVisible();
   await page.getByRole("button", { name: "Load more growers" }).click();
   await expect(page.getByRole("heading", { name: "Grower 100", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more growers" })).toHaveCount(0);
@@ -87,9 +89,9 @@ test("direct storefront lookup works beyond the directory page and pagination ke
 test("role entry is separate from grants and real sign-in keeps password form labels", async ({ page }) => {
   await directory(page);
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Choose your workspace" })).toBeVisible();
-  await page.getByRole("link", { name: "Sign in as quality evaluator", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Evaluator sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.getByRole("list",{name:"Choose your role"}).getByRole("button",{name:/^Quality checker/}).click();
+  await expect(page.getByLabel("Email address",{exact:true})).toBeVisible();
   await expect(page.getByLabel("Email address", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await page.screenshot({ path: "../../.tools/prototype-sign-in-desktop.png", fullPage: true });

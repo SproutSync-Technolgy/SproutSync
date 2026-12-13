@@ -20,6 +20,7 @@ export type PublicStore = {
   updated_at: string;
   rating_average: number | null;
   rating_count: number;
+  under_review?: boolean;
 };
 export type StoreListing = Omit<PublicStore, "rating_average" | "rating_count"> & {
   owner_id: number;
@@ -45,7 +46,8 @@ function isPublicStore(value: unknown): value is PublicStore {
     && PHOTO_KEYS.some((key) => key === row.photo_key)
     && (row.next_harvest_at === null || typeof row.next_harvest_at === "string" && Number.isFinite(Date.parse(row.next_harvest_at)))
     && (row.rating_average === null || typeof row.rating_average === "number" && row.rating_average >= 1 && row.rating_average <= 5)
-    && typeof row.rating_count === "number" && Number.isInteger(row.rating_count) && row.rating_count >= 0;
+    && typeof row.rating_count === "number" && Number.isInteger(row.rating_count) && row.rating_count >= 0
+    && (row.under_review === undefined || typeof row.under_review === "boolean");
 }
 
 export function useDirectory(storeId?: string) {
@@ -55,6 +57,7 @@ export function useDirectory(storeId?: string) {
   const [attempt, setAttempt] = useState(0);
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  useEffect(() => { setOffset(0);setStores([]);setHasMore(false); }, [storeId]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);

@@ -25,6 +25,8 @@ export type Batch = {
   started_at: string;
   target_harvest_at: string | null;
   notes: string | null;
+  tray_id?: number | null;
+  seed_weight_grams?: number | null;
 };
 export type Device = {
   id: number;
@@ -42,6 +44,7 @@ export type Device = {
 export type Alert = {
   id: number;
   owner_id: number;
+  device_id?: number | null;
   title: string;
   message: string;
   recommended_action: string;
@@ -52,6 +55,7 @@ export type Alert = {
   created_at: string;
 };
 export type Reading = {
+  is_demo?: boolean;
   id: number;
   device_id: number;
   temperature_c: number | null;
@@ -116,6 +120,7 @@ export type Maintenance = {
   performed_at: string;
 };
 export type Activity = {
+  actor_id?: number | null;
   id: number;
   action: string;
   resource: string;
@@ -321,21 +326,9 @@ export async function saveProfile(values: {
         return retry.data as Profile;
       }
     } catch {
-      // Continue to client-side profile completion
+      // Preserve the RPC error; the caller must retry the actual save.
     }
 
-    const { data: current } = await supabase.rpc("ensure_profile");
-    if (current) {
-      return {
-        ...(current as Profile),
-        first_name: values.first_name,
-        last_name: values.last_name,
-        display_name: `${values.first_name} ${values.last_name}`.trim(),
-        organization: values.organization,
-        phone: values.phone,
-        profile_complete: true,
-      };
-    }
   }
 
   if (error) throw error;

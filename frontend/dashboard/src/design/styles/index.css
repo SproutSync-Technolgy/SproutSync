@@ -1,0 +1,5 @@
+@import './fonts.css';
+@import 'tailwindcss';
+@source '../**/*.{ts,tsx}';
+@import './theme.css';
+@import './integrations.css';

@@ -1,0 +1,12 @@
+/* Native production forms keep their behavior inside the prototype's visual shell. */
+.account-page {display:grid;min-height:100vh;place-items:center;background:#f3f5ef;padding:24px;}
+.account-card {width:min(100%,560px);border:1px solid #e3e8e0;border-radius:28px;background:white;padding:32px;}
+.live-device :is(input, select, textarea) { width:100%;border:1px solid #e3e8e0;border-radius:12px;padding:10px 12px;background:white;color:#10241a;font:inherit; }
+.live-device label { display:block;font-size:13px;font-weight:600; }
+.live-device :is(.proto-btn,.btn,.btn-primary) { display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:999px;background:#047857;color:white;font-size:13px;font-weight:600; }
+.live-device button:disabled { opacity:.5;cursor:not-allowed; }
+.live-device .feedback-error { padding:10px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-size:13px; }
+@media print { aside,header,nav,[data-no-print] {display:none!important}main {margin:0!important;padding:0!important} }
+
+/* Route focus announces the page without drawing an interactive control ring. */
+main h1[tabindex="-1"]:focus { outline:none; }

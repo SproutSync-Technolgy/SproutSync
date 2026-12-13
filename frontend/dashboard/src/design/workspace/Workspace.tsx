@@ -1,0 +1,404 @@
+import { AccessManagement } from "./AccessManagement";
+import { RecordedEvidence } from "./RecordedEvidence";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { Bell, Boxes, CheckCheck, ChevronDown, ChevronRight, CloudOff, Cpu, HardDrive, LifeBuoy, Lock, LogOut, Menu, RefreshCw, Search, Settings, ShieldCheck, Timer, Users, Wifi, X, type LucideIcon, } from "lucide-react";
+import { NAV, PAGE_GUIDES, ROLE_INFO, ROLE_LABEL, ROLE_TONE, can, navItems, pageAllowed, pageLabel, timeAgo, type PageGuide, type Role } from "../lib/core";
+import { navigate, useHotkey, useIdleTimer, useNow, useOutside } from "../lib/hooks";
+import { chamberFor, isRead, noticesFor, scopeBatches, useStore, userById } from "../lib/store";
+import { LIVE_CHAMBER, useTelemetry } from "../lib/telemetry";
+import { Avatar, Badge, Button, Callout, DemoBanner, EmptyState, IconButton, Kbd, Logo, Modal, PageSkeleton, Progress, StatusDot, Switch, ToneIcon, cn, useConfirm, useToast } from "../components/kit";
+import { AdminOverview, EvaluatorOverview, OperatorOverview } from "./pages/Overview";
+import { AlertsPage, DevicesPage, IrrigationPage, ReadingsPage } from "./pages/Monitoring";
+import { BatchesPage, EvaluationsPage, ListingPage, ProducersPage } from "./pages/Production";
+import { AuditPage, EvidencePage, LogsPage, ReportsPage } from "./pages/Records";
+import { AccountsPage, AccreditationPage, ChambersPage, ModerationPage, RolesPage, VerificationPage } from "./pages/Admin";
+import { ServicesPage } from "./pages/Services";
+import { ConfigPage } from "./pages/Configuration";
+import { HelpPage, ProfilePage } from "./pages/Account";
+import { BatchDetailPage } from "./pages/BatchDetail";
+import { MyEvaluationsPage } from "./pages/Quality";
+import { SupportPage } from "./pages/Support";
+/* ---------------- Workspace context ---------------- */
+interface WorkspaceValue {
+    role: Role;
+    page: string;
+    sub?: string;
+    go: (page: string, query?: string, opts?: {
+        replace?: boolean;
+    }) => void;
+    previewIdle: () => void;
+    guide?: PageGuide;
+}
+const WorkspaceCtx = createContext<WorkspaceValue | null>(null);
+export const useWorkspace = () => {
+    const v = useContext(WorkspaceCtx);
+    if (!v)
+        throw new Error("useWorkspace must be used inside Workspace");
+    return v;
+};
+export const WORKSPACE_NAME: Record<Role, string> = { operator: "Grower workspace", evaluator: "Evaluator workspace", admin: "Admin console" };
+function renderPage(role: Role, page: string, sub?: string) {
+    switch (page) {
+        case "overview": return role === "operator" ? <OperatorOverview /> : role === "evaluator" ? <EvaluatorOverview /> : <AdminOverview />;
+        case "readings": return <ReadingsPage />;
+        case "batches": return sub ? <BatchDetailPage id={sub}/> : <BatchesPage />;
+        case "irrigation": return <IrrigationPage />;
+        case "alerts": return <AlertsPage />;
+        case "devices": return <DevicesPage />;
+        case "listing": return <ListingPage />;
+        case "reports": return <ReportsPage />;
+        case "logs": return <LogsPage />;
+        case "evaluations": return role === "operator" ? <MyEvaluationsPage /> : <EvaluationsPage />;
+        case "producers": return <ProducersPage />;
+        case "evidence": return <div className="space-y-6"><EvidencePage /><RecordedEvidence/></div>;
+        case "verification": return <VerificationPage />;
+        case "accreditation": return <AccreditationPage />;
+        case "accounts": return <AccountsPage />;
+        case "roles": return <div className="space-y-6"><RolesPage /><AccessManagement /></div>;
+        case "moderation": return <ModerationPage />;
+        case "support": return <SupportPage />;
+        case "chambers": return <ChambersPage />;
+        case "config": return <ConfigPage />;
+        case "services": return <ServicesPage />;
+        case "audit": return <AuditPage />;
+        case "profile": return <div className="space-y-6"><ProfilePage />{role === "operator" && <AccessManagement />}</div>;
+        case "help": return <HelpPage />;
+        default: return null;
+    }
+}
+export function AccessDenied({ onBack }: {
+    onBack: () => void;
+}) {
+    return (<div className="mx-auto max-w-md rounded-[28px] border border-line bg-white p-8 text-center">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-stone-100 text-stone-500"><Lock className="h-6 w-6"/></span>
+      <h1 className="mt-4 text-lg font-bold text-forest-900">This page isn't part of your role</h1>
+      <p className="mt-1 text-sm text-stone-500">Ask the administrator if you think you need access. Changing the web address never unlocks a page.</p>
+      <Button className="mt-5" onClick={onBack}>Back to home</Button>
+    </div>);
+}
+export function Workspace({ page, sub }: {
+    page: string;
+    sub?: string;
+}) {
+    const { me, db, actions,loading:dataLoading } = useStore();
+    const toast = useToast();
+    const role = me!.role;
+    const base = role === "admin" ? "/admin" : "/workspace";
+    const go = useCallback((p: string, q = "", opts?: {
+        replace?: boolean;
+    }) => navigate(`${base}/${p}${q}`, opts), [base]);
+    const [loading, setLoading] = useState(true);
+    useEffect(() => { setLoading(true); const t = setTimeout(() => setLoading(false), 300); window.scrollTo({ top: 0 }); return () => clearTimeout(t); }, [page, sub]);
+    useEffect(()=>{if(loading||dataLoading)return;const frame=requestAnimationFrame(()=>{const heading=document.querySelector<HTMLElement>("main h1");if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}});return()=>cancelAnimationFrame(frame);},[loading,dataLoading,page,sub]);
+    const idle = useIdleTimer({
+        timeoutMs: db.settings.sessionTimeoutMin * 60000,
+        warnMs: 60000,
+        enabled: true,
+        onTimeout: async () => { await actions.signOut("idle"); navigate(role === "admin" ? "/admin" : "/"); },
+    });
+    const value = useMemo(() => ({ role, page, sub, go, previewIdle: idle.preview, guide: sub ? undefined : PAGE_GUIDES[role]?.[page] }), [role, page, sub, go, idle.preview]);
+    const allowed = pageAllowed(role, page);
+    return (<WorkspaceCtx.Provider value={value}>
+      <Shell>
+        {loading || dataLoading ? <PageSkeleton /> : (<motion.div key={`${page}/${sub ?? ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
+            {allowed ? renderPage(role, page, sub) : <AccessDenied onBack={() => go("overview")}/>}
+          </motion.div>)}
+      </Shell>
+      <Modal open={idle.warning} onClose={idle.stay} size="sm" icon={Timer} iconTone="amber" title="Are you still there?" footer={<><Button variant="outline" size="sm" onClick={async () => { await actions.signOut("user"); navigate(role === "admin" ? "/admin" : "/"); }}>Sign out now</Button><Button size="sm" onClick={() => { idle.stay(); toast({ title: "You're still signed in", tone: "info" }); }}>Keep me signed in</Button></>}>
+        <p className="text-sm text-stone-600">To protect your account, we'll sign you out in <span className="font-bold text-forest-900">{idle.secondsLeft} seconds</span> because nothing has happened for a while.</p>
+        <Progress value={(idle.secondsLeft / 60) * 100} tone="amber" className="mt-4"/>
+      </Modal>
+    </WorkspaceCtx.Provider>);
+}
+/* ---------------- Shell ---------------- */
+function useBadges() {
+    const { role } = useWorkspace();
+    const { me, db } = useStore();
+    const chId = chamberFor(db, me?.id)?.id;
+    const badges: Record<string, number> = { alerts: db.alerts.filter((a) => a.state === "active" && (role !== "operator" || a.chamberId === chId)).length };
+    if (role === "admin") {
+        badges.verification = db.applications.filter((a) => a.status === "pending" && a.role === "operator").length;
+        badges.accreditation = db.applications.filter((a) => a.status === "pending" && a.role === "evaluator").length;
+        badges.moderation = db.reports.filter((r) => r.status === "open").length;
+        badges.support = db.tickets.filter((t) => t.status === "open").length;
+    }
+    if (role === "evaluator")
+        badges.evaluations = db.evaluations.filter((e) => (e.status === "pending" && (!e.evaluatorId || e.evaluatorId === me?.id)) || (e.status === "in_progress" && e.evaluatorId === me?.id)).length;
+    return badges;
+}
+function Shell({ children }: {
+    children: ReactNode;
+}) {
+    const { role, page, sub, go } = useWorkspace();
+    const { workflowError, error, refresh } = useStore();
+    const [drawer, setDrawer] = useState(false);
+    useEffect(() => { setDrawer(false); }, [page]);
+    return (<div className="min-h-screen bg-canvas text-forest-900">
+      <AnimatePresence>{drawer && <motion.button aria-label="Close navigation" className="fixed inset-0 z-40 bg-forest-950/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
+      <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col bg-forest-900 ss-grain text-forest-100 transition-transform duration-300 lg:translate-x-0", drawer ? "translate-x-0" : "-translate-x-full")} aria-label="Workspace navigation">
+        <SidebarNav onClose={() => setDrawer(false)}/>
+      </aside>
+
+      <div className="lg:pl-[272px]">
+        <DemoBanner />
+        <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
+          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-3 px-3 sm:px-6 lg:px-8">
+            <IconButton icon={Menu} label="Open navigation" onClick={() => setDrawer(true)} className="lg:hidden"/>
+            <div className="min-w-0">
+              <p className="flex items-center gap-1 truncate text-[11px] font-semibold text-stone-500">
+                {WORKSPACE_NAME[role]}<ChevronRight className="h-3 w-3 shrink-0"/>
+                {sub ? <><button onClick={() => go(page)} className="hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="text-stone-600">{sub}</span></> : <span className="text-stone-600">{pageLabel(role, page)}</span>}
+              </p>
+            </div>
+            <GlobalSearch />
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+              <SyncStatus />
+              <Notifications />
+              <AccountMenu />
+            </div>
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
+      </div>
+    </div>);
+}
+function SidebarNav({ onClose }: {
+    onClose: () => void;
+}) {
+    const { role, page, go } = useWorkspace();
+    const badges = useBadges();
+    return (<>
+      <div className="flex h-[72px] shrink-0 items-center gap-2 px-5">
+        <button onClick={() => go("overview")} aria-label="Go to home"><Logo size={36} light subtitle={WORKSPACE_NAME[role]}/></button>
+        <button onClick={onClose} className="ml-auto grid h-9 w-9 place-items-center rounded-full text-forest-200 hover:bg-white/10 lg:hidden" aria-label="Close navigation"><X className="h-5 w-5"/></button>
+      </div>
+      <nav className="no-scrollbar flex-1 overflow-y-auto px-3 pb-4 pt-2">
+        {NAV[role].map((g) => (<div key={g.section} className="mb-4">
+            <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-forest-300/80">{g.section}</p>
+            <div className="space-y-0.5">
+              {g.items.filter((i) => !i.perm || can(role, i.perm)).map((i) => {
+                const on = page === i.key;
+                const n = badges[i.key];
+                return (<button key={i.key} onClick={() => go(i.key)} aria-current={on ? "page" : undefined} className={cn("group flex w-full items-center gap-3 rounded-full px-3 py-2.5 text-left text-[13.5px] font-semibold transition", on ? "bg-sprout-300 text-forest-900 shadow-[0_8px_20px_-12px_rgba(212,242,122,0.8)]" : "text-forest-100/85 hover:bg-white/[0.06] hover:text-white")}>
+                    <i.icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-forest-900" : "text-forest-300 group-hover:text-sprout-300")}/>
+                    <span className="truncate">{i.label}</span>
+                    {n ? <span className={cn("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold", on ? "bg-forest-900 text-sprout-300" : i.key === "alerts" ? "bg-red-600 text-white" : "bg-white/15 text-white")}>{n}</span> : null}
+                  </button>);
+            })}
+            </div>
+          </div>))}
+      </nav>
+      <SidebarFooter />
+    </>);
+}
+function SidebarFooter() {
+    const { role, go, page } = useWorkspace();
+    const { me, db } = useStore();
+    const tel = useTelemetry();
+    const card = (children: ReactNode, onClick: () => void) => <button onClick={onClick} className="mx-3 mb-2 block w-[calc(100%-24px)] rounded-[20px] bg-white/[0.06] p-3.5 text-left ring-1 ring-white/10 transition hover:bg-white/10">{children}</button>;
+    let body: ReactNode;
+    if (role === "operator") {
+        const ch = chamberFor(db, me?.id);
+        const live = ch?.id === LIVE_CHAMBER;
+        const open = db.alerts.filter((a) => a.chamberId === ch?.id && a.state !== "resolved").length;
+        const ok = !!ch?.paired && tel.snapshotFor(ch.id).state === "live";
+        body = card(<>
+        <span className="flex items-center justify-between text-[11px] font-semibold text-forest-200">My chamber<StatusDot tone={!ch?.paired ? "gray" : ok ? "green" : "amber"} pulse={ok}/></span>
+        <span className="mt-1 block truncate text-sm font-bold text-white">{ch?.name ?? "No chamber yet"}</span>
+        <span className="mt-0.5 block text-[11px] text-forest-200">{!ch?.paired ? "Not connected yet" : open ? `${open} thing${open === 1 ? "" : "s"} need${open === 1 ? "s" : ""} a look` : ch && tel.snapshotFor(ch.id).state === "offline" ? "Offline · no packet" : !ok ? "Signal delayed" : "Running normally"}</span>
+      </>, () => go("devices"));
+    }
+    else if (role === "evaluator") {
+        const pending = db.evaluations.filter((e) => e.status === "pending").length;
+        body = card(<><span className="text-[11px] font-semibold text-forest-200">Waiting for you</span><span className="mt-1 block text-sm font-bold text-white">{pending} check request{pending === 1 ? "" : "s"}</span><span className="mt-0.5 block text-[11px] text-forest-200">Your ratings update growers' store pages.</span></>, () => go("evaluations"));
+    }
+    else {
+        body = card(<><span className="flex items-center gap-1.5 text-[11px] font-semibold text-sprout-300"><ShieldCheck className="h-3.5 w-3.5"/>Governance mode</span><span className="mt-1 block text-[11px] text-forest-200">Every admin action is written to the audit trail.</span></>, () => go("audit"));
+    }
+    return (<div className="shrink-0 border-t border-white/10 pt-3">
+      {body}
+      <button onClick={() => go("help")} className={cn("mx-3 mb-3 flex w-[calc(100%-24px)] items-center gap-3 rounded-full px-3 py-2.5 text-[13px] font-semibold transition", page === "help" ? "bg-white/10 text-white" : "text-forest-200 hover:bg-white/[0.06] hover:text-white")}><LifeBuoy className="h-[18px] w-[18px]"/>Help & guide</button>
+    </div>);
+}
+/* ---------------- Global search (Ctrl/⌘ K) ---------------- */
+function GlobalSearch() {
+    const { role, go } = useWorkspace();
+    const { db, me } = useStore();
+    const [q, setQ] = useState("");
+    const [open, setOpen] = useState(false);
+    const [mobile, setMobile] = useState(false);
+    const input = useRef<HTMLInputElement>(null);
+    const close = useCallback(() => { setOpen(false); setMobile(false); }, []);
+    const ref = useOutside<HTMLDivElement>(open, close);
+    useHotkey("k", (e) => {
+        e.preventDefault();
+        if (window.innerWidth < 768)
+            setMobile(true);
+        else {
+            input.current?.focus();
+            setOpen(true);
+        }
+    });
+    const results = useMemo(() => {
+        const s = q.trim().toLowerCase();
+        if (!s)
+            return [] as {
+                group: string;
+                label: string;
+                sub: string;
+                onPick: () => void;
+            }[];
+        const out: {
+            group: string;
+            label: string;
+            sub: string;
+            onPick: () => void;
+        }[] = [];
+        navItems(role).filter((n) => !n.perm || can(role, n.perm)).filter((n) => n.label.toLowerCase().includes(s)).forEach((n) => out.push({ group: "Pages", label: n.label, sub: "Open page", onPick: () => go(n.key) }));
+        if (can(role, "batch.view"))
+            scopeBatches(db, me).filter((b) => `${b.code ?? b.id} ${b.id} tray ${b.tray} ${userById(db, b.operatorId)?.org}`.toLowerCase().includes(s)).slice(0, 5).forEach((b) => out.push({ group: "Batches", label: `${b.code ?? b.id} · ${b.tray ? `Tray ${b.tray}` : "Tray unassigned"}`, sub: userById(db, b.operatorId)?.org ?? "", onPick: () => go(`batches/${b.id}`) }));
+        if (can(role, "alert.view"))
+            db.alerts.filter((a) => (role !== "operator" || a.chamberId === chamberFor(db, me?.id)?.id) && `${a.id} ${a.title}`.toLowerCase().includes(s)).slice(0, 4).forEach((a) => out.push({ group: "Alerts", label: a.title, sub: a.state === "active" ? "Needs action" : a.state === "acknowledged" ? "Being handled" : "Fixed", onPick: () => go("alerts") }));
+        if (can(role, "accounts.manage"))
+            db.users.filter((u) => `${u.name} ${u.email} ${u.serialId} ${u.org}`.toLowerCase().includes(s)).slice(0, 5).forEach((u) => out.push({ group: "Accounts", label: u.name, sub: `${u.serialId} · ${ROLE_LABEL[u.role]}`, onPick: () => go("accounts", `?id=${u.id}`) }));
+        if (can(role, "producers.view") && role !== "admin")
+            db.users.filter((u) => u.role === "operator" && u.status === "active" && `${u.org} ${u.serialId} ${u.city}`.toLowerCase().includes(s)).slice(0, 4).forEach((u) => out.push({ group: "Growers", label: u.org, sub: u.city, onPick: () => go("producers") }));
+        return out.slice(0, 12);
+    }, [q, role, db, me, go]);
+    const pick = (fn: () => void) => { fn(); setQ(""); close(); input.current?.blur(); };
+    const list = (<div className="max-h-[60vh] overflow-y-auto p-2">
+      {!q.trim() ? <p className="px-3 py-6 text-center text-xs text-stone-500">Search pages, batches, alerts{can(role, "accounts.manage") ? ", accounts" : ""}{can(role, "producers.view") ? " and growers" : ""}.</p> : results.length ? (Object.entries(results.reduce<Record<string, typeof results>>((a, r) => { (a[r.group] ||= []).push(r); return a; }, {})).map(([g, rs]) => (<div key={g} className="mb-1"><p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-stone-500">{g}</p>{rs.map((r) => <button key={g + r.label + r.sub} onClick={() => pick(r.onPick)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-emerald-50"><span className="truncate text-sm font-semibold text-forest-900">{r.label}</span><span className="shrink-0 text-[11px] text-stone-500">{r.sub}</span></button>)}</div>))) : <EmptyState compact icon={Search} title="Nothing found" description="Try a batch code like B-014 or a page name."/>}
+    </div>);
+    return (<>
+      <div ref={ref} className="relative mx-auto hidden w-full max-w-md md:block">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500"/>
+        <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={(e) => {
+            if (e.key === "Enter" && results[0])
+                pick(results[0].onPick);
+        }} placeholder="Search…" aria-label="Search your workspace" className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-16 text-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"/>
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Kbd>Ctrl K</Kbd></span>
+        {open && <div className="absolute inset-x-0 top-12 z-50 rounded-2xl border border-line bg-white shadow-2xl">{list}</div>}
+      </div>
+      <IconButton icon={Search} label="Search" onClick={() => setMobile(true)} className="md:hidden"/>
+      <Modal open={mobile} onClose={close} title="Search">
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your workspace…" aria-label="Search your workspace" className="h-11 w-full rounded-full border border-line px-4 text-sm outline-none focus:border-emerald-500"/>
+        <div className="-mx-2 mt-2">{list}</div>
+      </Modal>
+    </>);
+}
+/* ---------------- Connection status ---------------- */
+function SyncStatus() {
+    const { role } = useWorkspace();
+    const tel = useTelemetry();
+    const now = useNow(1000);
+    const [open, setOpen] = useState(false);
+    const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+    const tone = tel.link === "offline" ? "red" : tel.link === "syncing" ? "amber" : tel.stale ? "amber" : "green";
+    const label = tel.link === "offline" ? "Offline" : tel.link === "syncing" ? "Catching up" : tel.stale ? "Delayed" : "Connected";
+    const rows: [
+        LucideIcon,
+        string,
+        string
+    ][] = [
+        [Wifi, "Machine ↔ app", tel.link === "offline" ? "Not connected" : "Connected"],
+        [Cpu, "Last reading received", timeAgo(new Date(tel.lastPacketAt).toISOString(), now)],
+        [HardDrive, "Saved on the machine, waiting to send", tel.queued === null ? "Not reported" : `${tel.queued} reading${tel.queued === 1 ? "" : "s"}`],
+        [RefreshCw, "Last time everything was sent", timeAgo(new Date(tel.lastSyncAt).toISOString(), now)],
+    ];
+    return (<div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`Connection: ${label}`} className="flex h-10 items-center gap-2 rounded-full border border-line bg-white px-3 text-xs font-semibold text-forest-800 hover:border-emerald-200">
+        {tel.link === "syncing" ? <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-600"/> : <StatusDot tone={tone} pulse={tone === "green"}/>}
+        <span className="hidden sm:inline">{label}</span>
+      </button>
+      {open && (<div className="absolute right-0 top-12 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-3xl border border-line bg-white p-4 shadow-2xl">
+          <p className="text-sm font-bold text-forest-900">Connection</p>
+          <p className="mt-0.5 text-xs text-stone-500">If the internet drops, the machine keeps working and saves readings until it can send them.</p>
+          <ul className="mt-3 space-y-2.5 text-xs text-stone-600">{rows.map(([I, k, val]) => <li key={k} className="flex items-center justify-between gap-3"><span className="flex items-center gap-2"><I className="h-3.5 w-3.5 text-stone-500"/>{k}</span><span className="shrink-0 font-semibold text-forest-900">{val}</span></li>)}</ul>
+          {tel.link === "offline" && <p className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-[11px] text-red-700"><CloudOff className="mr-1 inline h-3.5 w-3.5"/>You're seeing the last readings that arrived. "Water now" is turned off until the machine is back.</p>}
+          {(role === "operator" || role === "admin") && <div className="mt-4 border-t border-line pt-3"><></></div>}
+        </div>)}
+    </div>);
+}
+/* ---------------- Notifications ---------------- */
+function Notifications() {
+    const { go } = useWorkspace();
+    const { db, me, actions } = useStore();
+    const [open, setOpen] = useState(false);
+    const [tab, setTab] = useState<"all" | "unread">("all");
+    const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+    const all = noticesFor(db, me);
+    const unread = all.filter((n) => !isRead(n, me?.id));
+    const list = (tab === "all" ? all : unread).slice(0, 8);
+    const kind: Record<string, [
+        LucideIcon,
+        "red" | "blue" | "green" | "violet" | "gray" | "amber"
+    ]> = { alert: [Bell, "red"], batch: [Boxes, "green"], evaluation: [CheckCheck, "blue"], account: [Users, "violet"], system: [Settings, "gray"], report: [ShieldCheck, "amber"] };
+    // Batch notices open that batch's own page when it's one the user can see.
+    const target = (page: string, text: string) => {
+        const id = text.match(/B-\d{3}/)?.[0];
+        return page === "batches" && id && scopeBatches(db, me).some((b) => b.id === id) ? `batches/${id}` : page;
+    };
+    return (<div ref={ref} className="relative">
+      <IconButton icon={Bell} label={`Notifications${unread.length ? `, ${unread.length} unread` : ""}`} badge={unread.length} onClick={() => setOpen((o) => !o)} active={open}/>
+      {open && (<div className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-3xl border border-line bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[400px]">
+          <div className="flex items-center justify-between px-4 pb-2 pt-4">
+            <p className="text-sm font-bold text-forest-900">Notifications</p>
+            <button onClick={() => actions.markAllNotices()} disabled={!unread.length} className="text-xs font-semibold text-emerald-700 disabled:text-stone-300">Mark all as read</button>
+          </div>
+          <div className="flex gap-1 px-3">{(["all", "unread"] as const).map((t) => <button key={t} onClick={() => setTab(t)} className={cn("rounded-full px-3 py-1 text-xs font-semibold", tab === t ? "bg-forest-900 text-white" : "text-stone-500 hover:bg-canvas")}>{t === "all" ? "All" : `Unread (${unread.length})`}</button>)}</div>
+          <div className="max-h-[60vh] overflow-y-auto p-2">
+            {list.length ? list.map((n) => {
+                const [I, tone] = kind[n.kind] ?? [Bell, "gray"];
+                const read = isRead(n, me?.id);
+                return (<button key={n.id} onClick={() => {
+                        actions.markNotice(n.id);
+                        setOpen(false);
+                        if (n.page)
+                            go(target(n.page, `${n.title} ${n.body}`));
+                    }} className={cn("flex w-full gap-3 rounded-2xl px-3 py-2.5 text-left transition hover:bg-canvas", !read && "bg-emerald-50/50")}>
+                  <ToneIcon icon={I} tone={tone} size="sm"/>
+                  <span className="min-w-0 flex-1"><span className={cn("block text-sm leading-snug", read ? "text-stone-600" : "font-semibold text-forest-900")}>{n.title}</span><span className="block truncate text-xs text-stone-500">{n.body}</span><span className="text-[11px] text-stone-500">{timeAgo(n.at)}</span></span>
+                  {!read && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-label="Unread"/>}
+                </button>);
+            }) : <EmptyState compact icon={CheckCheck} title="You're all caught up" description="New alerts, quality checks and account updates show up here."/>}
+          </div>
+          <p className="border-t border-line px-4 py-2.5 text-[11px] text-stone-500">Opening a notification doesn't handle an alert — use "I'm on it" on the Alerts page.</p>
+        </div>)}
+    </div>);
+}
+/* ---------------- Account menu ---------------- */
+function AccountMenu() {
+    const { role, page, go } = useWorkspace();
+    const { me, actions } = useStore();
+    const confirm = useConfirm();
+    const [open, setOpen] = useState(false);
+    const ref = useOutside<HTMLDivElement>(open, () => setOpen(false));
+    if (!me)
+        return null;
+    const signOut = async () => {
+        setOpen(false);
+        if (await confirm({ title: "Sign out of SproutSync?", description: "You'll need to sign in again to open your workspace.", confirmLabel: "Sign out", tone: "danger", icon: LogOut })) {
+            await actions.signOut("user");
+            navigate(role === "admin" ? "/admin" : "/");
+        }
+    };
+    const item = (key: string, icon: LucideIcon, label: string) => { const I = icon; return <button role="menuitem" onClick={() => { setOpen(false); go(key); }} className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-semibold", page === key ? "bg-emerald-50 text-emerald-800" : "text-stone-600 hover:bg-canvas")}><I className="h-4 w-4"/>{label}</button>; };
+    return (<div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" aria-label="Account menu" className={cn("flex h-11 items-center gap-2 rounded-full p-1 pr-2 transition", open ? "bg-white ring-1 ring-line" : "hover:bg-white")}>
+        <Avatar name={me.name} size={34}/>
+        <span className="hidden max-w-[9rem] text-left xl:block"><span className="block truncate text-xs font-bold text-forest-900">{me.name}</span><span className="block text-[10px] text-stone-500">{ROLE_INFO[me.role].title}</span></span>
+        <ChevronDown className={cn("hidden h-3.5 w-3.5 text-stone-500 transition xl:block", open && "rotate-180")}/>
+      </button>
+      <AnimatePresence>
+        {open && (<motion.div role="menu" initial={{ opacity: 0, y: 6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.15 }} className="absolute right-0 top-full z-50 mt-2 w-64 rounded-3xl border border-line bg-white p-1.5 shadow-2xl">
+            <div className="flex items-center gap-2.5 rounded-2xl bg-canvas px-2.5 py-2.5">
+              <Avatar name={me.name} size={40}/>
+              <span className="min-w-0"><span className="block truncate text-xs font-bold text-forest-900">{me.name}</span><span className="block text-[11px] text-stone-500">{ROLE_LABEL[me.role]} account</span><Badge tone={ROLE_TONE[me.role]} className="mt-1">{me.serialId}</Badge></span>
+            </div>
+            <div className="py-1">{item("profile", Settings, "Profile & settings")}{item("help", LifeBuoy, "Help & guide")}</div>
+            <div className="border-t border-line pt-1"><button role="menuitem" onClick={signOut} className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50"><LogOut className="h-4 w-4"/> Sign out</button></div>
+          </motion.div>)}
+      </AnimatePresence>
+    </div>);
+}

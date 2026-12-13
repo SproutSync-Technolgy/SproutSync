@@ -1,9 +1,7 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {configurationError} from './config';
-import './styles.css';
-import './workspace.css';
-import './prototype.css';
+import './design/styles/index.css';
 const root = createRoot(document.getElementById('root')!);
 const error = configurationError();
 if (error) {

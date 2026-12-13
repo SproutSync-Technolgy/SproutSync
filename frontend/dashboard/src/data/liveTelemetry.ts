@@ -52,6 +52,7 @@ export function useLiveTelemetry(profileId: number, setData: Dispatch<SetStateAc
   const [,setClock] = useState(0);
 
   useEffect(() => {
+    if (!profileId) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | null = null;
