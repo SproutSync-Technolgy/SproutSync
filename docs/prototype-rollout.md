@@ -1,5 +1,13 @@
 # December 2026 prototype rollout
 
+Current execution record: [prototype parity overhaul](prototype-parity.md). The
+initial rollout below is retained as historical context; its remaining-work and
+validation statements describe the first delivery, not the current checkout.
+Migrations 0025?0026 were permanently applied to the configured Supabase project
+after the owner approved that target. The subsequent overhaul adds migration
+0027 and replaces the earlier approximate workspace with the exported layouts.
+
+
 User outcome: apply the latest supplied Figma Make design and connected workflow
 to the existing SproutSync application, with administrator, grower, evaluator and
 anonymous buyer access enforced at the data boundary.
