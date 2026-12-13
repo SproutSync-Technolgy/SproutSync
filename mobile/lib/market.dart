@@ -15,242 +15,122 @@ const _photos = {
 };
 const _slides = [
   (
+    'growing',
+    'Grow and review',
+    'Manage each tray from seed to harvest',
+    'Sign in to check a chamber, update a batch or review a sample.'
+  ),
+  (
     'market',
-    'Find',
-    'Fresh sprouts from growers near you',
-    'Every grower is checked and approved before they appear.'
+    'Buy locally',
+    'Find fresh sprouts near you',
+    'Browse growers without an account. Compare prices and contact the grower to arrange pickup.'
   ),
-  (
-    'harvest',
-    'Compare',
-    'See price, stock and a fair rating',
-    'Independent evaluators score samples from growers.'
-  ),
-  (
-    'packed',
-    'Connect',
-    'Message the grower, pay at pickup',
-    'Arrange your order directly with the grower. No online payment is required.'
-  )
 ];
 
-/// First launch and guest browsing share the public directory with the web app.
+/// Show the introduction once per installation, including for existing users
+/// who already dismissed the earlier tour.
 class WelcomeFlow extends StatefulWidget {
-  /// Routes staff to the session gate without leaving login above the workspace.
-  const WelcomeFlow(
-      {super.key, required this.onStaff, this.startAtWelcome = false});
+  /// [child] is the signed-out entry. Active sessions bypass this flow.
+  const WelcomeFlow({super.key, required this.child});
 
-  /// Opens sign-in.
-  final VoidCallback onStaff;
+  /// Content displayed after the tour.
+  final Widget child;
 
-  /// Skip the tour when returning from sign-in.
-  final bool startAtWelcome;
   @override
   State<WelcomeFlow> createState() => _WelcomeFlowState();
 }
 
 class _WelcomeFlowState extends State<WelcomeFlow> {
-  late int step = widget.startAtWelcome ? 3 : 0;
-  bool buyer = false;
+  int step = 0;
+  bool? showTour;
+
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted && step == 0 && prefs.getBool('welcomeSeen') == true) {
-        setState(() => step = 3);
-      }
-    });
+    checkFirstLaunch();
   }
 
-  void welcome() {
-    setState(() => step = 3);
-    SharedPreferences.getInstance()
-        .then((prefs) => prefs.setBool('welcomeSeen', true));
+  Future<void> checkFirstLaunch() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final first = prefs.getBool('welcomeSeen') != true;
+      setState(() => showTour = first);
+      // A person who closes the app midway should not be trapped in a tour.
+      if (first) await prefs.setBool('welcomeSeen', true);
+    } catch (_) {
+      // Optional preferences must never block access to sign-in.
+      if (mounted && showTour == null) setState(() => showTour = false);
+    }
   }
 
-  Widget _choice(bool primary, String title, String subtitle, IconData icon,
-      VoidCallback action) {
-    final ink = primary ? Colors.white : FieldColors.ink;
-    return Card(
-        color: primary ? FieldColors.ink : Colors.white,
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-            onTap: action,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            leading: CircleAvatar(
-                backgroundColor: primary ? FieldColors.lime : FieldColors.mint,
-                child: Icon(icon, color: FieldColors.ink)),
-            title: Text(title,
-                style: TextStyle(fontWeight: FontWeight.w800, color: ink)),
-            subtitle: Text(subtitle,
-                style: TextStyle(
-                    color: primary ? Colors.white70 : FieldColors.muted)),
-            trailing: Icon(Icons.arrow_forward,
-                color: primary ? FieldColors.lime : FieldColors.forest)));
-  }
+  void finish() => setState(() => showTour = false);
 
   @override
   Widget build(BuildContext context) {
-    if (buyer) {
-      return BuyerDirectory(
-          onExit: () => setState(() => buyer = false), onStaff: widget.onStaff);
+    if (showTour == null) {
+      return const Scaffold(
+          body: Center(
+              child: CircularProgressIndicator(
+                  semanticsLabel: 'Opening SproutSync')));
     }
-    final tour = step < 3;
-    final slide = _slides[tour ? step : 1];
-    final height = MediaQuery.sizeOf(context).height;
+    if (showTour == false) return widget.child;
+    final slide = _slides[step];
+    final last = step == _slides.length - 1;
+    final duration = Duration(
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180);
     return Scaffold(
         body: SafeArea(
             child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
+          Row(children: [
+            Image.asset('assets/logo.png', height: 36),
+            const SizedBox(width: 8),
+            const Expanded(
+                child: Text('SproutSync',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
+            if (!last) TextButton(onPressed: finish, child: const Text('Skip')),
+          ]),
+          const SizedBox(height: 12),
           ClipRRect(
-              borderRadius: BorderRadius.circular(32),
-              child: Stack(children: [
-                SizedBox(
-                    height: (height * (tour ? 0.49 : 0.42)).clamp(275.0, 480.0),
-                    width: double.infinity,
-                    child: AnimatedSwitcher(
-                        duration: Duration(
-                            milliseconds:
-                                MediaQuery.disableAnimationsOf(context)
-                                    ? 0
-                                    : 320),
-                        layoutBuilder: (current, previous) => Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ...previous,
-                                  if (current != null) current
-                                ]),
-                        child: Image.asset('assets/${_photos[slide.$1]}',
-                            key: ValueKey(step),
-                            fit: BoxFit.cover,
-                            excludeFromSemantics: true))),
-                Positioned.fill(
-                    child: DecoratedBox(
-                        decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: tour
-                                    ? [Colors.transparent, Colors.black45]
-                                    : [
-                                        FieldColors.ink.withValues(alpha: .62),
-                                        FieldColors.ink
-                                      ])))),
-                if (tour) ...[
-                  Positioned(
-                      top: 12,
-                      right: 12,
-                      child: FilledButton.tonal(
-                          onPressed: welcome, child: const Text('Skip'))),
-                  Positioned(
-                      bottom: 18,
-                      left: 18,
-                      child: Chip(
-                          backgroundColor: FieldColors.lime,
-                          label: Text('${step + 1} · ${slide.$2}')))
-                ] else ...[
-                  Positioned(
-                      top: 20,
-                      left: 20,
-                      child: Row(children: [
-                        Image.asset('assets/logo.png', height: 38),
-                        const SizedBox(width: 10),
-                        const Text('SproutSync',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 20,
-                                color: Colors.white))
-                      ])),
-                  const Positioned(
-                      left: 22,
-                      bottom: 24,
-                      right: 22,
-                      child: Text.rich(
-                          TextSpan(children: [
-                            TextSpan(text: 'Fresh sprouts,\n'),
-                            TextSpan(
-                                text: 'closer to you.',
-                                style: TextStyle(
-                                    color: FieldColors.lime,
-                                    fontStyle: FontStyle.italic,
-                                    fontWeight: FontWeight.w500))
-                          ]),
-                          style: TextStyle(
-                              fontFamily: 'Fraunces',
-                              fontSize: 33,
-                              height: 1.12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white)))
-                ]
-              ])),
-          Padding(
-              padding: const EdgeInsets.fromLTRB(10, 24, 10, 0),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: tour
-                      ? [
-                          Text(slide.$3,
-                              style:
-                                  Theme.of(context).textTheme.headlineMedium),
-                          const SizedBox(height: 10),
-                          Text(slide.$4,
-                              style: const TextStyle(
-                                  fontSize: 16, color: FieldColors.muted)),
-                          const SizedBox(height: 32),
-                          Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+              borderRadius: BorderRadius.circular(28),
+              child: SizedBox(
+                  height: (MediaQuery.sizeOf(context).height * .39)
+                      .clamp(180.0, 420.0),
+                  child: AnimatedSwitcher(
+                      duration: duration,
+                      layoutBuilder: (current, previous) => Stack(
+                              fit: StackFit.expand,
                               children: [
-                                for (int i = 0; i < 3; i++)
-                                  AnimatedContainer(
-                                      duration: Duration(
-                                          milliseconds:
-                                              MediaQuery.disableAnimationsOf(
-                                                      context)
-                                                  ? 0
-                                                  : 180),
-                                      width: i == step ? 28 : 8,
-                                      height: 8,
-                                      margin: const EdgeInsets.all(3),
-                                      decoration: BoxDecoration(
-                                          color: i == step
-                                              ? FieldColors.ink
-                                              : const Color(0xffc3cdc5),
-                                          borderRadius:
-                                              BorderRadius.circular(6)))
+                                ...previous,
+                                if (current != null) current
                               ]),
-                          const SizedBox(height: 20),
-                          FilledButton.icon(
-                              onPressed: step == 2
-                                  ? welcome
-                                  : () => setState(() => step++),
-                              icon: const Icon(Icons.arrow_forward),
-                              iconAlignment: IconAlignment.end,
-                              label: Text(step == 2 ? 'Get started' : 'Next'))
-                        ]
-                      : [
-                          const Text('How will you use SproutSync?',
-                              style: TextStyle(
-                                  color: FieldColors.muted,
-                                  fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 8),
-                          _choice(
-                              true,
-                              "I'm buying sprouts",
-                              'Browse nearby growers without an account.',
-                              Icons.shopping_basket_outlined,
-                              () => setState(() => buyer = true)),
-                          _choice(
-                              false,
-                              'I grow or check sprouts',
-                              'Sign in to your staff workspace.',
-                              Icons.spa_outlined,
-                              widget.onStaff),
-                          TextButton(
-                              onPressed: widget.onStaff,
-                              child: const Text('Administrator sign in'))
-                        ]))
+                      child: Image.asset('assets/${_photos[slide.$1]}',
+                          key: ValueKey(step),
+                          fit: BoxFit.cover,
+                          excludeFromSemantics: true)))),
+          const SizedBox(height: 22),
+          Text('${step + 1} of ${_slides.length}   ·   ${slide.$2}',
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700, color: FieldColors.forest)),
+          const SizedBox(height: 8),
+          Semantics(
+              liveRegion: true,
+              header: true,
+              child: Text(slide.$3,
+                  style: Theme.of(context).textTheme.headlineMedium)),
+          const SizedBox(height: 10),
+          Text(slide.$4,
+              style: const TextStyle(fontSize: 16, color: FieldColors.muted)),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+              onPressed: last ? finish : () => setState(() => step++),
+              icon: const Icon(Icons.arrow_forward),
+              iconAlignment: IconAlignment.end,
+              label: Text(last ? 'Get started' : 'Next')),
         ])));
   }
 }
@@ -258,14 +138,10 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
 /// Directory browsing only reads the public projection. Favorites stay local.
 class BuyerDirectory extends StatefulWidget {
   /// A directory reader can be provided for offline widget tests.
-  const BuyerDirectory(
-      {super.key, required this.onExit, required this.onStaff, this.fetch});
+  const BuyerDirectory({super.key, required this.onExit, this.fetch});
 
-  /// Return to role selection.
+  /// Return to the sign-in page.
   final VoidCallback onExit;
-
-  /// Open staff access.
-  final VoidCallback onStaff;
 
   /// Retrieves one authorized page.
   final Future<List<FieldRecord>> Function(int offset)? fetch;
@@ -539,13 +415,12 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   @override
   Widget build(BuildContext context) {
     final list = stores
-        .where((s) => tab == 2
+        .where((s) => tab == 1
             ? saved.contains(s['id'])
-            : tab != 1 ||
-                ('${s["store_name"]} ${s["city"]}'
-                        .toLowerCase()
-                        .contains(query.toLowerCase()) &&
-                    (!available || s['availability'] != 'sold_out')))
+            : ('${s["store_name"]} ${s["city"]}'
+                    .toLowerCase()
+                    .contains(query.toLowerCase()) &&
+                (!available || s['availability'] != 'sold_out')))
         .toList();
     return PopScope(
         canPop: false,
@@ -569,119 +444,95 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
                         children: [
-                          Text(
-                              [
-                                'Fresh sprouts near you',
-                                'Find a grower',
-                                'Saved growers',
-                                'Buyer account'
-                              ][tab],
+                          Text(tab == 0 ? 'Find a grower' : 'Saved growers',
                               style:
                                   Theme.of(context).textTheme.headlineMedium),
-                          const SizedBox(height: 16),
-                          if (tab == 3) ...[
-                            const FieldNotice(
-                                title: 'Browsing as a guest',
+                          const SizedBox(height: 12),
+                          if (tab == 0) ...[
+                            TextField(
+                                controller: search,
+                                decoration: const InputDecoration(
+                                    prefixIcon: Icon(Icons.search),
+                                    labelText: 'Grower or city'),
+                                onChanged: (v) =>
+                                    setState(() => query = v.trim())),
+                            SwitchListTile(
+                                title: const Text('In stock only'),
+                                value: available,
+                                onChanged: (v) => setState(() => available = v))
+                          ],
+                          if (loading) const LinearProgressIndicator(),
+                          if (failed)
+                            FieldNotice(
+                                title: 'Cannot refresh growers',
                                 message:
-                                    'Saved growers stay on this phone. Contact sellers directly to confirm availability and pickup.'),
-                            FilledButton(
-                                onPressed: widget.onStaff,
-                                child: const Text('Staff sign in')),
-                            TextButton(
-                                onPressed: widget.onExit,
-                                child:
-                                    const Text('Change how I use SproutSync'))
-                          ] else ...[
-                            if (tab == 1) ...[
-                              TextField(
-                                  controller: search,
-                                  decoration: const InputDecoration(
-                                      prefixIcon: Icon(Icons.search),
-                                      labelText: 'Grower or city'),
-                                  onChanged: (v) =>
-                                      setState(() => query = v.trim())),
-                              SwitchListTile(
-                                  title: const Text('In stock only'),
-                                  value: available,
-                                  onChanged: (v) =>
-                                      setState(() => available = v))
-                            ],
-                            if (loading) const LinearProgressIndicator(),
-                            if (failed)
-                              FieldNotice(
-                                  title: 'Cannot refresh growers',
-                                  message:
-                                      'Check your connection before contacting a grower.',
-                                  warning: true,
-                                  onRetry: load),
-                            if (!failed && !loading && list.isEmpty)
-                              FieldNotice(
-                                  title: tab == 2
-                                      ? 'No saved growers here'
-                                      : 'No growers found',
-                                  message: tab == 2
-                                      ? 'Tap a heart to save a grower.'
-                                      : 'Try another city or check back later.'),
-                            for (final store in list)
-                              Card(
-                                  clipBehavior: Clip.antiAlias,
-                                  child: InkWell(
-                                      onTap:
-                                          failed ? null : () => details(store),
-                                      child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            if (tab == 0)
-                                              Image.asset(
-                                                  'assets/${_photos[store["photo_key"]]}',
-                                                  height: 170,
-                                                  fit: BoxFit.cover),
-                                            ListTile(
-                                                title: Text(store['store_name'],
-                                                    style: const TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w800)),
-                                                subtitle: Text(
-                                                    '${store["city"]} · ${_stock(store)}\n${_price(store)} · ${_rating(store)}'),
-                                                trailing: IconButton(
-                                                    tooltip: saved.contains(
-                                                            store['id'])
-                                                        ? 'Remove from saved'
-                                                        : 'Save grower',
-                                                    onPressed: () =>
-                                                        toggle(store['id']),
-                                                    icon: Icon(
-                                                        saved.contains(
-                                                                store['id'])
-                                                            ? Icons.favorite
-                                                            : Icons
-                                                                .favorite_border,
-                                                        color: FieldColors
-                                                            .forest))),
-                                            if (store['under_review'] == true)
-                                              const Padding(
-                                                  padding: EdgeInsets.all(12),
-                                                  child: Text('Under review',
-                                                      style: TextStyle(
-                                                          color: FieldColors
-                                                              .amber)))
-                                          ]))),
-                            if (more)
-                              OutlinedButton(
-                                  onPressed:
-                                      loading ? null : () => load(append: true),
-                                  child: const Text('Load more growers'))
-                          ]
+                                    'Check your connection before contacting a grower.',
+                                warning: true,
+                                onRetry: load),
+                          if (!failed && !loading && list.isEmpty)
+                            FieldNotice(
+                                title: tab == 1
+                                    ? 'No saved growers here'
+                                    : 'No growers found',
+                                message: tab == 1
+                                    ? 'Tap a heart to save a grower.'
+                                    : 'Try another city or check back later.'),
+                          for (final store in list)
+                            Card(
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                    onTap: failed ? null : () => details(store),
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          if (tab == 0)
+                                            Image.asset(
+                                                'assets/${_photos[store["photo_key"]]}',
+                                                height: 170,
+                                                fit: BoxFit.cover),
+                                          ListTile(
+                                              title: Text(store['store_name'],
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w800)),
+                                              subtitle: Text(
+                                                  '${store["city"]} · ${_stock(store)}\n${_price(store)} · ${_rating(store)}'),
+                                              trailing: IconButton(
+                                                  tooltip: saved
+                                                          .contains(store['id'])
+                                                      ? 'Remove from saved'
+                                                      : 'Save grower',
+                                                  onPressed: () =>
+                                                      toggle(store['id']),
+                                                  icon: Icon(
+                                                      saved.contains(
+                                                              store['id'])
+                                                          ? Icons.favorite
+                                                          : Icons
+                                                              .favorite_border,
+                                                      color:
+                                                          FieldColors.forest))),
+                                          if (store['under_review'] == true)
+                                            const Padding(
+                                                padding: EdgeInsets.all(12),
+                                                child: Text('Under review',
+                                                    style: TextStyle(
+                                                        color:
+                                                            FieldColors.amber)))
+                                        ]))),
+                          if (more && !failed)
+                            OutlinedButton(
+                                onPressed:
+                                    loading ? null : () => load(append: true),
+                                child: const Text('Load more growers')),
                         ]))),
             bottomNavigationBar: FieldNav(
                 index: tab,
                 onPick: (i) => setState(() => tab = i),
                 items: const [
-                  ('Home', Icons.home_outlined),
-                  ('Search', Icons.search),
+                  ('Growers', Icons.storefront_outlined),
                   ('Saved', Icons.favorite_outline),
-                  ('Account', Icons.person_outline)
                 ])));
   }
 }

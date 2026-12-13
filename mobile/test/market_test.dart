@@ -5,33 +5,78 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sproutsync_mobile/market.dart';
+import 'package:sproutsync_mobile/main.dart' show MobileAuth;
 import 'package:sproutsync_mobile/field_widgets.dart';
 import 'package:sproutsync_mobile/workflow_api.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  testWidgets('tour, role choice and staff entry work on a narrow screen',
+  Widget entry() => MaterialApp(
+      theme: fieldTheme(), home: const WelcomeFlow(child: MobileAuth()));
+
+  testWidgets('tour leads to one sign-in and guest option on a narrow phone',
       (tester) async {
     tester.view.physicalSize = const Size(340, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    bool signed = false;
-    await tester.pumpWidget(MaterialApp(
-        theme: fieldTheme(), home: WelcomeFlow(onStaff: () => signed = true)));
+    await tester.pumpWidget(entry());
     await tester.pumpAndSettle();
-    for (final title in ['Next', 'Next', 'Get started']) {
+    for (final title in ['Next', 'Get started']) {
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
-    expect(find.text("I'm buying sprouts"), findsOneWidget);
-    await tester.ensureVisible(find.text('I grow or check sprouts'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('I grow or check sprouts'));
-    expect(signed, isTrue);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Browse growers as a guest'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Skip and the next launch open sign-in without a role prompt',
+      (tester) async {
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(entry());
+    expect(find.text('Next'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('Skip'), findsNothing);
+    expect(find.text('Email address'), findsOneWidget);
+    expect(find.text('Browse growers as a guest'), findsOneWidget);
+  });
+
+  testWidgets(
+      'a launch interrupted during the introduction still counts as a visit',
+      (tester) async {
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    expect(find.text('Skip'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Next'), findsNothing);
+  });
+  testWidgets(
+      'a returning buyer can browse and return to sign-in without an account',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'welcomeSeen': true});
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    expect(find.text('Skip'), findsNothing);
+    await tester.tap(find.text('Browse growers as a guest'));
+    await tester.pumpAndSettle();
+    expect(find.text('Find a grower'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Account'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Next'), findsNothing);
   });
   testWidgets('directory handles retry, saving, city filtering and pickup',
       (tester) async {
@@ -40,7 +85,6 @@ void main() {
         theme: fieldTheme(),
         home: BuyerDirectory(
             onExit: () {},
-            onStaff: () {},
             fetch: (offset) async {
               if (reads++ == 0) throw const FormatException();
               return [
@@ -72,7 +116,7 @@ void main() {
     expect(find.text('Message 09123456789'), findsOneWidget);
     Navigator.of(tester.element(find.text('Farm gate, Manila'))).pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('Growers'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Baguio');
     await tester.pumpAndSettle();

@@ -23,7 +23,7 @@ for(const [role,base,pages] of [
  });
 }
 test("mobile menu, buyer flow and responsive canvas",async({page})=>{
- await mock(page);await page.setViewportSize({width:390,height:844});await page.goto("/");await page.getByRole("button",{name:"Open menu",exact:true}).click();await page.getByRole("navigation",{name:"Mobile",exact:true}).getByRole("button",{name:"Fresh sprouts",exact:true}).click();await expect(page.getByRole("heading",{name:"Green Valley",exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:"../../.tools/design-directory-mobile.png",fullPage:true});await page.goto("/app");await page.getByRole("button",{name:"Skip",exact:true}).click();await expect(page.getByRole("button",{name:/buying sprouts/i})).toBeVisible();
+ await mock(page);await page.setViewportSize({width:390,height:844});await page.goto("/");await page.getByRole("button",{name:"Open menu",exact:true}).click();await page.getByRole("navigation",{name:"Mobile",exact:true}).getByRole("button",{name:"Fresh sprouts",exact:true}).click();await expect(page.getByRole("heading",{name:"Green Valley",exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:"../../.tools/design-directory-mobile.png",fullPage:true});
 });
 test("unknown and protected URLs have a recovery path",async({page})=>{await mock(page);await page.goto("/does-not-exist");await expect(page.getByRole("heading",{name:"This page doesn’t exist"})).toBeVisible();await page.goto("/workspace/batches");await expect(page.getByRole("heading",{name:"Welcome back"})).toBeVisible();});
 test("public and staff pages omit design-only banners and navigation",async({page})=>{
@@ -31,6 +31,60 @@ test("public and staff pages omit design-only banners and navigation",async({pag
  await expect(page.getByRole("heading",{level:1})).toBeVisible();
  await expect(page.getByText(/thesis prototype|connected growing workspace|system design/i)).toHaveCount(0);
 });
-test("mobile staff destinations use the shared role and fit the phone",async({page})=>{
- await mock(page,"operator");const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await page.goto("/app");await page.getByRole("tab",{name:"History",exact:true}).click();await page.getByRole("tab",{name:"Today",exact:true}).click();for(const label of ["Trays","Machine","Account","Home"]){await page.getByRole("navigation",{name:"App",exact:true}).getByRole("button",{name:label,exact:true}).click();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}expect(errors).toEqual([]);await page.screenshot({path:"../../.tools/design-mobile-staff.png",fullPage:true});
+const release = {
+  available: true, version: "0.3.1", url: "/downloads/SproutSync.apk", size_bytes: 4,
+  platform: "Android 7.0+ (ARM64)", channel: "Internal USB build", sha256: "b".repeat(64),
+};
+
+test("one download action starts one APK download and never opens a browser app", async ({page}) => {
+  await mock(page);
+  let files = 0;
+  page.on("download", () => files++);
+  await page.route("**/downloads/mobile-release.json", r => r.fulfill({json:release}));
+  await page.route("**/downloads/SproutSync.apk", route => {
+    const head = route.request().method() === "HEAD";
+    return route.fulfill({status: 200, contentType:"application/vnd.android.package-archive",
+      headers:{"content-length":"4"}, body:head ? "" : "test"});
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", {name:"Sign in",exact:true})).toHaveCount(1);
+  await expect(page.getByRole("button", {name:"Create account",exact:true})).toHaveCount(1);
+  await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in/)).toHaveCount(0);
+  const action = page.getByRole("button", {name:"Download mobile app",exact:true});
+  await expect(action).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent("download", {timeout: 30000}),
+    action.click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("SproutSync.apk");
+  expect(await download.failure()).toBeNull();
+  await expect(page).toHaveURL(/\/download$/);
+  await expect(page.getByRole("link",{name:"Download again"})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link",{name:"Download Android app"})).toBeVisible();
+  expect(files).toBe(1);
+});
+
+test("old app bookmarks show the download page and recover from missing files", async ({ page }) => {
+  await mock(page,"operator");
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.route("**/downloads/mobile-release.json", r => r.fulfill({json:release}));
+  let missing = true;
+  await page.route("**/downloads/SproutSync.apk", r => r.fulfill(missing ?
+    {status:404} : {status:200, headers:{"content-length":"4"},body:""}));
+  for (const url of ["/app", "/mobile"]) {
+    await page.goto(url);
+    await expect(page).toHaveURL(/\/download$/);
+    await expect(page.getByRole("heading",{name:"SproutSync for Android"})).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("unavailable");
+    await expect(page.getByText(/Open mobile web|Skip|How will you use/)).toHaveCount(0);
+  }
+  missing = false;
+  await page.getByRole("button",{name:"Try again"}).click();
+  await expect(page.getByRole("link",{name:"Download Android app"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.getByRole("button",{name:"Back to home"}).click();
+  await page.getByRole("button",{name:"Workspace",exact:true}).click();
+  await expect(page).toHaveURL(/\/workspace\/overview$/);
+  await expect(page.getByRole("heading").first()).toBeVisible();
 });

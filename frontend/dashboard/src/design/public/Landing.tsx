@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, BadgeCheck, ChevronDown, ClipboardCheck, Droplets, Eye, Hand, Leaf, Scale, ShieldCheck, ShoppingBasket, Smartphone, Sparkles, Sprout, Store, Thermometer, type LucideIcon, } from "lucide-react";
+import { ArrowRight, ChevronDown, ClipboardCheck, Droplets, Eye, Leaf, Scale, ShoppingBasket, Download, Sparkles, Store, Thermometer, type LucideIcon, } from "lucide-react";
 import { navigate } from "../lib/hooks";
 import { useStore, publicListings, approvedProfile } from "../lib/store";
 import { useTelemetry } from "../lib/telemetry";
@@ -28,7 +28,7 @@ const JOURNEY: {
 const TAG_TONE = { You: "gray", Monitoring: "green", Evaluator: "blue", Buyers: "violet" } as const;
 const LIVE_KEYS: SensorKey[] = ["airTemp", "humidity", "waterTemp", "freshTank"];
 export function Landing() {
-    const { db } = useStore();
+    const { db, session } = useStore();
     const tel = useTelemetry();
     const [faq, setFaq] = useState<number | null>(0);
     const listings = publicListings(db).sort((a, b) => (b.rating.avg ?? 0) - (a.rating.avg ?? 0)).slice(0, 3);
@@ -47,8 +47,8 @@ export function Landing() {
             <h1 className="mt-5 font-display text-[44px] font-semibold leading-[1.02] tracking-tight text-forest-900 sm:text-[58px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
             <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>
-              <Button size="lg" variant="outline" icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
+              {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Create account</Button>}
+              <Button size="lg" variant={session ? "primary" : "outline"} icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
             <dl className="mt-10 grid max-w-lg grid-cols-3 gap-3">
               {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "by verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-3"><dt className="text-lg font-bold text-forest-900">{k}</dt><dd className="text-[11px] text-stone-500">{val}</dd></div>))}
@@ -78,7 +78,7 @@ export function Landing() {
       <section id="how" className="scroll-mt-24 border-y border-line bg-white/60">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
           <SectionTitle eyebrow="How SproutSync works" title="One chamber, four roles." text="Follow a batch from the chamber to the buyer. Select a role to see its tasks and which records it can access."/>
-          <Ecosystem className="mt-10"/>
+          <Ecosystem className="mt-10" showCta={!session}/>
         </div>
       </section>
 
@@ -122,47 +122,26 @@ export function Landing() {
                   </div>);
         })}
             </div>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button variant="accent" iconRight={ArrowRight} onClick={() => navigate("/login?role=operator")}>Open the grower workspace</Button>
-              <Button variant="ghost" icon={Smartphone} className="text-white hover:bg-white/10 hover:text-white" onClick={() => navigate("/app")}>Open mobile app</Button>
+            <div className="mt-8">
+              <Button variant="accent" icon={Download} onClick={() => navigate("/download?start=1")}>Download mobile app</Button>
+              <p className="mt-3 text-xs text-forest-200">For Android phones</p>
             </div>
           </div>
           <div className="relative">
             <ChamberTwin />
-            <p className="mt-3 text-center text-[11px] text-forest-300">{tel.stale ? "Open your workspace to check the latest recorded conditions." : "Latest readings from your connected chamber"}</p>
+            <p className="mt-3 text-center text-[11px] text-forest-300">{tel.stale ? "Check the latest readings in your workspace." : "Latest readings from your connected chamber"}</p>
           </div>
         </div>
       </section>
 
       {/* Producers */}
-      <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+      {listings.length > 0 && <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <SectionTitle align="left" eyebrow="Fresh from verified growers" title="Buy sprouts near you" text="See price, stock and quality rating, then contact the grower directly. No account, cart or online payment."/>
           <Button variant="outline" iconRight={ArrowRight} onClick={() => navigate("/products")}>See all growers</Button>
         </div>
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{listings.map((l) => <ProducerCard key={l.operatorId} l={l} onOpen={() => navigate(`/products/${l.operator.serialId}`)}/>)}</div>
-      </section>
-
-      {/* Paths */}
-      <section className="border-y border-line bg-white/60">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <SectionTitle eyebrow="Pick your path" title="Where do you fit in?"/>
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
-            {([
-            { icon: Sprout, title: "I grow sprouts", text: "Run a SproutSync chamber, watch your trays and sell to local buyers.", cta: "Join as a grower", to: "/register?role=operator", color: "bg-emerald-600", note: "Needs your controller serial number" },
-            { icon: ClipboardCheck, title: "I check quality", text: "Score samples from growers and publish fair ratings buyers can trust.", cta: "Join as an evaluator", to: "/register?role=evaluator", color: "bg-blue-600", note: "Needs an accreditation or faculty ID" },
-            { icon: ShoppingBasket, title: "I want to buy", text: "Find fresh sprouts from verified growers. No sign-up needed.", cta: "Browse fresh sprouts", to: "/products", color: "bg-violet-600", note: "Also in the mobile app" },
-        ] as const).map((p) => (<div key={p.title} className="group flex flex-col rounded-[28px] border border-line bg-white p-6 transition hover:-translate-y-1 hover:shadow-[0_24px_50px_-30px_rgba(8,27,20,0.45)]">
-                <span className={cn("grid h-12 w-12 place-items-center rounded-2xl text-white", p.color)}><p.icon className="h-6 w-6"/></span>
-                <h3 className="mt-5 font-display text-2xl font-semibold text-forest-900">{p.title}</h3>
-                <p className="mt-2 flex-1 text-sm leading-relaxed text-stone-600">{p.text}</p>
-                <p className="mt-4 flex items-center gap-1.5 text-[11px] text-stone-500"><BadgeCheck className="h-3.5 w-3.5"/>{p.note}</p>
-                <Button className="mt-4 w-full" variant={p.to === "/products" ? "outline" : "primary"} iconRight={ArrowRight} onClick={() => navigate(p.to)}>{p.cta}</Button>
-              </div>))}
-          </div>
-          <p className="mt-6 text-center text-sm text-stone-500"><ShieldCheck className="mr-1 inline h-4 w-4 text-amber-600"/>Administrator? <button className="font-semibold text-emerald-700 hover:underline" onClick={() => navigate("/admin")}>Open the secure console</button></p>
-        </div>
-      </section>
+      </section>}
 
       {/* FAQ */}
       <section className="mx-auto max-w-3xl px-4 py-20 sm:px-6">
@@ -172,21 +151,6 @@ export function Landing() {
               <button onClick={() => setFaq(faq === i ? null : i)} aria-expanded={faq === i} className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left text-[15px] font-semibold text-forest-900">{f.q}<span className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-full transition", faq === i ? "rotate-180 bg-forest-900 text-white" : "bg-canvas text-stone-500")}><ChevronDown className="h-4 w-4"/></span></button>
               {faq === i && <p className="px-5 pb-5 text-sm leading-relaxed text-stone-600">{f.a}</p>}
             </div>))}
-        </div>
-      </section>
-
-      {/* CTA */}
-      <section className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
-        <div className="relative overflow-hidden rounded-[36px] bg-forest-900 ss-grain px-6 py-14 text-center text-white sm:px-12">
-          <div className="pointer-events-none absolute -left-20 -top-20 h-72 w-72 rounded-full bg-emerald-500/20 blur-3xl"/>
-          <div className="pointer-events-none absolute -bottom-24 -right-10 h-72 w-72 rounded-full bg-sprout-300/15 blur-3xl"/>
-          <Hand className="mx-auto h-8 w-8 text-sprout-300"/>
-          <h2 className="relative mt-4 font-display text-[36px] font-semibold leading-tight sm:text-[46px]">Ready to grow with less guesswork?</h2>
-          <p className="relative mx-auto mt-3 max-w-xl text-forest-100">Create an account in a few minutes. An administrator checks every grower and evaluator before they can start.</p>
-          <div className="relative mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <Button size="lg" variant="accent" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>
-            <Button size="lg" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" onClick={() => navigate("/login")}>I already have an account</Button>
-          </div>
         </div>
       </section>
 

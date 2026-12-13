@@ -78,7 +78,7 @@ class _SessionGateState extends State<SessionGate> {
   String? userId;
   Map<String, dynamic>? profile;
   String? error;
-  bool recovery = false, staff = false, needsFactor = false;
+  bool recovery = false, returning = false, needsFactor = false;
   int version = 0;
   @override
   void initState() {
@@ -96,7 +96,7 @@ class _SessionGateState extends State<SessionGate> {
           userId = next;
           needsFactor = false;
           if (next == null) {
-            staff = false;
+            returning = true;
             recovery = false;
           }
           version++;
@@ -157,15 +157,8 @@ class _SessionGateState extends State<SessionGate> {
           onRecovered: () => setState(() => recovery = false));
     }
     if (userId == null) {
-      if (!staff) {
-        return WelcomeFlow(onStaff: () => setState(() => staff = true));
-      }
-      return PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (popped, result) {
-            if (!popped) setState(() => staff = false);
-          },
-          child: MobileAuth(onExit: () => setState(() => staff = false)));
+      if (returning) return const MobileAuth();
+      return const WelcomeFlow(child: MobileAuth());
     }
     if (needsFactor) return _SecondFactor(onDone: loadProfile);
     if (error != null) {
@@ -249,11 +242,7 @@ String readableError(Object error) => error is WorkflowFailure
 /// Presents email, password, Google and recovery authentication screens.
 class MobileAuth extends StatefulWidget {
   /// Creates the MobileAuth widget or field definition.
-  const MobileAuth(
-      {super.key, this.initialStep = 'login', this.onRecovered, this.onExit});
-
-  /// Return to buyer and staff selection.
-  final VoidCallback? onExit;
+  const MobileAuth({super.key, this.initialStep = 'login', this.onRecovered});
 
   /// The first authentication step to show.
   final String initialStep;
@@ -271,11 +260,11 @@ class _MobileAuthState extends State<MobileAuth> {
       confirmation = TextEditingController(),
       code = TextEditingController();
   late String step;
-  bool busy = false, showPassword = false;
+  bool busy = false, showPassword = false, browsing = false;
   String? error;
   int cooldown = 0;
   Timer? timer;
-  final client = Supabase.instance.client;
+  SupabaseClient get client => Supabase.instance.client;
   @override
   void initState() {
     super.initState();
@@ -396,6 +385,9 @@ class _MobileAuthState extends State<MobileAuth> {
 
   @override
   Widget build(BuildContext context) {
+    if (browsing) {
+      return BuyerDirectory(onExit: () => setState(() => browsing = false));
+    }
     final verify = step == 'verify' || step == 'recovery';
     final title = {
       'login': 'Welcome back',
@@ -417,11 +409,6 @@ class _MobileAuthState extends State<MobileAuth> {
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (widget.onExit != null)
-                                    Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: BackButton(
-                                            onPressed: widget.onExit)),
                                   Image.asset('assets/logo.png', height: 60),
                                   const SizedBox(height: 16),
                                   Text(title,
@@ -433,9 +420,36 @@ class _MobileAuthState extends State<MobileAuth> {
                                   Text(
                                       verify
                                           ? 'Open the link sent to ${email.text}. If the email contains a code, enter it here.'
-                                          : 'Your growing workspace, wherever you are.',
+                                          : switch (step) {
+                                              'login' =>
+                                                'Sign in for work or browse without an account.',
+                                              'register' =>
+                                                'Use your email to request workspace access.',
+                                              'reset' =>
+                                                'Enter your email to reset your password.',
+                                              _ =>
+                                                'Choose a new password for your account.',
+                                            },
                                       style: const TextStyle(
                                           color: Colors.black54)),
+                                  if (step == 'login') ...[
+                                    const SizedBox(height: 16),
+                                    OutlinedButton.icon(
+                                      onPressed: busy
+                                          ? null
+                                          : () {
+                                              password.clear();
+                                              setState(() {
+                                                error = null;
+                                                browsing = true;
+                                              });
+                                            },
+                                      icon: const Icon(
+                                          Icons.shopping_basket_outlined),
+                                      label: const Text(
+                                          'Browse growers as a guest'),
+                                    ),
+                                  ],
                                   const SizedBox(height: 24),
                                   if (!verify && step != 'password')
                                     TextFormField(
@@ -536,7 +550,11 @@ class _MobileAuthState extends State<MobileAuth> {
                                                   ? 'Verify email'
                                                   : step == 'password'
                                                       ? 'Save password'
-                                                      : title))),
+                                                      : step == 'login'
+                                                          ? 'Sign in'
+                                                          : step == 'reset'
+                                                              ? 'Send reset email'
+                                                              : title))),
                                   if (verify)
                                     TextButton(
                                         onPressed: busy || cooldown > 0

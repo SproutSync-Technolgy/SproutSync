@@ -96,7 +96,6 @@ function useStoreValue() {
   const [workflows,setWorkflows] = useState<Workflows>(emptyWorkflows);
   const [workflowError,setWorkflowError] = useState("");
   const [workflowReady,setWorkflowReady] = useState(false);
-  const [lastSignOut, setLastSignOut] = useState<null | { reason: "user" | "idle"; role?: Role }>(null);
   const path = useRoute();
   const directId = path.startsWith("/products/") ? decodeSegment(path.split("/")[2] ?? "") : undefined;
   const directory = useDirectory(directId);
@@ -247,8 +246,7 @@ function useStoreValue() {
         const p = current.current.profile;
         
         switch (name) {
-          case "clearSignOut": setLastSignOut(null); break;
-          case "signOut": { const { error } = await supabase.auth.signOut({ scope: "local" }); if (error) throw error; setLastSignOut({ reason: args[0] ?? "user", role: p ? roleOf(p.role) : undefined }); break; }
+          case "signOut": { const { error } = await supabase.auth.signOut({ scope: "local" }); if (error) throw error; break; }
           case "markNotice": case "markAllNotices": {
             if (!p) throw new Error("Sign in first.");
             const {raw,workflows} = current.current;
@@ -265,8 +263,6 @@ function useStoreValue() {
             }));
             return {ok:true};
           }
-          case "signIn": { const { error } = await supabase.auth.signInWithPassword({email: args[0], password: args[1]}); if (error) throw error; return {ok:true,message:"Signed in."}; }
-          case "signInGoogle": {const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:location.origin+"/app"}}); if(error)throw error;return {ok:true};}
           case "updateMe": {
             if (!p) throw new Error("Sign in to save your profile.");
             const patch = args[0];
@@ -292,7 +288,7 @@ function useStoreValue() {
     return new Proxy({} as Actions, { get: (_, name: string) => (...args: any[]) => run(name, args) });
   }, []);
   const me = profile ? db.users.find((u) => u.id === String(profile.id)) ?? null : null;
-  return { db, me, role: me?.role, actions, session, profile, checking:checking||mfaChecking, mfaRequired,loading:loading||accountsLoading||privateLoading||(!workflowReady&&!workflowError&&Boolean(profile)), error, workflowError,workflowReady,refresh,updateDevice, raw, live, directory, setProfile, lastSignOut };
+  return { db, me, role: me?.role, actions, session, profile, checking:checking||mfaChecking, mfaRequired,loading:loading||accountsLoading||privateLoading||(!workflowReady&&!workflowError&&Boolean(profile)), error, workflowError,workflowReady,refresh,updateDevice, raw, live, directory, setProfile };
 }
 
 const StoreCtx = createContext<ReturnType<typeof useStoreValue> | null>(null);

@@ -1,6 +1,6 @@
 import { useStore } from "../lib/store";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, Menu, MessageCircle, Phone, X } from "lucide-react";
+import { Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
 import { Button, Logo, Modal, cn } from "../components/kit";
 /** Scrolls to the "How it works" section, from any public page. */
@@ -23,6 +23,7 @@ const LINKS: {
 ];
 export function PublicHeader() {
     const path = useRoute();
+    const { session } = useStore();
     const [open, setOpen] = useState(false);
     const go = (l: (typeof LINKS)[number]) => { setOpen(false); if (l.onClick)
         l.onClick();
@@ -39,32 +40,30 @@ export function PublicHeader() {
         })}
           </nav>
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => navigate("/login")} className="hidden sm:inline-flex">Sign in</Button>
-            <Button size="sm" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>
+            <Button size="sm" onClick={() => navigate(session ? "/workspace/overview" : "/login")}>
+              {session ? "Workspace" : "Sign in"}
+            </Button>
             <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>
         {open && (<nav className="border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
             {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">{l.label}</button>)}
-            <div className="mt-2 grid grid-cols-2 gap-2 border-t border-line pt-3">
-              <Button variant="outline" size="sm" onClick={() => { setOpen(false); navigate("/login"); }}>Sign in</Button>
-              <Button size="sm" onClick={() => { setOpen(false); navigate("/register"); }}>Get started</Button>
-            </div>
+            <button onClick={() => { setOpen(false); navigate("/download"); }} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</button>
           </nav>)}
       </header>
     </>);
 }
 export function PublicFooter() {
+    const { session } = useStore();
+    const home = useRoute() === "/";
     return (<footer className="bg-forest-950 text-forest-100">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr]">
         <div>
           <Logo size={38} light subtitle="Smart sprout growing"/>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-forest-200">Grow mung bean sprouts across three trays, review harvest quality and connect with local buyers on web and mobile.</p>
-          <p className="mt-4 text-xs text-forest-300">Public pages do not expose private chamber readings. Sign in to view your equipment.</p>
         </div>
-        <FooterCol title="Explore" links={[["How it works", goHow], ["Fresh sprouts", "/products"], ["Mobile app", "/app"],["Download Android app","/download?start=1"]]}/>
-        <FooterCol title="Join" links={[["Sign in", "/login"], ["Join as a grower", "/register?role=operator"], ["Join as an evaluator", "/register?role=evaluator"]]}/>
-        <FooterCol title="Staff" links={[["Administrator console", "/admin"], ["Help for buyers", "/products"]]}/>
+        <FooterCol title="Explore" links={home ? [["How it works", goHow], ["Fresh sprouts", "/products"]] : [["How it works", goHow], ["Android download", "/download"]]}/>
+        <FooterCol title="Account" links={home || session ? [["Administrator console", "/admin"]] : [["Create account", "/register"], ["Administrator console", "/admin"]]}/>
       </div>
       <div className="border-t border-white/10 py-5 text-center text-[11px] text-forest-300">© 2026 SproutSync · No online payments are processed</div>
     </footer>);

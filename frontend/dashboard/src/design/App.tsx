@@ -14,7 +14,6 @@ const ForgotPage = lazy(() => import("./auth/Auth").then(m => ({ default: m.Forg
 const CompleteProfile = lazy(() => import("./auth/Auth").then(m => ({ default: m.CompleteProfile })));
 const PendingAccess = lazy(() => import("./auth/PendingAccess").then(m => ({ default: m.PendingAccess })));
 const Workspace = lazy(() => import("./workspace/Workspace").then((m) => ({ default: m.Workspace })));
-const Mobile = lazy(() => import("./mobile/MobileApp").then((m) => ({ default: m.MobilePage })));
 const MobileDownload=lazy(()=>import("../components/MobileDownload").then(m=>({default:m.MobileDownload})));
 
 function Feedback() {
@@ -36,11 +35,8 @@ function Router() {
   if (seg[0] === "products") return seg[1] ? <StorefrontPage serial={decodeSegment(seg[1])} /> : <ProductsPage />;
   if (seg[0] === "system") return <Redirect to="/" />;
   if (seg[0]==="download")return <MobileDownload/>;
-  if (["app", "mobile"].includes(seg[0])) {
-    if(checking || session && !profile && !error && !mfaRequired)return <PageSkeleton/>;
-    if(session && (mfaRequired || !profile?.profile_complete || !staff))return <Redirect to="/workspace/overview"/>;
-    return <Mobile />;
-  }
+  // Preserve old bookmarks without starting a download or replaying onboarding.
+  if (["app", "mobile"].includes(seg[0])) return <Redirect to="/download" />;
   if (seg[0] === "forgot" || seg[0] === "reset-password") return <ForgotPage recovery={seg[0] === "reset-password"} />;
   if (seg[0] === "register") return <RegisterPage />;
   if (seg[0] === "login") return checking?<PageSkeleton/>:mfaRequired?<SignInPage admin={Boolean(admin)}/>:profile && staff ? <Redirect to={admin ? "/admin/overview" : "/workspace/overview"} /> : <SignInPage />;

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Download, Smartphone } from "lucide-react";
-import { Logo } from "./FormControls";
+import { Button } from "../design/components/kit";
+import { navigate } from "../design/lib/hooks";
+
 type Release = {
-  available: boolean;
+  available: true;
   version: string;
   url: string;
   size_bytes: number;
@@ -11,101 +13,95 @@ type Release = {
   platform: string;
 };
 
+function validRelease(value: unknown): value is Release {
+  if (!value || typeof value !== "object") return false;
+  const file = value as Partial<Release>;
+  return file.available === true &&
+    typeof file.url === "string" && /^\/downloads\/[a-z0-9_-][a-z0-9_.-]*\.apk$/i.test(file.url) &&
+    typeof file.sha256 === "string" && /^[a-f0-9]{64}$/i.test(file.sha256) &&
+    typeof file.size_bytes === "number" && Number.isSafeInteger(file.size_bytes) && file.size_bytes > 0 &&
+    typeof file.channel === "string" && typeof file.platform === "string" && typeof file.version === "string";
+}
+
+async function getRelease(signal: AbortSignal) {
+  const options = { signal, cache: "no-store", redirect: "error" } as const;
+  const metadata = await fetch("/downloads/mobile-release.json", options);
+  if (!metadata.ok) throw new Error();
+  const file: unknown = await metadata.json();
+  if (!validRelease(file)) throw new Error();
+  const check = await fetch(file.url, { ...options, method: "HEAD" });
+  const size = check.headers.get("content-length");
+  if (!check.ok || check.headers.get("content-type")?.includes("text/html") ||
+      (size !== null && Number(size) !== file.size_bytes)) throw new Error();
+  return file;
+}
+
 export function MobileDownload() {
   const [release, setRelease] = useState<Release | null>(null);
   const [loading, setLoading] = useState(true);
-  const started = useRef(false);
-  useEffect(() => {
-    if (
-      !release ||
-      started.current ||
-      new URLSearchParams(location.search).get("start") !== "1"
-    )
-      return;
-    started.current = true;
-    const link = document.createElement("a");
-    link.href = release.url;
-    link.download = "SproutSync.apk";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    history.replaceState({}, "", "/download");
-  }, [release]);
+  const [attempt, setAttempt] = useState(0);
+  const [requested, setRequested] = useState(false);
+  const link = useRef<HTMLAnchorElement>(null);
+
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/downloads/mobile-release.json", {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then(async (response) => {
-        if (response.ok) {
-          const data = await response.json();
-          if (data.available && data.url?.startsWith("/downloads/"))
-            setRelease(data);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, []);
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    let active = true;
+    setLoading(true);
+    getRelease(controller.signal)
+      .then(file => { if (active) setRelease(file); })
+      .catch(() => { if (active) setRelease(null); })
+      .finally(() => {
+        clearTimeout(timer);
+        if (active) setLoading(false);
+      });
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [attempt]);
+
+  useEffect(() => {
+    if (loading || !release || !link.current || new URLSearchParams(location.search).get("start") !== "1") return;
+    history.replaceState(history.state, "", "/download");
+    link.current.click();
+  }, [loading, release]);
+
   return (
-    <main className="account-page">
-      <section className="account-card">
-        <a href="/" className="table-link mb-6">
-          <ArrowLeft size={16} />
-          Back to SproutSync
-        </a>
-        <Logo className="h-20 w-20" />
-        <h1 className="mt-5 text-3xl font-bold">SproutSync on the go.</h1>
-        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Find growers, scan chamber labels and review batches, alerts and quality checks from your phone.
+    <main className="grid min-h-screen place-items-center bg-canvas px-4 py-8">
+      <section className="w-full max-w-md rounded-[28px] border border-line bg-white p-6 shadow-sm sm:p-8">
+        <button onClick={() => navigate("/")} className="mb-7 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800">
+          <ArrowLeft size={16} aria-hidden/> Back to home
+        </button>
+        <h1 className="font-display text-3xl font-semibold text-forest-900">SproutSync for Android</h1>
+        <p className="mt-2 text-sm leading-relaxed text-stone-600">
+          Browse growers without an account or sign in to check batches and alerts.
         </p>
-        <div className="my-6 rounded-2xl bg-secondary p-5">
-          <Smartphone className="mb-3 text-primary" size={30} />
-          <h2 className="font-bold">Android app</h2>
-          {loading ? (
-            <p className="mt-2 text-sm" role="status">
-              Checking the latest build…
+        {loading ? (
+          <p className="mt-6 text-sm" role="status">Checking the Android download…</p>
+        ) : release ? (
+          <>
+            <div className="mt-6 rounded-2xl bg-canvas p-4 text-sm text-forest-900">
+              <p className="flex items-center gap-2 font-semibold"><Smartphone size={18} aria-hidden/>{release.platform}</p>
+              <p className="mt-2 text-xs text-stone-600">Version {release.version} · {(release.size_bytes / 1024 / 1024).toFixed(1)} MB</p>
+              {release.channel === "Internal USB build" && <p className="mt-3">This test build needs a USB connection to the SproutSync computer to save staff updates.</p>}
+              {release.channel.includes("unavailable") && <p className="mt-3">This build can display records but cannot save staff updates.</p>}
+            </div>
+            <p className="mt-5 text-sm text-stone-600" role="status">
+              {requested ? "Look for SproutSync.apk in Downloads. If it didn’t start, use the button below." : "Open the APK on your Android phone to install the app."}
             </p>
-          ) : release ? (
-            <>
-              <p className="mt-2 text-xs text-muted-foreground">
-                {release.channel} · v{release.version} ·{" "}
-                {(release.size_bytes / 1024 / 1024).toFixed(1)} MB
-              </p>
-              {release.channel === "Internal USB build" && <p className="mt-3 text-sm">This internal build uses a USB connection to the local SproutSync server for workflow updates. Public growers and authorized Supabase records are available over the internet.</p>}
-              <a
-                href={release.url}
-                download="SproutSync.apk"
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white"
-              >
-                <Download size={17} />
-                Download Android APK
-              </a>
-              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                Android 7.0 or later on a 64-bit ARM phone. Open the APK on your
-                phone and allow installation from your browser when Android
-                asks.
-              </p>
-              <details className="mt-3 text-xs">
-                <summary>Build verification</summary>
-                <p className="mt-2 break-all">SHA-256: {release.sha256}</p>
-              </details>
-            </>
-          ) : (
-            <p className="mt-2 text-sm">
-              An Android build is being prepared. You can use the mobile web
-              workspace now.
-            </p>
-          )}
-        </div>
-        <a className="action-link text-center" href="/mobile">
-          Open mobile web workspace
-        </a>
-        <p className="mt-3 text-xs text-muted-foreground">
-          The same SproutSync account works on web and Android. iPhone users can
-          use the mobile web workspace.
-        </p>
+            <a ref={link} href={release.url} download="SproutSync.apk" onClick={() => setRequested(true)}
+               className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald-700 px-4 py-3 font-semibold text-white hover:bg-emerald-800">
+              <Download size={18} aria-hidden/>{requested ? "Download again" : "Download Android app"}
+            </a>
+            <details className="mt-5 text-xs text-stone-600">
+              <summary className="cursor-pointer">Verify the file</summary>
+              <p className="mt-2 break-all">SHA-256 {release.sha256}</p>
+            </details>
+          </>
+        ) : (
+          <div className="mt-6 space-y-4">
+            <p role="alert" className="text-sm text-stone-700">The Android download is unavailable. Check your connection or try again later.</p>
+            <Button block onClick={() => setAttempt(n => n + 1)}>Try again</Button>
+          </div>
+        )}
       </section>
     </main>
   );

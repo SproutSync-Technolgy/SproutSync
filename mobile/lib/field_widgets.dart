@@ -31,50 +31,6 @@ abstract final class FieldColors {
   static const muted = Color(0xFF52665B);
 }
 
-/// One direct field action, inspired by the reference's compact category row.
-class FieldShortcut extends StatelessWidget {
-  /// Creates a labelled shortcut with a generous touch target.
-  const FieldShortcut(
-      {super.key,
-      required this.label,
-      required this.icon,
-      required this.onTap,
-      this.attention = false});
-
-  /// Visible action name.
-  final String label;
-
-  /// Familiar icon supplementing the action name.
-  final IconData icon;
-
-  /// Opens the implemented field workflow.
-  final VoidCallback onTap;
-
-  /// Uses the attention palette when the destination needs review.
-  final bool attention;
-  @override
-  Widget build(BuildContext context) => Material(
-        color: attention ? const Color(0xFFFFF4DD) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 16),
-              child: Column(children: [
-                Icon(icon,
-                    color: attention ? FieldColors.amber : FieldColors.forest,
-                    size: 25),
-                const SizedBox(height: 8),
-                Text(label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w600))
-              ]),
-            )),
-      );
-}
-
 /// A compact status label that does not depend on color perception.
 class FieldTag extends StatelessWidget {
   /// Creates a status chip without introducing an extra tap target.
@@ -442,7 +398,7 @@ ThemeData fieldTheme() {
   );
 }
 
-/// Floating four-destination navigation shared by buyers and staff.
+/// Floating navigation shared by buyers and staff.
 class FieldNav extends StatelessWidget {
   /// Creates a labelled, accessible tab strip.
   const FieldNav(

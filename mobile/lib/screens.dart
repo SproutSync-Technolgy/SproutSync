@@ -1037,37 +1037,13 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => reviewApplication(a)))
         ]),
-      OutlinedButton.icon(
-          key: const ValueKey('field-workspace-search'),
-          onPressed: searchWorkspace,
-          icon: const Icon(Icons.search),
-          label: const Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Find a batch, chamber or record'))),
-      const SizedBox(height: 16),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-            child: FieldShortcut(
-                label: 'Scan label',
-                icon: Icons.qr_code_scanner,
-                onTap: scanWorkspace)),
-        const SizedBox(width: 10),
-        Expanded(
-            child: FieldShortcut(
-                label: evaluator ? 'Requests' : 'Trays',
-                icon: Icons.spa_outlined,
-                onTap: () => setState(() => tab = 1))),
-        const SizedBox(width: 10),
-        Expanded(
-            child: FieldShortcut(
-                label: 'Open alerts',
-                icon: Icons.notifications_outlined,
-                onTap: () => setState(() => tab = 2),
-                attention: openAlerts.isNotEmpty)),
-      ]),
       if (openAlerts.isNotEmpty)
         section('Needs attention',
             [for (final alert in openAlerts.take(2)) alertCard(alert)]),
+      if (openAlerts.length > 2)
+        TextButton(
+            onPressed: () => setState(() => tab = 2),
+            child: Text('View all ${openAlerts.length} alerts')),
       section(
           'Your chambers',
           data['devices']!.isEmpty
@@ -1104,9 +1080,10 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       ]),
       section(evaluator ? 'Shared batches' : 'On your next round',
           batchCards(active.take(3).toList())),
-      TextButton(
-          onPressed: () => setState(() => tab = 1),
-          child: const Text('See all batches')),
+      if (active.length > 3)
+        TextButton(
+            onPressed: () => setState(() => tab = 1),
+            child: const Text('See all batches')),
     ];
   }
 
@@ -1372,8 +1349,10 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 ][tab],
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(roleLabel,
-                style: const TextStyle(fontSize: 11, color: FieldColors.muted)),
+            if (tab == 1 || tab == 2)
+              Text(roleLabel,
+                  style:
+                      const TextStyle(fontSize: 11, color: FieldColors.muted)),
           ]),
           actions: [
             IconButton(
@@ -1424,7 +1403,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                           padding:
                                               const EdgeInsets.only(bottom: 12),
                                           child: Text(
-                                              'Updated ${readingAge(lastSync?.toIso8601String(), DateTime.now())} · Pull to refresh',
+                                              'Updated ${readingAge(lastSync?.toIso8601String(), DateTime.now())}',
                                               style: const TextStyle(
                                                   fontSize: 11,
                                                   color: FieldColors.muted))),

@@ -298,6 +298,10 @@ void main() {
     final source = _MemoryFieldSource();
     await _launch(tester, source);
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Scan label'), findsOneWidget);
+    expect(find.text('Scan label'), findsNothing);
+    expect(find.text('Find a batch, chamber or record'), findsNothing);
+    expect(find.text('Trays'), findsOneWidget);
     await tester.tap(find.byTooltip('Search workspace'));
     await tester.pumpAndSettle();
     await tester.enterText(
