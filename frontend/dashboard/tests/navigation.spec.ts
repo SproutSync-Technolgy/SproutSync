@@ -49,7 +49,7 @@ test("one download action starts one APK download and never opens a browser app"
   await page.goto("/");
   await expect(page.getByRole("button", {name:"Sign in",exact:true})).toHaveCount(1);
   await expect(page.getByRole("button", {name:"Create account",exact:true})).toHaveCount(1);
-  await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in/)).toHaveCount(0);
+  await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in|No signal|Cycle not reported/)).toHaveCount(0);
   const action = page.getByRole("button", {name:"Download mobile app",exact:true});
   await expect(action).toBeVisible();
   const [download] = await Promise.all([

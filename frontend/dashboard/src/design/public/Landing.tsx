@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, ChevronDown, ClipboardCheck, Droplets, Eye, Leaf, Scale, ShoppingBasket, Download, Sparkles, Store, Thermometer, type LucideIcon, } from "lucide-react";
 import { navigate } from "../lib/hooks";
-import { useStore, publicListings, approvedProfile } from "../lib/store";
-import { useTelemetry } from "../lib/telemetry";
-import { FAQ, PLAIN, plainStatus, type SensorKey } from "../lib/core";
-import { Badge, Button, CHAMBER_IMG, InfoTip, cn, levelTone, toneDot } from "../components/kit";
-import { ChamberTwin } from "../components/chamber";
-import { Sparkline } from "../components/Sparkline";
+import { useStore, publicListings } from "../lib/store";
+import { FAQ } from "../lib/core";
+import { Badge, Button, CHAMBER_IMG, cn } from "../components/kit";
+import marketPhoto from "../../assets/brand/market-handoff.jpg";
 import { PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
@@ -26,13 +24,10 @@ const JOURNEY: {
     { icon: ShoppingBasket, who: "Buyers", title: "Sell locally", text: "Buyers find you in the directory, see your rating and contact you directly.", tag: "Buyers" },
 ];
 const TAG_TONE = { You: "gray", Monitoring: "green", Evaluator: "blue", Buyers: "violet" } as const;
-const LIVE_KEYS: SensorKey[] = ["airTemp", "humidity", "waterTemp", "freshTank"];
 export function Landing() {
     const { db, session } = useStore();
-    const tel = useTelemetry();
     const [faq, setFaq] = useState<number | null>(0);
     const listings = publicListings(db).sort((a, b) => (b.rating.avg ?? 0) - (a.rating.avg ?? 0)).slice(0, 3);
-    const profile = approvedProfile(db);
     useEffect(() => { if (window.location.hash === "#how")
         setTimeout(() => document.getElementById("how")?.scrollIntoView({ block: "start" }), 200); }, []);
 
@@ -98,39 +93,22 @@ export function Landing() {
         </ol>
       </section>
 
-      {/* Live */}
-      <section className="bg-forest-950 ss-grain text-white">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.1fr]">
+      <section aria-labelledby="android-title" className="bg-forest-950 ss-grain text-white">
+        <div className="mx-auto grid max-w-7xl items-center gap-9 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">Chamber monitoring</p>
-            <h2 className="mt-3 font-display text-[38px] font-semibold leading-[1.08] sm:text-[46px]">Your chamber, <em className="font-medium text-sprout-300">in your pocket.</em></h2>
-            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-forest-100">See where each batch is growing and when the chamber last reported. Open a tray in your workspace to review its history.</p>
-            <div className="mt-7 grid max-w-lg grid-cols-2 gap-3">
-              {LIVE_KEYS.map((k) => {
-            if (tel.stale || tel.reading[k] == null) {
-              return <div key={k} className="rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10">
-                <p className="text-sm font-semibold text-sprout-300">{PLAIN[k].name}</p>
-                <p className="mt-2 text-sm leading-relaxed text-forest-100">{PLAIN[k].why}</p>
-              </div>;
-            }
-            const st = plainStatus(profile, k, tel.reading[k]);
-            return (<div key={k} className="rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10">
-                    <p className="flex items-center gap-1.5 text-[11px] font-semibold text-forest-200">{PLAIN[k].name}<InfoTip dark>{PLAIN[k].why}</InfoTip></p>
-                    <p className="tabular mt-1 text-2xl font-bold">{tel.reading[k] ?? "—"}<span className="ml-1 text-sm font-medium text-forest-300">{k === "freshTank" || k === "humidity" ? "%" : "°C"}</span></p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-forest-100"><span className={cn("h-1.5 w-1.5 rounded-full", toneDot(levelTone(st.level)))}/>{st.word}</p>
-                    <Sparkline values={tel.recent.map((p) => (p as unknown as Record<string, number | null>)[k])} color="#D4F27A" height={26} className="mt-2" fill={false}/>
-                  </div>);
-        })}
-            </div>
-            <div className="mt-8">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">Android app</p>
+            <h2 id="android-title" className="mt-3 font-display text-[38px] font-semibold leading-[1.08] sm:text-[46px]">
+              SproutSync <em className="font-medium text-sprout-300">on your phone.</em>
+            </h2>
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-forest-100">
+              Find local growers and check prices without an account. Sign in to scan a batch label, review alerts or record a quality check.
+            </p>
+            <div className="mt-7">
               <Button variant="accent" icon={Download} onClick={() => navigate("/download?start=1")}>Download mobile app</Button>
-              <p className="mt-3 text-xs text-forest-200">For Android phones</p>
             </div>
           </div>
-          <div className="relative">
-            <ChamberTwin />
-            <p className="mt-3 text-center text-[11px] text-forest-300">{tel.stale ? "Check the latest readings in your workspace." : "Latest readings from your connected chamber"}</p>
-          </div>
+          <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" loading="lazy"
+            className="aspect-[16/9] w-full rounded-[28px] object-cover"/>
         </div>
       </section>
 
