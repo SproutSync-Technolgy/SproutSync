@@ -2,6 +2,10 @@
 
 ## Using the system
 
+Select **Download mobile app** on the home page to request the Android file.
+The [mobile guide](mobile-experience.md) covers first launch, returning sessions
+and guest browsing. Use the regular web workspace on smaller screens as well.
+
 A buyer can open the directory without signing in. Only published growers appear.
 Compare stock, pickup details and independent scores, save a grower on the phone
 and call, message or email them directly. Arrange pickup and payment with the grower.

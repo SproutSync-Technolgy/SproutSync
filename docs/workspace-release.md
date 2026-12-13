@@ -38,7 +38,7 @@ records. Sample evidence is pending and does not claim real tests were performed
 - A signed Supabase OTP authentication claim is required before a new Google profile
   can be completed. User-editable metadata cannot bypass that database check.
 - `/operator` requires an operator/admin account. `/admin` redirects to `/operator`.
-  Evaluators use `/dashboard`; `/mobile` opens responsive web navigation.
+  Evaluators use `/workspace/overview`. Older `/mobile` links lead to the Android download page.
 - The avatar menu contains Profile, Settings, Help & FAQ, and Sign out.
   Profile/settings is absent from the left sidebar. Sign-out asks Yes/No.
 
@@ -74,7 +74,7 @@ https://supabase.com/docs/guides/auth/auth-email-passwordless
 `scripts/build_mobile.py` builds the native Android preview and writes its APK plus
 checksum manifest to the web public download directory. The landing button opens
 `/download?start=1`, where the browser starts the APK download and shows installation
-instructions. `/download` also offers the responsive mobile web workspace.
+instructions. Use `/download` for a manual download or to retry if the file is unavailable.
 
 The APK is a development-signed ARM64 preview. Production store signing and iOS
 distribution require platform credentials. Hardware Wi-Fi provisioning, controller

@@ -61,8 +61,8 @@ One implementation agent owns these software changes, in this dependency order:
 | Configuration | Versioned draft and approved reference recipe; batches retain selected versions; approval does not transmit controller settings |
 | Backups & services | Actual read-only service checks and permitted JSON snapshot download; recovery service remains unavailable until configured |
 | Account menu / notifications | Single profile destination, provider email/password changes, saved preferences, device-local read markers and idle sign-out warning |
-| `/app` / `/mobile` | Prototype browser companion: onboarding, buyer search/saved/contact/report flow and scoped grower/evaluator screens; same session and data as web |
-| Android download | `/download?start=1`; existing real APK-release flow, separate from browser companion |
+| `/app` and `/mobile` | Retired. Existing bookmarks redirect to `/download` without starting a transfer. |
+| Android download | `/download?start=1` requests the Android APK once. `/download` opens the manual download page. |
 | Old operator / superadmin URLs | Compatibility redirects to corresponding new workspace pages; role-denied and unknown URLs offer a recovery path |
 
 ## Persistence and permissions
@@ -87,8 +87,8 @@ No demo accounts, seeded batches or generated telemetry are loaded by the app.
   provider. Enrolled TOTP factors are challenged; no fake administrator OTP exists.
 - Provider-backed invitations, evidence-photo storage and tested backup restore
   are not configured; the UI reports this and does not invent delivery/success.
-- Native Flutter/APK design parity is separate work; this change overhauls the
-  web application and its browser mobile companion.
+- The Flutter app now provides the installed mobile experience. See the
+  [current mobile guide](mobile-experience.md) for entry and navigation.
 - Physical controller flow/weight/automated rinse-cycle feedback is unavailable
   unless reported by the actual firmware. Tank capacity is not inferred.
 - Anonymous report throttling is per API process; multi-instance deployment
