@@ -1,5 +1,9 @@
 # Database Schema
 
+Revisions 0027–0029 add protected workflow records, inbox and alert receipts,
+shared report limits and second-factor session checks. See the [current field
+release guide](field-release.md) for API and client compatibility.
+
 The additive [store and role access migration](store-and-role-access.md) adds
 private-by-default grower stores and audited moderation while separating staff
 capabilities. It follows telemetry compatibility migration 0024.

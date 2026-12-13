@@ -1,5 +1,10 @@
 # SproutSync
 
+See [the current field release guide](docs/field-release.md) for setup, account
+approval, the native app, the local USB test server and database compatibility.
+The [release checklist](docs/remaining-implementation.md) tracks field validation
+and remaining integrations.
+
 IoT-based mung bean sprout production, monitoring, and water-use optimization.
 
 ## Quick start
