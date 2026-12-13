@@ -34,8 +34,8 @@ def verify():
                     with Operations.context(MigrationContext.configure(connection)):
                         migration.upgrade()
                     current = migration.revision
-            if current != "0026_store_directory":
-                raise RuntimeError("Validation requires database revision 0024, 0025 or 0026; no changes committed")
+            if current not in {"0026_store_directory", "0027_prototype_workflows"}:
+                raise RuntimeError("Validation requires database revision 0024 through 0027; no changes committed")
 
             actors = {}
             for role in ("operator", "other", "evaluator", "pending", "admin", "superadmin"):

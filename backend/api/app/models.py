@@ -106,9 +106,11 @@ class Batch(Base):
     seed_weight_grams: Mapped[float | None]
     stage: Mapped[str] = mapped_column(String(32), default="soaking")
     status: Mapped[str] = mapped_column(String(32), default="active", index=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     started_at: Mapped[datetime]
     target_harvest_at: Mapped[datetime | None]
     notes: Mapped[str | None]
+    tray_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -277,4 +279,28 @@ class ActivityLog(Base):
     resource: Mapped[str] = mapped_column(String(255))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkflowRecord(Base):
+    """Private, validated workflow records linked to their real operational owner.
+
+    The discriminator selects an explicit server action contract. Browsers cannot
+    read or patch these documents directly; no arbitrary JSON mutation is exposed.
+    """
+
+    __tablename__ = "workflow_records"
+    __table_args__ = (
+        CheckConstraint("kind in ('batch','quality','application','name','ticket','report','maintenance','profile','account','alert')", name="workflow_kind_check"),
+        UniqueConstraint("kind", "record_key", name="workflow_record_key_unique"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    record_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    batch_id: Mapped[int | None] = mapped_column(ForeignKey("batches.id", ondelete="RESTRICT"), nullable=True, index=True)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

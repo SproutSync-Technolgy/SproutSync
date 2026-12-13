@@ -22,6 +22,7 @@ from app.db import get_db
 from app.models import AccessRequest, ActivityLog, Batch, Device, EvaluatorAccess, TelemetryReading, User
 from app.devices import router as device_router
 from app.marketplace import router as marketplace_router
+from app.workflows import router as workflow_router
 from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
 from app.api_documentation import API_DESCRIPTION, API_TAGS, install_openapi_docs
@@ -65,6 +66,7 @@ app.add_middleware(
 )
 app.include_router(device_router)
 app.include_router(marketplace_router)
+app.include_router(workflow_router)
 
 
 def require_operator(user: User = Depends(get_current_user)) -> User:

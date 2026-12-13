@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import ActivityLog, StoreListing, User
+from app.models import ActivityLog, StoreListing, User, WorkflowRecord
 from app.permissions import require_permission
 
 router = APIRouter(prefix="/api/v1", tags=["marketplace"])
@@ -82,6 +82,7 @@ class PublicListingResponse(BaseModel):
     updated_at: datetime
     rating_average: float | None = None
     rating_count: int = 0
+    under_review: bool = False
 
 
 class PrivateListingResponse(PublicListingResponse):
@@ -116,10 +117,18 @@ def public_ratings(db: Session, owner_ids: list[int]) -> dict[int, tuple[float |
     return {row[0]: (float(row[1]) if row[1] is not None else None, row[2]) for row in rows}
 
 
-def public_response(listing: StoreListing, ratings: dict[int, tuple[float | None, int]]) -> PublicListingResponse:
+def public_reviews(db: Session, owner_ids: list[int]) -> set[int]:
+    if not owner_ids:
+        return set()
+    rows = db.scalars(select(WorkflowRecord.owner_id).distinct().where(WorkflowRecord.kind == "report", WorkflowRecord.owner_id.in_(owner_ids), WorkflowRecord.status == "resolved", WorkflowRecord.payload["action"].as_string() == "Warning issued to operator", WorkflowRecord.payload["reinstated"].as_boolean().is_not(True)))
+    return set(rows)
+
+
+def public_response(listing: StoreListing, ratings: dict[int, tuple[float | None, int]], reviews: set[int] | None = None) -> PublicListingResponse:
     response = PublicListingResponse.model_validate(listing)
     # Only independent evaluator records contribute. No private identity leaves here.
     response.rating_average, response.rating_count = ratings.get(listing.owner_id, (None, 0))
+    response.under_review = listing.owner_id in (reviews or set())
     return response
 
 
@@ -137,7 +146,8 @@ def public_stores(
     """
     rows = db.scalars(public_query().order_by(StoreListing.store_name, StoreListing.id).offset(offset).limit(limit)).all()
     ratings = public_ratings(db, [row.owner_id for row in rows])
-    return [public_response(row, ratings) for row in rows]
+    reviews = public_reviews(db, [row.owner_id for row in rows])
+    return [public_response(row, ratings, reviews) for row in rows]
 
 
 @router.get("/public/stores/{store_id}", response_model=PublicListingResponse)
@@ -151,7 +161,7 @@ def public_store(store_id: str, db: Session = Depends(get_db)):
     listing = db.scalar(public_query().where(StoreListing.id == store_id))
     if listing is None:
         raise HTTPException(404, "Store not available")
-    return public_response(listing, public_ratings(db, [listing.owner_id]))
+    return public_response(listing, public_ratings(db, [listing.owner_id]), public_reviews(db, [listing.owner_id]))
 
 
 @router.get("/operator/store", response_model=PrivateListingResponse | None)
