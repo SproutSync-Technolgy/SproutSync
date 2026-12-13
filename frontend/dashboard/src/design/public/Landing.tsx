@@ -42,7 +42,7 @@ export function Landing() {
             <h1 className="mt-5 font-display text-[44px] font-semibold leading-[1.02] tracking-tight text-forest-900 sm:text-[58px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
             <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Create account</Button>}
+              {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>}
               <Button size="lg" variant={session ? "primary" : "outline"} icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
             <dl className="mt-10 grid max-w-lg grid-cols-3 gap-3">

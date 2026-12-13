@@ -31,18 +31,23 @@ export function PublicHeader() {
         navigate(l.to); };
     return (<>
       <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-          <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36}/></button>
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-6">
+          <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36} className="max-[360px]:[&>span:last-child]:hidden"/></button>
           <nav className="hidden items-center gap-1 rounded-full border border-line bg-white/70 p-1 md:flex" aria-label="Main">
             {LINKS.map((l) => {
             const on = !!l.to && (path === l.to || (l.to !== "/" && path.startsWith(`${l.to}/`)));
             return <button key={l.label} onClick={() => go(l)} aria-current={on ? "page" : undefined} className={cn("rounded-full px-4 py-1.5 text-sm font-semibold transition", on ? "bg-forest-900 text-white" : "text-stone-600 hover:bg-forest-900/[0.05] hover:text-forest-900")}>{l.label}</button>;
         })}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <Button size="sm" onClick={() => navigate(session ? "/workspace/overview" : "/login")}>
-              {session ? "Workspace" : "Sign in"}
-            </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+            {session ? (
+              <Button size="sm" onClick={() => navigate("/workspace/overview")}>Workspace</Button>
+            ) : (
+              <>
+                <Button size="sm" variant="ghost" className="h-10 px-2 sm:px-3.5" onClick={() => navigate("/login")}>Sign in</Button>
+                <Button size="sm" className="h-10 px-3 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
+              </>
+            )}
             <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>

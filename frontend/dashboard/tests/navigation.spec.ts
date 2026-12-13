@@ -10,6 +10,33 @@ test("public layout and every primary destination",async({page})=>{
   await page.getByRole("list",{name:"Choose your role"}).getByRole("listitem").filter({hasText:/^Grower/}).click();await expect(page.getByLabel("Email address",{exact:true})).toBeVisible();
   expect(errors).toEqual([]);
 });
+test("Get started and header Sign up open registration, Sign in opens login", async ({ page }) => {
+  await mock(page);
+  const header = page.getByRole("banner");
+  const signIn = header.getByRole("button", { name: "Sign in", exact: true });
+  const signUp = header.getByRole("button", { name: "Sign up", exact: true });
+  const start = page.getByRole("main").getByRole("button", { name: "Get started", exact: true });
+  for (const width of [1280, 390, 360, 320, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await expect(signIn).toBeInViewport({ ratio: 1 });
+    await expect(signUp).toBeInViewport({ ratio: 1 });
+    await expect(start).toBeVisible();
+    expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (width !== 1280 && width !== 390) continue;
+    for (const action of [start, signUp]) {
+      await action.click();
+      await expect(page).toHaveURL(/\/register$/);
+      await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
+      await expect(page.getByLabel("Full name", {exact:true})).toBeVisible();
+      await page.goBack();
+    }
+    await signIn.click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  }
+});
+
 for(const [role,base,pages] of [
   ["operator","/workspace",["overview","batches","irrigation","readings","alerts","devices","evaluations","listing","reports","logs","profile","help"]],
   ["evaluator","/workspace",["overview","evaluations","producers","batches","readings","reports","evidence","profile","help"]],
@@ -47,8 +74,6 @@ test("one download action starts one APK download and never opens a browser app"
       headers:{"content-length":"4"}, body:head ? "" : "test"});
   });
   await page.goto("/");
-  await expect(page.getByRole("button", {name:"Sign in",exact:true})).toHaveCount(1);
-  await expect(page.getByRole("button", {name:"Create account",exact:true})).toHaveCount(1);
   await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in|No signal|Cycle not reported/)).toHaveCount(0);
   const action = page.getByRole("button", {name:"Download mobile app",exact:true});
   await expect(action).toBeVisible();
