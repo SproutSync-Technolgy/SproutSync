@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from "react";
 import { ArrowRight, ClipboardCheck, Droplets, Leaf, MapPin, Menu, Search, ShieldCheck, ShoppingBasket, Smartphone, Sprout, Store, Thermometer, X } from "lucide-react";
 import { motion } from "motion/react";
-import { Btn, Logo } from "./ProtoPrimitives";
+import { Btn, Logo } from "./FormControls";
 import { useDirectory, type PublicStore } from "../data/directory";
-import chamber from "../assets/prototype/chamber.png";
-import harvest from "../assets/prototype/sprouts-harvest-bowl.jpg";
-import growing from "../assets/prototype/sprouts-growing-day3.jpg";
-import early from "../assets/prototype/sprouts-early-day1.jpg";
-import packed from "../assets/prototype/product-packed-sprouts.jpg";
-import market from "../assets/prototype/market-handoff.jpg";
+import chamber from "../assets/brand/chamber.png";
+import harvest from "../assets/brand/sprouts-harvest-bowl.jpg";
+import growing from "../assets/brand/sprouts-growing-day3.jpg";
+import early from "../assets/brand/sprouts-early-day1.jpg";
+import packed from "../assets/brand/product-packed-sprouts.jpg";
+import market from "../assets/brand/market-handoff.jpg";
 
 export const storePhotos = { harvest, growing, early, packed, market };
 const availability = { available: "In stock", limited: "Limited stock", sold_out: "Sold out" };

@@ -225,7 +225,7 @@ body { background: #f7f6f2; color: #24231f; }
 .google-button { border-color: #d9d6cd; color: #49473f; }
 .google-button:hover { background: #f7f6f2; }
 
-/* Landing-page refinements aligned to the prototype's calm, editorial layout. */
+/* Landing-page refinements aligned to the calm, editorial layout. */
 .site-header { min-height: 64px; padding-block: 12px; }
 .brand { font-size: 17px; }
 .sprout-logo { height: 32px; width: 32px; }

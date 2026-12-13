@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Pencil, ShieldCheck } from "lucide-react";
-import { Btn, Logo } from "./ProtoPrimitives";
+import { Btn, Logo } from "./FormControls";
 import { errorMessage, saveProfile, type Profile } from "../data/workspace";
 
 export function PersonalDetails({

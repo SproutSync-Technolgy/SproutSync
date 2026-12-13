@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Ban, CalendarClock, CheckCircle2,
 import { EVAL_STATUS, PLAIN, SENSOR_META, STAGE_META, batchProgress, fmtDateTime, fmtShort, fmtTime, plainStatus, rangeFor, timeAgo, type Batch, type DB, type Evaluation, type IrrigationCycle } from "../../lib/core";
 import { useNow } from "../../lib/hooks";
 import { batchWater, latestEvaluation, profileById, scopeBatches, useStore, userById } from "../../lib/store";
-import { dayKey } from "../../lib/fixtures";
+import { dayKey } from "../../lib/dates";
 import { LIVE_CHAMBER, nextRinseAt, useTelemetry } from "../../lib/telemetry";
 import { Badge, Button, Callout, Card, CardHeader, Disclosure, EmptyState, Field, Modal, PHOTOS, PageHeader, Rows, Segmented, Select, Stepper, Textarea, ToneIcon, cn, levelTone, useConfirm, useToast, type Tone, } from "../../components/kit";
 import { TrendChart, WaterChart } from "../../components/charts";

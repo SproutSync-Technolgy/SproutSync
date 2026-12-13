@@ -9,7 +9,7 @@ import { motion } from "motion/react";
 import { Eye, EyeOff, ArrowLeft, X, Mail, LoaderCircle } from "lucide-react";
 import { supabase } from "../../supabase";
 import { errorMessage } from "../../data/workspace";
-import { Logo, Btn, GoogleIcon } from "../../components/ProtoPrimitives";
+import { Logo, Btn, GoogleIcon } from "../../components/FormControls";
 import { useDialog } from "../../components/useDialog";
 
 export type AuthMode =

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, ExternalLink, RefreshCw, ShieldCheck, Store } from "lucide-react";
 import { directoryRequest, PHOTO_KEYS, type StoreInput, type StoreListing } from "../data/directory";
-import { Btn } from "./ProtoPrimitives";
+import { Btn } from "./FormControls";
 import { storePhotos } from "./PublicSite";
 
 const initial: StoreInput = { store_name: "", city: "", pickup: "", hours: "", price_per_kg: 60, min_order_kg: 1, availability: "sold_out", next_harvest_at: null, contact_phone: "", contact_email: "", description: "", photo_key: "harvest", published: false };

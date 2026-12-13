@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:label="SproutSync"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Mail, CheckCircle2 } from "lucide-react";
 import { apiFetch, supabase } from "../../supabase";
 import { errorMessage, type Profile } from "../../data/workspace";
-import { Btn, Logo } from "../../components/ProtoPrimitives";
+import { Btn, Logo } from "../../components/FormControls";
 
 export function GoogleVerification({
   profile,

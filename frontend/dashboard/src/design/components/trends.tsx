@@ -4,7 +4,7 @@ import { fmtShort } from "../lib/core";
 import { delta, evaluatorTrends, fmtHours, growerTrends, platformTrends, signed, type Trend } from "../lib/insights";
 import { useStore } from "../lib/store";
 import { Card, InfoTip, ToneIcon, cn, type Tone } from "./kit";
-import { Sparkline } from "./charts";
+import { Sparkline } from "./Sparkline";
 
 const SPARK: Record<Tone, string> = { green: "#059669", amber: "#D97706", blue: "#2563EB", violet: "#7C3AED", cyan: "#0891B2", red: "#DC2626", gray: "#78716C", lime: "#65A30D" };
 
@@ -61,7 +61,7 @@ export function GrowerTrendStrip({ operatorId, onOpen }: { operatorId: string; o
         info="The average buyers see on your store. The change compares now with before your last 3 checks." onClick={onOpen ? () => onOpen("evaluations") : undefined} />
       <TrendTile label="Store views" value={t.views.current ?? "—"} unit="this week" trend={t.views} tone="violet" deltaText={dv !== null ? signed(dv, 0) : undefined}
         icon={Eye} hint={"Analytics service not configured"} from="14 days ago" to="Yesterday"
-        info="How many times buyers opened your store page on the website (sample data)." onClick={onOpen ? () => onOpen("listing") : undefined} />
+        info="How many times buyers opened your store page on the website." onClick={onOpen ? () => onOpen("listing") : undefined} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { connectDevice, type MQTTStatus } from "../data/liveTelemetry";
 import { bluetoothSupported, registerNearby, scanBluetooth, scanWifi, type NearbyDevice } from "../data/deviceDiscovery";
 import { errorMessage, type Device } from "../data/workspace";
-import { Btn } from "./ProtoPrimitives";
+import { Btn } from "./FormControls";
 
 export function DeviceConnectionForm({ devices, mqtt, liveError, onSaved, onDone }: {
   devices: Device[]; mqtt: MQTTStatus | null; liveError: string;

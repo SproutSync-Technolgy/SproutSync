@@ -284,7 +284,6 @@ export function AccountsPage() {
     const [role, setRole] = useState<"all" | Role>("all");
     const [status, setStatus] = useState<"all" | AccountStatus>("all");
     const [open, setOpen] = useState<string | null>(focus);
-    const [invite, setInvite] = useState(false);
     useEffect(() => {
         if (focus)
             setOpen(focus);
@@ -296,7 +295,7 @@ export function AccountsPage() {
     const names = db.nameRequests.filter((n) => n.status === "pending");
     const ofRole = (r: Role) => db.users.filter((u) => u.role === r);
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Accounts" description="Everyone with a SproutSync login. Open an account to change its role or access — records are never deleted, only deactivated or archived." actions={<Button size="sm" icon={UserPlus} onClick={() => setInvite(true)}>Invite someone</Button>}/>
+      <PageHeader guide={guide} title="Accounts" description="Everyone with a SproutSync login. Open an account to change its role or access — records are never deleted, only deactivated or archived." actions={<Button size="sm" icon={UserPlus} onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:location.origin+"/register",tone:"error"});}}}>Copy registration link</Button>}/>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(["operator", "evaluator", "admin"] as Role[]).map((r) => {
             const all = ofRole(r);
@@ -355,7 +354,6 @@ export function AccountsPage() {
           </Table>) : <EmptyState compact icon={Users} title="No accounts match" description="Try another role, status or search."/>}
       </Card>
       <AccountDrawer userId={open} onClose={() => setOpen(null)}/>
-      <InviteModal open={invite} onClose={() => setInvite(false)}/>
     </div>);
 }
 function AccountDrawer({ userId, onClose }: {
@@ -443,51 +441,6 @@ function AccountDrawer({ userId, onClose }: {
         </div>)}
     </Drawer>);
 }
-function InviteModal({ open, onClose }: {
-    open: boolean;
-    onClose: () => void;
-}) {
-    const { actions } = useStore();
-    const toast = useToast();
-    const [f, setF] = useState({ name: "", email: "", role: "evaluator" as Role, org: "" });
-    const [touched, setTouched] = useState(false);
-    useEffect(() => {
-        if (open) {
-            setF({ name: "", email: "", role: "evaluator", org: "" });
-            setTouched(false);
-        }
-    }, [open]);
-    const e = { name: v.minLen(f.name, 3, "Name"), email: v.email(f.email), org: v.minLen(f.org, 3, "Organization") };
-    const submit = async () => {
-        setTouched(true);
-        if (Object.values(e).some(Boolean))
-            return;
-        const r = await actions.inviteUser(f);
-        toast(r.ok ? { title: "Invitation sent", description: r.message } : { title: "Not invited", description: r.error, tone: "error" });
-        if (r.ok)
-            onClose();
-    };
-    return (<Modal open={open} onClose={onClose} icon={UserPlus} title="Invite someone" description="Invitations require a configured provider invitation service. No invitation is sent until that service accepts it." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={submit}>Send invitation</Button></>}>
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Role">
-          {(["evaluator", "operator", "admin"] as Role[]).map((r) => {
-            const I = ROLE_ICON[r];
-            const on = f.role === r;
-            return <button key={r} type="button" role="radio" aria-checked={on} onClick={() => setF({ ...f, role: r })} className={cn("flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-semibold transition", on ? "border-forest-900 bg-forest-900 text-white" : "border-line text-forest-800 hover:border-emerald-300")}><I className={cn("h-4 w-4", on && "text-sprout-300")}/>{ROLE_LABEL[r]}</button>;
-        })}
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Full name" htmlFor="iv-n" required error={touched ? e.name : ""}><Input id="iv-n" value={f.name} onChange={(x) => setF({ ...f, name: x.target.value })} error={touched ? e.name : ""}/></Field>
-          <Field label="Email" htmlFor="iv-e" required error={touched ? e.email : ""}><Input id="iv-e" type="email" value={f.email} onChange={(x) => setF({ ...f, email: x.target.value })} error={touched ? e.email : ""}/></Field>
-          <Field label="Organization" htmlFor="iv-o" required error={touched ? e.org : ""} className="sm:col-span-2"><Input id="iv-o" value={f.org} onChange={(x) => setF({ ...f, org: x.target.value })} error={touched ? e.org : ""}/></Field>
-        </div>
-        {f.role === "admin" && <Callout tone="amber">Administrators can approve people and change settings. Follow your organization's approval rules before inviting one.</Callout>}
-      </div>
-    </Modal>);
-}
-/* ================================================================== */
-/* Roles & access                                                       */
-/* ================================================================== */
 export function RolesPage() {
     const { guide } = useWorkspace();
     const { db } = useStore();
@@ -535,7 +488,6 @@ export function RolesPage() {
             </Fragment>))}
         </Table>
       </Card>
-      <Callout tone="amber" title="Prototype note">The server enforces role and ownership checks. Database row-level security also restricts direct browser access.</Callout>
     </div>);
 }
 /* ================================================================== */

@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState, type CSSProperties, type ReactNode} from "react";
 import {Activity, Clock3, LoaderCircle} from "lucide-react";
-import {Modal} from "./ProtoPrimitives";
+import {Modal} from "./FormControls";
 
 const TelemetryDetailChart = lazy(() => import("./TelemetryDetailChart"));
 

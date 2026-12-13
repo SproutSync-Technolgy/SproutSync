@@ -21,7 +21,7 @@ class _FieldSearchPageState extends State<FieldSearchPage> {
   bool loading = false;
   String? error;
   List<FieldRecord> results = [];
-  static const pages = ['Today', 'Batches', 'Alerts', 'Account'];
+  static const pages = ['Home', 'Batches', 'Alerts', 'Account'];
   static const icons = [
     Icons.wb_sunny_outlined,
     Icons.spa_outlined,

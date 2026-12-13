@@ -83,7 +83,7 @@ export function EvidencePage() {
     const { role, guide } = useWorkspace();
     const toast = useToast();
     return (<div className="space-y-6">
-      <PageHeader title={role === "evaluator" ? "Test checklist" : "Acceptance evidence"} guide={guide} description="The tests the real chamber still has to pass. Results are only added after real hardware tests — demo readings never count as a pass." actions={<Button variant="outline" icon={Download} onClick={() => { downloadFile("acceptance-evidence.csv", toCSV([["Criterion", "Planned method", "Acceptance rule", "Related demo record", "Execution date", "Result"], ...CRITERIA.map((x) => [x.c, x.m, x.r, x.ref, "", "Not yet tested"])], META("acceptance register", "n/a"))); toast({ title: "Checklist downloaded" }); }}>Download checklist</Button>}/>
+      <PageHeader title={role === "evaluator" ? "Test checklist" : "Acceptance evidence"} guide={guide} description="Use this checklist during chamber tests. Review recorded results separately." actions={<Button variant="outline" icon={Download} onClick={() => { downloadFile("acceptance-evidence.csv", toCSV([["Criterion", "Planned method", "Acceptance rule", "Execution date", "Result"], ...CRITERIA.map((x) => [x.c, x.m, x.r, "", "Not yet tested"])], META("acceptance register", "n/a"))); toast({ title: "Checklist downloaded" }); }}>Download checklist</Button>}/>
       <Callout tone="blue" icon={Info} title="View only">The project's test team adds results after real trials, with dates and evidence.</Callout>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {CRITERIA.map((x, i) => (<Card key={x.c}>
@@ -91,7 +91,7 @@ export function EvidencePage() {
             <p className="mt-3 text-[11px] font-bold text-stone-500">TEST {i + 1}</p>
             <p className="text-base font-bold text-forest-900">{x.c}</p>
             <p className="mt-1 text-sm text-stone-600">{x.plain}</p>
-            <div className="mt-4 space-y-1.5 border-t border-line pt-3 text-xs text-stone-500"><p><b className="font-semibold text-forest-900">How:</b> {x.m}</p><p><b className="font-semibold text-forest-900">Pass when:</b> {x.r}</p><p><b className="font-semibold text-forest-900">Demo example:</b> {x.ref}</p></div>
+            <div className="mt-4 space-y-1.5 border-t border-line pt-3 text-xs text-stone-500"><p><b className="font-semibold text-forest-900">How:</b> {x.m}</p><p><b className="font-semibold text-forest-900">Pass when:</b> {x.r}</p></div>
           </Card>))}
       </div>
     </div>);

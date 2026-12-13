@@ -12,7 +12,7 @@ import {
   LoaderCircle,
   type LucideIcon,
 } from 'lucide-react';
-import logoUrl from '../assets/prototype/logo.png';
+import logoUrl from '../assets/brand/logo.png';
 import {
   type Tone,
   toneMap,
@@ -21,7 +21,7 @@ import {
   LIFECYCLE,
   stageState,
   FAQ,
-} from '../data/prototypeFixtures';
+} from '../data/legacyPresentation';
 
 /* ------------------------------------------------------------------ */
 /* Brand Logo                                                         */

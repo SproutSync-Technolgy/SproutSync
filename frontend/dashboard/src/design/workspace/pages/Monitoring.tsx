@@ -144,7 +144,7 @@ export function IrrigationPage() {
       <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
         <WateringControl />
         <Card>
-          <CardHeader icon={Waves} tone="blue" title="Water tanks" description="Reported levels · tank capacity is not configured" info="The machine stops watering by itself if the clean water is too low or the used-water tank is too full. The dashed line shows where that happens."/>
+          <CardHeader icon={Waves} tone="blue" title="Water tanks" description="Reported levels · tank capacity is not configured" info="Check both tanks before watering. A dashed line shows the configured threshold when available."/>
           <div className="grid gap-6 sm:grid-cols-2">
             <div><TankBar pct={fresh} label="Clean water"  tone={fs.level === "act" ? "red" : fs.level === "watch" ? "amber" : "cyan"} limit={p?.lowFreshPct} limitLabel={`Pauses below ${p?.lowFreshPct}%`}/><Badge tone={levelTone(fs.level)} dot className="mt-3">{fs.word}</Badge></div>
             <div><TankBar pct={waste} label="Used water"  tone={ws.level === "act" ? "red" : ws.level === "watch" ? "amber" : "slate"} limit={p?.highWastePct} limitLabel={`Pauses above ${p?.highWastePct}%`}/><Badge tone={levelTone(ws.level)} dot className="mt-3">{ws.word}</Badge></div>

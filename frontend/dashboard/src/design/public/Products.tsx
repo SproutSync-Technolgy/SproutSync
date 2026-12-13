@@ -5,7 +5,7 @@ import { REPORT_REASONS, fmtShort, v } from "../lib/core";
 import { navigate } from "../lib/hooks";
 import { Badge, Button, Callout, Chips, EmptyState, Field, Modal, PHOTOS, SearchInput, Select, Skeleton, SproutRating, Textarea, useToast, cn } from "../components/kit";
 import { PublicLayout } from "./PublicChrome";
-import marketImg from "../../assets/prototype/market-handoff.jpg";
+import marketImg from "../../assets/brand/market-handoff.jpg";
 export const AVAIL: Record<PublicListing["availability"], {
     label: string;
     tone: "green" | "amber" | "red";
@@ -58,7 +58,6 @@ export function ReportListingModal({ open, onClose, listing, source = "web" }: {
         if (err || !listing)
             return;
         setBusy(true);
-        await new Promise((r) => setTimeout(r, 650));
         const r = await actions.submitReport({ operatorId: listing.operatorId, reason, details, source });
         setBusy(false);
         if (r.ok) {
@@ -74,7 +73,6 @@ export function ReportListingModal({ open, onClose, listing, source = "web" }: {
     </Modal>);
 }
 type Sort = "rating" | "price" | "harvest";
-let directoryCounted = false;
 export function ProductsPage() {
     const { db, actions, directory } = useStore();
     const [q, setQ] = useState("");
@@ -84,11 +82,6 @@ export function ProductsPage() {
     const loading = directory.loading;
     const all = publicListings(db);
     const cities = ["All", ...Array.from(new Set(all.map((l) => l.city)))];
-    // One directory visit per page load feeds the buyer-traffic trend (no personal data).
-    useEffect(() => { if (!directoryCounted) {
-        directoryCounted = true;
-        actions.recordVisit();
-    } }, [actions]);
     const list = all
         .filter((l) => `${l.storeName} ${l.city} ${l.operator.serialId} ${l.pickup}`.toLowerCase().includes(q.toLowerCase()))
         .filter((l) => city === "All" || l.city === city)

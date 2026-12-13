@@ -316,9 +316,8 @@ export function StartBatchModal({ open, onClose, tray }: {
         if (Object.values(e).some(Boolean) || !f.tray)
             return;
         setBusy(true);
-        await new Promise((r) => setTimeout(r, 650));
-        setBusy(false);
         const r = await actions.startBatch({ tray: f.tray, seedKg: parseFloat(f.seedKg), seedLot: f.seedLot.trim().toUpperCase(), profileId: f.profileId, notes: f.notes });
+        setBusy(false);
         toast(r.ok ? { title: `Batch started on Tray ${f.tray}`, description: "Batch and tray assignment saved. Watering follows the controller’s configured schedule." } : { title: "Couldn't start the batch", description: r.error, tone: "error" });
         if (r.ok)
             onClose();

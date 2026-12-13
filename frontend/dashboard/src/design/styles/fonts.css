@@ -3,103 +3,103 @@
   font-style: italic;
   font-weight: 500;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-1.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-500-italic.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Figtree';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-2.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-400.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Figtree';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-3.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-500.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Figtree';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-4.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-600.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Figtree';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-5.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-700.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Figtree';
   font-style: normal;
   font-weight: 800;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-6.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Figtree-800.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Fraunces';
   font-style: italic;
   font-weight: 500;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-7.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Fraunces-500-italic.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Fraunces';
   font-style: italic;
   font-weight: 600;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-8.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Fraunces-600-italic.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Fraunces';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-9.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Fraunces-500.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Fraunces';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-10.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Fraunces-600.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Fraunces';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-11.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/Fraunces-700.ttf') format('truetype');
 }
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-12.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/JetBrainsMono-400.ttf') format('truetype');
 }
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-13.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/JetBrainsMono-500.ttf') format('truetype');
 }
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-14.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/JetBrainsMono-600.ttf') format('truetype');
 }
 @font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('../../assets/prototype/fonts/prototype-15.ttf') format('truetype');
+  src: url('../../assets/brand/fonts/JetBrainsMono-700.ttf') format('truetype');
 }

@@ -1,6 +1,6 @@
 import { Activity, AlertTriangle, ArrowRight, Cpu, Key, ShieldCheck, Users } from "lucide-react";
 import type { UserAccount, WorkspaceData } from "../data/workspace";
-import { Btn } from "./ProtoPrimitives";
+import { Btn } from "./FormControls";
 
 export function AdminOverview({ name, data, accounts, accountsError, onAccounts, onGrant, onNavigate }: {
   name: string; data: WorkspaceData; accounts: UserAccount[]; accountsError: string;

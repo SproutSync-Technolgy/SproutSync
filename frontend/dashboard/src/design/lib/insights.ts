@@ -1,6 +1,6 @@
 import { fmtShort, type DB } from "./core";
 import { operatorRating } from "./store";
-import { dayKey } from "./fixtures";
+import { dayKey } from "./dates";
 
 /*
  * Lightweight trend summaries for every role. Each series runs oldest → newest and carries the

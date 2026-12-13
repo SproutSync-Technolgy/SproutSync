@@ -18,7 +18,7 @@ export const ECO: Record<EcoNode, {
         string
     ];
 }> = {
-    chamber: { title: "The chamber", role: "Machine", icon: Layers, x: 13, y: 76, color: "bg-sky-500", does: ["Waters Tray 1, 2 and 3 one after another on a schedule", "Measures warmth, moisture, water coolness and light", "Pauses watering by itself if a water tank needs attention"], sees: ["Status lights on the machine", "Keeps its own records if the internet drops"], cta: ["See the system design", "/system"] },
+    chamber: { title: "The chamber", role: "Machine", icon: Layers, x: 13, y: 76, color: "bg-sky-500", does: ["Holds three separate growing trays", "Reports readings from connected sensors", "Tracks fresh and used water levels when sensors are available"], sees: ["Assigned trays and batches", "Last reported chamber status"], cta: ["View growing conditions", "/workspace/readings"] },
     operator: { title: "Grower", role: "Operator", icon: Sprout, x: 31, y: 36, color: "bg-emerald-600", does: ["Loads seeds and starts a batch on an empty tray", "Keeps the water tanks topped up and handles alerts", "Harvests, weighs the sprouts and sells them locally"], sees: ["Home with a live picture of the chamber", "My trays · Watering · Conditions · Alerts", "My store page that buyers see"], cta: ["Join as a grower", "/register?role=operator"] },
     evaluator: { title: "Quality checker", role: "Evaluator", icon: ClipboardCheck, x: 69, y: 36, color: "bg-blue-600", does: ["Takes quality-check requests from growers", "Scores a sample on 4 simple qualities", "Publishes a fair 1–5 rating"], sees: ["Check-request board (new → checking → rated)", "Grower profiles and history", "Batch records — view only"], cta: ["Join as an evaluator", "/register?role=evaluator"] },
     buyer: { title: "Buyers", role: "Public · no account", icon: ShoppingBasket, x: 87, y: 76, color: "bg-violet-600", does: ["Browse verified growers near them", "Compare price, stock and quality rating", "Contact the grower and pay at pickup"], sees: ["Fresh sprouts directory", "Grower store pages", "Mobile app (guest mode)"], cta: ["Browse fresh sprouts", "/products"] },
@@ -33,7 +33,7 @@ export const ECO_LINKS: {
     hide?: boolean;
 }[] = [
     { from: "chamber", to: "operator", label: "readings & alerts", lx: 15, ly: 56 },
-    { from: "operator", to: "evaluator", label: "asks for a quality check", ly: 31 },
+    { from: "operator", to: "evaluator", label: "asks for a quality check", ly: 25 },
     { from: "evaluator", to: "buyer", label: "rating shows on store", lx: 85, ly: 56 },
     { from: "operator", to: "buyer", label: "store page · price · stock", lx: 56, ly: 63 },
     { from: "buyer", to: "admin", label: "reports a listing", lx: 76, ly: 20 },

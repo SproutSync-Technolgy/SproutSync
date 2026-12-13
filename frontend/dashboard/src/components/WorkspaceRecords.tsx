@@ -1,6 +1,6 @@
 import { ClipboardCheck, FileText, History } from "lucide-react";
 import type { Profile, WorkspaceData } from "../data/workspace";
-import { Btn } from "./ProtoPrimitives";
+import { Btn } from "./FormControls";
 
 export function WorkspaceRecords({ page, data, profile }: { page: string; data: WorkspaceData; profile: Profile }) {
   const date = (value: string) => new Date(value).toLocaleString();

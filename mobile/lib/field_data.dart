@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'workflow_api.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// One persisted, policy-filtered mobile record.
@@ -40,11 +41,11 @@ abstract class FieldDataSource {
   /// Searches all permitted saved records using the shared server contract.
   Future<List<FieldRecord>> search(String query);
 
-  /// Inserts a record and returns only after the server confirms persistence.
-  Future<FieldRecord> insert(String table, FieldRecord values);
+  /// Sends a role-checked action to the application server.
+  Future<void> act(String name, List<dynamic> args);
 
-  /// Updates one authorized record; a denied or missing row is an error.
-  Future<FieldRecord> update(String table, int id, FieldRecord values);
+  /// This build has a trusted server for mutations.
+  bool get workflowEnabled;
 
   /// Persists the current user's in-app badge preferences.
   Future<FieldRecord> savePreferences(FieldRecord values);
@@ -63,6 +64,10 @@ class SupabaseFieldDataSource implements FieldDataSource {
 
   /// Authenticated public client shared with sign-in.
   final SupabaseClient client;
+  late final WorkflowApi _api =
+      WorkflowApi(() => client.auth.currentSession?.accessToken);
+  @override
+  bool get workflowEnabled => _api.configured;
   RealtimeChannel? _channel;
   final _events = StreamController<void>.broadcast();
 
@@ -73,27 +78,12 @@ class SupabaseFieldDataSource implements FieldDataSource {
     }).timeout(const Duration(seconds: 10));
     return (rows as List)
         .map((row) => Map<String, dynamic>.from(row as Map))
+        .where((row) => row["payload"]?["is_demo"] != true)
         .toList();
   }
 
   @override
-  Future<FieldRecord> insert(String table, FieldRecord values) async =>
-      await client
-          .from(table)
-          .insert(values)
-          .select()
-          .single()
-          .timeout(const Duration(seconds: 15));
-
-  @override
-  Future<FieldRecord> update(String table, int id, FieldRecord values) async =>
-      await client
-          .from(table)
-          .update(values)
-          .eq('id', id)
-          .select()
-          .single()
-          .timeout(const Duration(seconds: 15));
+  Future<void> act(String name, List<dynamic> args) => _api.act(name, args);
 
   @override
   Future<FieldRecord> savePreferences(FieldRecord values) async => await client
@@ -153,7 +143,7 @@ class SupabaseFieldDataSource implements FieldDataSource {
           .order('id')
           .range(offset, offset + pageSize - 1)
           .timeout(budget);
-      rows.addAll(page);
+      rows.addAll(page.where((row) => row['is_demo'] != true));
       if (history || page.length < pageSize) break;
     }
     return rows;
@@ -163,6 +153,15 @@ class SupabaseFieldDataSource implements FieldDataSource {
   Future<FieldSnapshot> load(int userId) async {
     final result = <String, List<FieldRecord>>{};
     final unavailable = <String>[];
+    final workflows = _api.configured
+        ? _api.load().then((items) {
+            for (final entry in items.entries) {
+              result['workflow_${entry.key}'] = entry.value;
+            }
+          }).catchError((Object error) {
+            unavailable.add('workflow history');
+          })
+        : Future<void>.value();
     await Future.wait(
         fieldTables.where((t) => t != 'telemetry_readings').map((table) async {
       try {
@@ -203,6 +202,14 @@ class SupabaseFieldDataSource implements FieldDataSource {
     } catch (_) {
       unavailable.add('notification preferences');
     }
+    await workflows;
+    final byId = {
+      for (final row in result['workflow_batchDetails'] ?? <FieldRecord>[])
+        row['batchId']: row
+    };
+    for (final row in result['batches'] ?? <FieldRecord>[]) {
+      row['details'] = byId['${row["id"]}'];
+    }
     return FieldSnapshot(result,
         preferences: preferences, unavailable: unavailable);
   }
@@ -212,6 +219,7 @@ class SupabaseFieldDataSource implements FieldDataSource {
     if (_channel != null) {
       await client.removeChannel(_channel!);
     }
+    _api.close();
     await _events.close();
   }
 }

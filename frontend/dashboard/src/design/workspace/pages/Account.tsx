@@ -5,6 +5,7 @@ import { navigate, useCountdown } from "../../lib/hooks";
 import { ticketActivity, useStore } from "../../lib/store";
 import { Avatar, Badge, Button, Callout, Card, CardHeader, Disclosure, EmptyState, Field, InfoTip, Input, Kbd, Modal, OtpInput, PageHeader, PasswordInput, Progress, Rows, SearchInput, SectionTitle, Select, Switch, Textarea, ToneIcon, cn, useConfirm, useToast, } from "../../components/kit";
 import { Ecosystem } from "../../public/Ecosystem";
+import { AuthenticatorSetup } from "../AuthenticatorSetup";
 import { useWorkspace } from "../Workspace";
 import { ReplyBox, TICKET_STATE, TicketThread } from "../parts";
 const ROLE_ICON: Record<Role, LucideIcon> = { admin: ShieldCheck, operator: Sprout, evaluator: ClipboardCheck };
@@ -27,7 +28,7 @@ function DetailRow({ label, value, action, info, locked }: {
     </div>);
 }
 export function ProfilePage() {
-    const { role, previewIdle, go } = useWorkspace();
+    const { role, go } = useWorkspace();
     const { db, me, actions } = useStore();
     const toast = useToast();
     const confirm = useConfirm();
@@ -50,9 +51,8 @@ export function ProfilePage() {
         if (phoneErr || orgErr)
             return;
         setBusy(true);
-        await new Promise((r) => setTimeout(r, 650));
-        setBusy(false);
-        const saved = await actions.updateMe({ organization: org.trim(), phone: phone.trim() }); if (!saved.ok) return;
+        const saved = await actions.updateMe({ organization: org.trim(), phone: phone.trim() });
+        setBusy(false); if (!saved.ok) return;
         toast({ title: "Details saved", description: "Your profile now shows the new details." });
         setTouched(false);
     };
@@ -103,7 +103,6 @@ export function ProfilePage() {
             <div className="space-y-5">
               <Switch checked={me.prefs.inApp} onChange={(val) => pref("inApp", val)} label="Alerts in the app" description={role === "operator" ? "Low water, a warm chamber or a watering problem." : role === "evaluator" ? "Changes to requests you've taken." : "Network alerts and new buyer reports."}/>
               <Switch checked={me.prefs.harvest} onChange={(val) => pref("harvest", val)} label={role === "evaluator" ? "New quality-check requests" : role === "admin" ? "New applications" : "Harvest reminders"} description={role === "evaluator" ? "When a grower asks for a rating." : role === "admin" ? "When someone applies to join." : "When a tray is ready to harvest."}/>
-              <Switch checked={me.prefs.email} onChange={(val) => pref("email", val)} label="Email me as well" description="Requires an email notification service; in-app preferences are saved."/>
             </div>
           </Card>
         </div>
@@ -111,10 +110,10 @@ export function ProfilePage() {
         <div className="space-y-5">
           <Card>
             <CardHeader icon={ShieldCheck} title="Sign-in & security"/>
+            <AuthenticatorSetup/>
             <Rows rows={[["Signed in with", method], ["Since", session ? fmtDateTime(session.startedAt) : "—"], ["Auto sign-out", `After ${db.settings.sessionTimeoutMin} min of no activity`], ["Google sign-in", me.googleLinked ? "Linked" : "Not linked"]]}/>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button variant="outline" size="sm" icon={KeyRound} onClick={() => setModal("password")}>Change password</Button>
-              <Button variant="ghost" size="sm" icon={Timer} onClick={previewIdle}>Preview sign-out warning</Button>
             </div>
           </Card>
           <Card>

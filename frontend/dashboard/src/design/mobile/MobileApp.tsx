@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, Cpu, Heart, Home, Info, Layers, LogOut, Monitor, Search, ShieldCheck, ShoppingBasket, Smartphone, Sprout, Thermometer, Timer, UserRound, X, XCircle, type LucideIcon, } from "lucide-react";
-import { navigate, useIdleTimer, wait } from "../lib/hooks";
+import { navigate, useIdleTimer } from "../lib/hooks";
 import { useStore, userById } from "../lib/store";
 import { ROLE_INFO, maskEmail, v, type StaffRole } from "../lib/core";
 import { supabase } from "../../supabase";
@@ -268,9 +268,8 @@ function StaffLogin({ role = "operator" }: {
         if (errs.email || errs.pw)
             return m.ask({ title: "A few things to fix", body: "Type a valid email address and your password.", tone: "error", confirmLabel: "Back to the form", cancelLabel: null });
         setBusy(true);
-        await wait(800);
-        setBusy(false);
         const r = await actions.signIn(email, pw);
+        setBusy(false);
         if (!r.ok)
             return m.ask({ title: "Couldn't sign you in", body: r.error, tone: "error", confirmLabel: "Try again", cancelLabel: null });
         m.toast(r.message ?? "Signed in");
@@ -308,49 +307,6 @@ function Ended({ reason }: {
       <Button className="mt-8" block size="lg" onClick={() => m.reset({ id: "welcome" })}>Continue</Button>
     </div>);
 }
-/* ---------------- Page with device frame ---------------- */
-function useSmall() {
-    const [small, setSmall] = useState(() => typeof window !== "undefined" && window.innerWidth < 640);
-    useEffect(() => { const h = () => setSmall(window.innerWidth < 640); window.addEventListener("resize", h); return () => window.removeEventListener("resize", h); }, []);
-    return small;
-}
 export function MobilePage() {
-    const small = useSmall();
-    if (small)
-        return <div className="h-[100dvh]"><MobileRoot /></div>;
-    return (<div className="min-h-screen bg-forest-950 text-white ss-grain">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-        <button onClick={() => navigate("/")}><Logo light subtitle="Mobile app preview"/></button>
-        <div className="flex gap-2"><Button size="sm" variant="ghost" icon={Monitor} className="text-forest-100 hover:bg-white/10 hover:text-white" onClick={() => navigate("/")}>Website</Button><Button size="sm" variant="accent" onClick={() => navigate("/login")}>Web sign in</Button></div>
-      </div>
-      <div className="mx-auto flex max-w-7xl items-start justify-center gap-10 px-6 pb-12">
-        <aside className="hidden w-80 pt-10 lg:block">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-sprout-300">One app · every role</p>
-          <h1 className="mt-2 font-display text-[34px] font-semibold leading-[1.08]">Buyers browse. Growers and checkers get to work.</h1>
-          <div className="mt-6 space-y-3 text-sm">
-            <Mode icon={ShoppingBasket} title="Buyers · no account" text="Browse approved growers, compare price, stock and ratings, save favourites and contact sellers directly. No cart or payment."/>
-            <Mode icon={Sprout} title="Growers" text="Home with water left and every tray's day, watering, machine health, repairs, quality-check requests and alerts."/>
-            <Mode icon={ClipboardCheck} title="Quality checkers" text="Requests from growers, batch details and a guided 1–5 rating with four simple qualities."/>
-          </div>
-        </aside>
-        <div className="relative shrink-0 rounded-[54px] border-[10px] border-[#07130E] bg-[#07130E] shadow-[0_40px_90px_-20px_rgba(0,0,0,0.7)] ring-1 ring-white/10" style={{ width: 410, height: "min(864px, calc(100vh - 110px))" }}>
-          <div className="absolute left-1/2 top-2 z-[60] h-6 w-28 -translate-x-1/2 rounded-full bg-[#07130E]"/>
-          <div className="h-full overflow-hidden rounded-[44px] bg-canvas pt-8"><MobileRoot /></div>
-        </div>
-        <aside className="hidden w-72 pt-10 xl:block">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-sprout-300">Try these</p>
-          <ul className="mt-3 space-y-2.5 text-sm text-forest-100">
-            {["I'm buying sprouts → open a grower → report the listing. It lands in the admin's Listings & reports.", "I grow sprouts → Grower → Trays → B-013 → ask for a quality check. It lands on the evaluator's board.", "Sign in as a quality checker → open a request → score it 1–5. The grower's public rating updates.", "Grower → Machine → Valve 2 alert → 'I'm on it', or send a repair request with a photo.", "Grower → Home → Water now, and watch the machine check its tanks first.", "Leave the app alone for a while to see the safety sign-out."].map((t) => <li key={t} className="flex gap-2.5"><Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-sprout-300"/>{t}</li>)}
-          </ul>
-          <p className="mt-6 rounded-2xl border border-white/10 bg-white/5 p-3 text-[11px] leading-relaxed text-forest-200">Uses the same permitted records as the web workspace. This is the browser companion; native device features need the installed app.</p>
-        </aside>
-      </div>
-    </div>);
-}
-function Mode({ icon: Icon, title, text }: {
-    icon: LucideIcon;
-    title: string;
-    text: string;
-}) {
-    return <div className="flex gap-3 rounded-[22px] border border-white/10 bg-white/[0.04] p-3.5"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sprout-300 text-forest-900"><Icon className="h-[18px] w-[18px]"/></span><div><p className="font-semibold text-white">{title}</p><p className="mt-0.5 text-xs leading-relaxed text-forest-200">{text}</p></div></div>;
+    return <main className="min-h-dvh bg-forest-900"><div className="mx-auto h-dvh max-w-lg overflow-hidden bg-canvas shadow-2xl"><MobileRoot /></div></main>;
 }

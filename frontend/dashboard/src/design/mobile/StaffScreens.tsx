@@ -3,7 +3,7 @@ import { BeginGrowingButton,MarkReadyButton } from "../workspace/BatchTransition
 import { useState, type ReactNode } from "react";
 import { AlertOctagon, AlertTriangle, ArrowLeft, ArrowRight, Ban, BadgeCheck, Bell, BellOff, Boxes, Camera, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Cpu, Droplet, Droplets, Flag, Gauge, HardDrive, HelpCircle, Image as ImageIcon, Info, KeyRound, Lock, LogOut, Pencil, Plus, Scale, Search, Server, Sparkles, Sprout, UserRound, Wrench, X, XCircle, type LucideIcon, } from "lucide-react";
 import { ACTIVE_STAGES, FAQ, PLAIN, RATING_CRITERIA, READING_KEYS, ROLE_INFO, ROLE_LABEL, SENSOR_META, STAGE_META, batchProgress, can, fmtDate, fmtDateTime, fmtNum, fmtShort, fmtTime, initials, passwordStrength, plainRange, plainStatus, rangeFor, rangeText, readingStatus, timeAgo, v, type Level, type Alert, type Batch, type Component, type DB, type Evaluation, type IrrigationCycle, type Notice, type Permission, type SensorKey, type StaffRole, type Tray, type User, } from "../lib/core";
-import { useNow, wait } from "../lib/hooks";
+import { useNow } from "../lib/hooks";
 import { approvedProfile, batchWater, chamberFor, dailyWater, isRead, noticesFor, operatorRating, profileById, traysOf, useStore, userById, type TrayState } from "../lib/store";
 import { LIVE_CHAMBER, nextRinseAt, useTelemetry, type Phase, type Point } from "../lib/telemetry";
 import { Badge, Button, CHAMBER_IMG, Callout, EmptyState, PHOTOS, SproutIcon, SproutRating, StatusDot, Switch, cn, levelTone, toneDot, type Tone } from "../components/kit";
@@ -144,27 +144,6 @@ function MPassword({ value, onChange, error, autoComplete }: {
     return (<div className="relative">
       <input type={show ? "text" : "password"} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} className={cn(mInput(error), "pr-16")}/>
       <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-emerald-700">{show ? "Hide" : "Show"}</button>
-    </div>);
-}
-function PhotoOptions({ onPick, onCancel }: {
-    onPick: () => void;
-    onCancel: () => void;
-}) {
-    return (<div className="space-y-2">
-      <MOption icon={Camera} label="Take photo" sub="Upload service not configured" onClick={onCancel}/>
-      <MOption icon={ImageIcon} label="Choose from gallery" sub="Upload service not configured" onClick={onCancel}/>
-      <Button block variant="ghost" onClick={onCancel}>Cancel</Button>
-      <p className="text-center text-[11px] text-stone-500">No attachment is recorded until an upload service is configured.</p>
-    </div>);
-}
-function AttachedPhoto({ src, onRemove }: {
-    src: string;
-    onRemove: () => void;
-}) {
-    return (<div className="flex items-center gap-3 rounded-2xl border border-line bg-white p-2.5">
-      <img src={src} alt="Attached evidence (sample)" className="h-14 w-14 rounded-xl object-cover"/>
-      <div className="min-w-0 flex-1"><p className="text-sm font-semibold text-forest-900">evidence-photo.jpg</p><p className="text-[11px] text-stone-500">Upload service not configured</p></div>
-      <button onClick={onRemove} aria-label="Remove photo" className="grid h-8 w-8 place-items-center rounded-full bg-stone-100 text-stone-500"><X className="h-4 w-4"/></button>
     </div>);
 }
 /* ---------------- Operator home ---------------- */
@@ -539,9 +518,8 @@ function StartBatchSheet({ tray, close }: {
         if (Object.values(e).some(Boolean))
             return;
         setBusy(true);
-        await wait(600);
-        setBusy(false);
         const r = await actions.startBatch({ tray, seedKg: parseFloat(f.seedKg), seedLot: f.seedLot.trim().toUpperCase(), profileId: f.profileId, notes: f.notes });
+        setBusy(false);
         if (!r.ok)
             return void m.ask({ title: "Batch not started", body: r.error, tone: "error", confirmLabel: "OK", cancelLabel: null });
         close();
@@ -861,10 +839,9 @@ function RequestEvalScreen({ batchId }: {
         if (!(await m.ask({ title: "Send the request?", body: `${b.id} goes to ${chosen ? chosen.name : "any evaluator"}. It shows up on their board straight away.`, confirmLabel: "Send request", icon: ClipboardCheck })))
             return;
         setBusy(true);
-        await wait(700);
-        setBusy(false);
         const composed = [handoff === "pickup" ? "Sample pickup at the chamber" : "Sample delivered to the evaluator", notes.trim()].filter(Boolean).join(" · ");
         const r = await actions.requestEvaluation(b.id, who || undefined, composed);
+        setBusy(false);
         if (!r.ok)
             return void m.ask({ title: "Request not sent", body: r.error, tone: "error", confirmLabel: "OK", cancelLabel: null });
         await m.ask({ title: "Request sent", body: `${b.id} is on the evaluators' board. We'll let you know when it's rated.`, tone: "success", confirmLabel: "Continue", cancelLabel: null });
@@ -924,9 +901,8 @@ function HarvestScreen({ batchId }: {
         if (!(await m.ask({ title: `Save the harvest for Tray ${b.tray}?`, body: `${mk} kg good to sell and ${rj} kg thrown out. Tray ${b.tray} then needs cleaning before its next batch.`, confirmLabel: "Save harvest", icon: Sparkles })))
             return;
         setBusy(true);
-        await wait(600);
+        const r = await actions.recordHarvest(b.id, { marketableKg: mk, rejectedKg: rj, reason: f.reason || "None", at: new Date().toISOString() });
         setBusy(false);
-        const r = await actions.recordHarvest(b.id, { marketableKg: mk, rejectedKg: rj, reason: f.reason || "None" });
         if (!r.ok)
             return void m.ask({ title: "Harvest not saved", body: r.error, tone: "error", confirmLabel: "OK", cancelLabel: null });
         await m.ask({ title: "Harvest saved", body: r.message, tone: "success", confirmLabel: "Continue", cancelLabel: null });
@@ -999,7 +975,7 @@ function MachineScreen() {
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-200">Machine health</p>
             <p className="mt-1 text-[30px] font-extrabold leading-none">{comps.length ? okCount : "—"}<span className="text-base font-semibold text-emerald-200">{comps.length ? ` / ${comps.length}` : ""}</span></p>
-            <p className="mt-1 text-xs text-emerald-50/80">{comps.length ? "parts working" : "Parts list coming soon"}</p>
+            <p className="mt-1 text-xs text-emerald-50/80">{comps.length ? "parts working" : "No parts registered"}</p>
             <p className="mt-2 truncate text-[11px] text-emerald-50/70">{L.text}</p>
           </div>
           <Ring dark size={72} pct={comps.length ? okCount / comps.length : 0} center={<><span className="block">{comps.length ? Math.round((okCount / comps.length) * 100) : 0}%</span><span className="block text-[9px] font-semibold text-emerald-200">working</span></>}/>
@@ -1036,7 +1012,7 @@ function MachineScreen() {
                   <div className="space-y-2">{list.map((c) => { const s = COMP_STATUS[c.status]; return <MItem key={c.id} icon={COMP_ICON[c.kind]} tone={s.tone} title={c.name} sub={c.note ?? c.detail} right={<Badge tone={s.tone} dot>{s.label}</Badge>} onClick={() => m.sheet("Part details", (close) => <ComponentSheet id={c.id} close={close}/>)}/>; })}</div>
                 </div>);
             })}
-          </div>) : <MCard><EmptyState compact icon={Cpu} title="Parts list coming soon" description="No equipment parts have been recorded for this chamber."/></MCard>}
+          </div>) : <MCard><EmptyState compact icon={Cpu} title="No parts registered" description="No equipment parts have been recorded for this chamber."/></MCard>}
       </MSection>
 
       {operator && (<MSection>
@@ -1259,24 +1235,21 @@ function MaintenanceScreen({ comp }: {
     const [kind, setKind] = useState<"request" | "record">("request");
     const [priority, setPriority] = useState<"low" | "medium" | "high">(initial?.status === "fault" ? "high" : "medium");
     const [issue, setIssue] = useState("");
-    const [photo, setPhoto] = useState(false);
     const [touched, setTouched] = useState(false);
     const [busy, setBusy] = useState(false);
     const selected = comps.find((c) => c.id === componentId);
     const errs = { componentId: componentId ? "" : "Choose the part that needs a look.", issue: v.minLen(issue, 10, "Description") };
-    const attach = () => m.sheet("Attach photo", (close) => <PhotoOptions onPick={() => { setPhoto(true); close(); m.toast("Upload service not configured"); }} onCancel={close}/>);
     const submit = async () => {
         setTouched(true);
         const list = Object.values(errs).filter(Boolean);
         if (list.length)
             return void checkInput(m, list);
         const isReq = kind === "request";
-        if (!(await m.ask({ title: isReq ? "Send repair request?" : "Save what you fixed?", body: `${selected?.name} · ${PRIORITY_WORD[priority]}${photo ? " · photo attached" : ""}. ${isReq ? "The part shows “Being fixed” until the repair is done." : "This adds your fix to the repair history."}`, confirmLabel: isReq ? "Send request" : "Save", icon: Wrench })))
+        if (!(await m.ask({ title: isReq ? "Send repair request?" : "Save what you fixed?", body: `${selected?.name} · ${PRIORITY_WORD[priority]}. ${isReq ? "The part shows “Being fixed” until the repair is done." : "This adds your fix to the repair history."}`, confirmLabel: isReq ? "Send request" : "Save", icon: Wrench })))
             return;
         setBusy(true);
-        await wait(700);
+        const r = await actions.addMaintenance({ componentId, kind, issue, priority, photo:false });
         setBusy(false);
-        const r = await actions.addMaintenance({ componentId, kind, issue, priority, photo });
         if (!r.ok)
             return void m.ask({ title: "Not sent", body: r.error, tone: "error", confirmLabel: "OK", cancelLabel: null });
         await m.ask({ title: isReq ? "Repair request sent" : "Fix saved", body: `${r.id ?? ""} · ${selected?.name ?? ""}. ${isReq ? "Follow it under Machine → Repairs." : "Saved to the repair history."}`, tone: "success", confirmLabel: "Continue", cancelLabel: null });
@@ -1306,7 +1279,6 @@ function MaintenanceScreen({ comp }: {
           <MField label={kind === "request" ? "What's wrong?" : "What did you fix?"} error={touched ? errs.issue : ""} hint={`${issue.length}/300 · at least 10 characters`}>
             <textarea value={issue} onChange={(e) => setIssue(e.target.value)} maxLength={300} placeholder={kind === "request" ? "e.g. Valve 2 opens slowly — maybe something is stuck in the filter." : "e.g. Cleaned the filter and checked the valve again."} className={mTextarea(touched ? errs.issue : "")}/>
           </MField>
-          {photo ? <AttachedPhoto src={CHAMBER_IMG} onRemove={() => setPhoto(false)}/> : (<button onClick={attach} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 bg-white py-4 text-sm font-semibold text-stone-600"><Camera className="h-4 w-4"/>Attach photo (optional)</button>)}
         </div>
       </MSection>
       <MActions><Button block size="lg" icon={Wrench} loading={busy} onClick={submit}>{kind === "request" ? "Send request" : "Save"}</Button></MActions>
@@ -1404,7 +1376,7 @@ function AccountScreen() {
     const rating = operatorRating(db, me.id);
     const given = db.evaluations.filter((e) => e.evaluatorId === me.id && e.status === "completed");
     const givenAvg = given.length ? Math.round((given.reduce((a, e) => a + (e.rating ?? 0), 0) / given.length) * 10) / 10 : null;
-    const pref = async (k: "inApp" | "harvest" | "email", val: boolean) => { await actions.updateMe({ prefs: { ...me.prefs, [k]: val } }); m.toast("Preference saved"); };
+    const pref = async (k: "inApp" | "harvest" | "email", val: boolean) => { const result = await actions.updateMe({ prefs: { ...me.prefs, [k]: val } }); if(result.ok) m.toast("Preference saved"); };
     const logout = async () => {
         if (!(await m.ask({ title: "Sign out of SproutSync?", body: "You'll need to sign in again to see your work on this phone.", tone: "danger", confirmLabel: "Sign out", icon: LogOut })))
             return;
@@ -1495,9 +1467,9 @@ function EditProfileScreen() {
         if (!(await m.ask({ title: "Save profile changes?", body: "Your updated details are used for SproutSync notifications and your profile.", confirmLabel: "Save changes", icon: UserRound })))
             return;
         setBusy(true);
-        await wait(600);
+        const saved = await actions.updateMe({ phone: phone.trim(), organization: org.trim() });
         setBusy(false);
-        await actions.updateMe({ phone: phone.trim(), organization: org.trim() });
+        if(!saved.ok) return;
         await m.ask({ title: "Profile saved", body: "Your changes are saved.", tone: "success", confirmLabel: "Continue", cancelLabel: null });
         m.back();
     };
@@ -1569,9 +1541,8 @@ function ResetPasswordScreen() {
         if (!(await m.ask({ title: "Update password?", body: "You'll use the new password the next time you sign in on any device.", confirmLabel: "Update password", icon: KeyRound })))
             return;
         setBusy(true);
-        await wait(700);
-        setBusy(false);
         const r = await actions.changePassword(f.current, f.next);
+        setBusy(false);
         if (!r.ok)
             return void m.ask({ title: "Unable to update password", body: r.error, tone: "error", confirmLabel: "Try again", cancelLabel: null });
         await m.ask({ title: "Password changed", body: "Use your new password next time you sign in.", tone: "success", confirmLabel: "Continue", cancelLabel: null });
@@ -1631,7 +1602,6 @@ function EvaluateScreen({ evalId }: {
     const [rating, setRating] = useState(0);
     const [crit, setCrit] = useState<Record<string, number>>({});
     const [obs, setObs] = useState("");
-    const [photo, setPhoto] = useState(false);
     const [inspected, setInspected] = useState(false);
     const [touched, setTouched] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -1668,9 +1638,8 @@ function EvaluateScreen({ evalId }: {
         if (!ok)
             return;
         setBusy(true);
-        await wait(800);
+        const r = await actions.submitEvaluation(e.id, { rating, criteria: crit, observations: obs, photo:false });
         setBusy(false);
-        const r = await actions.submitEvaluation(e.id, { rating, criteria: crit, observations: obs, photo });
         if (!r.ok)
             return void m.ask({ title: "Not sent", body: r.error, tone: "error", confirmLabel: "OK", cancelLabel: null });
         await m.ask({ title: "Rating published", body: `${e.batchId} is rated ${rating} / 5. The grower has been told and their public rating is updated.`, tone: "success", confirmLabel: "Continue", cancelLabel: null });
@@ -1729,7 +1698,6 @@ function EvaluateScreen({ evalId }: {
               <MField label="What did you notice?" error={touched ? v.minLen(obs, 20, "Notes") : ""} hint={`${obs.length}/500 · at least 20 characters`}>
                 <textarea value={obs} onChange={(x) => setObs(x.target.value)} maxLength={500} placeholder="e.g. Crisp and white, even length, smells fresh. A little browning at the tray edge." className={mTextarea(touched ? v.minLen(obs, 20, "Notes") : "")}/>
               </MField>
-              {photo && b ? <AttachedPhoto src={PHOTOS[b.photo]} onRemove={() => setPhoto(false)}/> : (<button onClick={() => m.sheet("Attach photo", (close) => <PhotoOptions onPick={() => { setPhoto(true); close(); m.toast("Upload service not configured"); }} onCancel={close}/>)} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 bg-white py-4 text-sm font-semibold text-stone-600"><Camera className="h-4 w-4"/>Add a photo (optional)</button>)}
               <label className="flex items-start gap-2.5 text-[13px] text-stone-700"><input type="checkbox" checked={inspected} onChange={(x) => setInspected(x.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"/>I looked at a real sample from this batch.</label>
               {touched && !inspected && <p className="-mt-2 text-xs text-red-600" role="alert">Confirm you looked at a real sample.</p>}
             </div>

@@ -42,7 +42,7 @@ class _MemoryFieldSource implements FieldDataSource {
         'started_at': '2026-11-01T08:00:00Z',
         'target_harvest_at': '2026-11-12T08:00:00Z',
         'notes': 'Inspect before harvest',
-        'is_demo': true
+        'is_demo': false
       },
       {
         'id': 12,
@@ -52,6 +52,15 @@ class _MemoryFieldSource implements FieldDataSource {
         'stage': 'harvested',
         'status': 'archived'
       },
+    ],
+    'workflow_evaluations': [
+      {
+        'id': 'review-one',
+        'batchId': '11',
+        'status': 'in_progress',
+        'evaluatorId': '20',
+        'notes': 'Review the sample'
+      }
     ],
     'alerts': [
       {
@@ -102,21 +111,15 @@ class _MemoryFieldSource implements FieldDataSource {
   }
 
   @override
-  Future<FieldRecord> insert(String table, FieldRecord values) async {
-    if (failWrite) throw StateError('Denied');
-    savedTable = table;
-    saved = Map.from(values);
-    return {'id': 99, ...values};
-  }
-
+  bool get workflowEnabled => true;
   @override
-  Future<FieldRecord> update(String table, int id, FieldRecord values) async {
+  Future<void> act(String name, List<dynamic> args) async {
     if (failWrite) throw StateError('Denied');
-    savedTable = table;
-    saved = {'id': id, ...values};
-    final row = records[table]!.firstWhere((row) => row['id'] == id);
-    row.addAll(values);
-    return row;
+    savedTable = name;
+    saved = {'args': args};
+    if (name == 'ackAlert') {
+      records['alerts']!.single['status'] = 'acknowledged';
+    }
   }
 
   @override
@@ -132,7 +135,6 @@ class _MemoryFieldSource implements FieldDataSource {
 
 const _capture = bool.fromEnvironment('CAPTURE_MOBILE');
 final _boundary = GlobalKey();
-bool _fontsLoaded = false;
 
 Future<void> _launch(WidgetTester tester, _MemoryFieldSource source,
     {String role = 'operator', double width = 390, double scale = 1}) async {
@@ -144,10 +146,7 @@ Future<void> _launch(WidgetTester tester, _MemoryFieldSource source,
       key: _boundary,
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: _fontsLoaded
-            ? fieldTheme().copyWith(
-                textTheme: fieldTheme().textTheme.apply(fontFamily: 'Roboto'))
-            : fieldTheme(),
+        theme: fieldTheme(),
         builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
@@ -181,6 +180,13 @@ Future<void> _screenshot(WidgetTester tester, String name) async {
 void main() {
   WidgetController.hitTestWarningShouldBeFatal = true;
   setUpAll(() async {
+    for (final name in ['Figtree-500', 'Fraunces-600', 'JetBrainsMono-400']) {
+      final font = FontLoader(name.split('-').first)
+        ..addFont(File('assets/$name.ttf')
+            .readAsBytes()
+            .then((b) => ByteData.sublistView(b)));
+      await font.load();
+    }
     final root = Platform.environment['FLUTTER_ROOT'] ?? '../.tools/flutter';
     for (final font in {
       'Roboto': 'roboto-regular.ttf',
@@ -193,7 +199,6 @@ void main() {
         ..addFont(
             file.readAsBytes().then((bytes) => ByteData.sublistView(bytes)));
       await loader.load();
-      _fontsLoaded = true;
     }
   });
   test('reading age and scanner identities reject unsafe or invalid provenance',
@@ -232,15 +237,15 @@ void main() {
     final source = _MemoryFieldSource();
     await _launch(tester, source);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Batches').last);
+    await tester.tap(find.text('Trays').last);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('MB-011'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('MB-011'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Update stage or notes'));
+    await tester.ensureVisible(find.text('Add note'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Update stage or notes'));
+    await tester.tap(find.text('Add note'));
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byType(TextFormField), 'Inspected during morning round.');
@@ -248,10 +253,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(source.savedTable, 'batches');
-    expect(source.records['batches']!.first['notes'],
-        'Inspected during morning round.');
-    await tester.tap(find.text('Today').last);
+    expect(source.savedTable, 'addBatchNote');
+    expect(source.saved!['args'], [11, 'Inspected during morning round.']);
+    await tester.tap(find.text('Home').last);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byType(ChamberCard), 250);
     await tester.ensureVisible(find.text('Growing chamber'));
@@ -268,10 +272,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect(source.savedTable, 'maintenance_records');
-    expect(source.saved, containsPair('device_id', 7));
-    expect(source.saved, containsPair('owner_id', 20));
-    expect(source.saved, containsPair('notes', 'Cleaned the tray rails.'));
+    expect(source.savedTable, 'addMaintenance');
+    expect(source.saved!['args'][0]['chamberId'], '7');
+    expect(source.saved!['args'][0]['issue'], 'Cleaned the tray rails.');
     expect(tester.takeException(), isNull);
   });
 
@@ -285,7 +288,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hello, Pat.'), findsOneWidget);
     expect(find.text('1 active batch'), findsOneWidget);
-    expect(find.text('Sample records included'), findsOneWidget);
+    expect(find.text('Sample records included'), findsNothing);
     expect(tester.takeException(), isNull);
     await _screenshot(tester, 'today');
   });
@@ -359,7 +362,7 @@ void main() {
       (tester) async {
     await _launch(tester, _MemoryFieldSource());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Batches').last);
+    await tester.tap(find.text('Trays').last);
     await tester.pumpAndSettle();
     expect(find.text('MB-011'), findsOneWidget);
     expect(find.text('MB-012'), findsNothing);
@@ -380,33 +383,43 @@ void main() {
     final source = _MemoryFieldSource()..failWrite = true;
     await _launch(tester, source, role: 'evaluator');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Batches').last);
+    await tester.tap(find.text('Requests').last);
     await tester.pumpAndSettle();
-    final stars = find.byTooltip('Rate 4 out of 5').first;
-    await tester.ensureVisible(stars);
+    await tester.tap(find.text('MB-011 · In progress'));
     await tester.pumpAndSettle();
-    await tester.tap(stars);
+    await tester.ensureVisible(find.text('Score sample'));
     await tester.pumpAndSettle();
-    expect(tester.widget<FieldStars>(find.byType(FieldStars)).value, 4);
-    expect(find.text('MB-011'), findsOneWidget);
-    expect(source.saved, isNull);
+    await tester.tap(find.text('Score sample'));
+    await tester.pumpAndSettle();
+    for (int i = 0; i < 5; i++) {
+      final star = find.byTooltip('Rate 4 out of 5').at(i);
+      await tester.ensureVisible(star);
+      await tester.pumpAndSettle();
+      await tester.tap(star);
+      await tester.pumpAndSettle();
+    }
     await _screenshot(tester, 'assessment');
-    await tester.enterText(
-        find.byType(TextFormField), 'Good growth; inspect humidity probe.');
-    await tester.ensureVisible(find.text('Save'));
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(find.text('Good growth; inspect humidity probe.'), findsOneWidget);
-    expect(source.saved, isNull);
-    source.failWrite = false;
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(source.savedTable, 'evaluations');
-    expect(source.saved, containsPair('batch_id', 11));
-    expect(source.saved, containsPair('rating', 4));
-    expect(source.saved, containsPair('evaluator_id', 20));
-    expect(source.saved!.containsKey('is_demo'), isFalse);
-    expect(source.saved!.containsKey('owner_id'), isFalse);
+    await tester.enterText(find.byType(TextFormField).first,
+        'Good growth; inspect humidity probe.');
+    for (final retry in [false, true]) {
+      source.failWrite = !retry;
+      await tester.ensureVisible(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Publish'));
+      await tester.pumpAndSettle();
+      if (!retry) {
+        expect(
+            find.text('Good growth; inspect humidity probe.'), findsOneWidget);
+        expect(source.saved, isNull);
+      }
+    }
+    expect(source.savedTable, 'submitEvaluation');
+    expect(source.saved!['args'][0], 'review-one');
+    expect(source.saved!['args'][1]['rating'], 4);
+    expect(source.saved!['args'][1]['criteria'].length, 4);
+    expect(source.saved!['args'][1].containsKey('evaluator_id'), isFalse);
     expect(find.byType(RecordEditor), findsNothing);
   });
 
@@ -416,9 +429,11 @@ void main() {
     final source = _MemoryFieldSource()..failWrite = true;
     await _launch(tester, source);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Alerts').last);
+    await tester.tap(find.text('Machine').last);
     await tester.pumpAndSettle();
     await _screenshot(tester, 'alerts');
+    await tester.ensureVisible(find.text('Inspect tank level'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Inspect tank level'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Acknowledge'));

@@ -6,6 +6,20 @@ import { fileURLToPath } from 'node:url';
 export default defineConfig({
   envDir: fileURLToPath(new URL('../../', import.meta.url)),
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (!id.includes('/node_modules/')) return;
+          if (id.includes('/@supabase/')) return 'supabase';
+          if (/\/(framer-motion|motion|motion-dom|motion-utils)\//.test(id)) return 'motion';
+          if (id.includes('/lucide-react/')) return 'icons';
+          if (id.includes('/recharts/')) return 'charts';
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

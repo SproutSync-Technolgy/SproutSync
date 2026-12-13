@@ -2,7 +2,7 @@ import { useStore } from "../lib/store";
 import { useState, type ReactNode } from "react";
 import { ArrowRight, Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
-import { Button, DemoBanner, Logo, Modal, cn } from "../components/kit";
+import { Button, Logo, Modal, cn } from "../components/kit";
 /** Scrolls to the "How it works" section, from any public page. */
 export function goHow() {
     if (window.location.pathname === "/")
@@ -20,7 +20,6 @@ const LINKS: {
     { label: "Home", to: "/" },
     { label: "How it works", onClick: goHow },
     { label: "Fresh sprouts", to: "/products" },
-    { label: "System design", to: "/system" },
 ];
 export function PublicHeader() {
     const path = useRoute();
@@ -30,7 +29,6 @@ export function PublicHeader() {
     else if (l.to)
         navigate(l.to); };
     return (<>
-      <DemoBanner />
       <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
           <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36}/></button>
@@ -61,14 +59,14 @@ export function PublicFooter() {
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div>
           <Logo size={38} light subtitle="Smart sprout growing"/>
-          <p className="mt-4 max-w-sm text-sm leading-relaxed text-forest-200">A three-tray chamber that waters mung bean sprouts on schedule, plus web and mobile apps that connect growers, quality evaluators, buyers and an administrator.</p>
+          <p className="mt-4 max-w-sm text-sm leading-relaxed text-forest-200">Grow mung bean sprouts across three trays, review harvest quality and connect with local buyers on web and mobile.</p>
           <p className="mt-4 text-xs text-forest-300">Public pages do not expose private chamber readings. Sign in to view your equipment.</p>
         </div>
-        <FooterCol title="Explore" links={[["How it works", goHow], ["Fresh sprouts", "/products"], ["System design", "/system"], ["Mobile app preview", "/app"],["Download Android app","/download?start=1"]]}/>
+        <FooterCol title="Explore" links={[["How it works", goHow], ["Fresh sprouts", "/products"], ["Mobile app", "/app"],["Download Android app","/download?start=1"]]}/>
         <FooterCol title="Join" links={[["Sign in", "/login"], ["Join as a grower", "/register?role=operator"], ["Join as an evaluator", "/register?role=evaluator"]]}/>
         <FooterCol title="Staff" links={[["Administrator console", "/admin"], ["Help for buyers", "/products"]]}/>
       </div>
-      <div className="border-t border-white/10 py-5 text-center text-[11px] text-forest-300">© 2026 SproutSync · Thesis prototype · No online payments are processed</div>
+      <div className="border-t border-white/10 py-5 text-center text-[11px] text-forest-300">© 2026 SproutSync · No online payments are processed</div>
     </footer>);
 }
 function FooterCol({ title, links }: {

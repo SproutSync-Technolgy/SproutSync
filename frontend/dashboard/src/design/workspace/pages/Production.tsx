@@ -47,7 +47,7 @@ export function BatchesPage() {
         toast({ title: "Spreadsheet downloaded", description: `${list.length} batches.` });
     };
     return (<div className="space-y-6">
-      <PageHeader title={operator ? "My trays" : role === "evaluator" ? "Batches" : "Batches"} guide={guide} description={operator ? "Your chamber has 3 trays. Each tray grows one batch at a time — start it, let the machine water it, harvest it, then clean the tray." : "Every batch from every grower, with its harvest and quality check. View only."} actions={can(role, "batch.run") && <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button>}/>
+      <PageHeader title={operator ? "My trays" : role === "evaluator" ? "Batches" : "Batches"} guide={guide} description={operator ? "Your chamber has 3 trays. Each tray grows one batch at a time — start it, monitor it, harvest it, then clean the tray." : "Every batch from every grower, with its harvest and quality check. View only."} actions={can(role, "batch.run") && <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button>}/>
       {operator && <TrayStrip chamberId={chamberFor(db, me?.id)?.id} onOpen={open} onStart={(tray) => setStart({ tray })} onSanitize={setSanit} onHarvest={setHarvest}/>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Metric label="Good sprouts harvested" value={totalKg.toFixed(1)} unit="kg" icon={Scale} hint={`From ${harvested.length} batch${harvested.length === 1 ? "" : "es"}`}/>
@@ -122,10 +122,9 @@ export function ListingPage() {
         if (Object.values(e).some(Boolean))
             return toast({ title: "Please check the form", description: "Some details need fixing.", tone: "error" });
         setBusy(true);
-        await new Promise((r) => setTimeout(r, 650));
-        setBusy(false);
         const { operatorId: _o, updatedAt: _u, moderation: _m, ...patch } = f;
         const r = await actions.updateListing(patch);
+        setBusy(false);
         if (r.ok) {
             toast({ title: "Store updated", description: f.visible ? "Your public details were saved." : "Saved privately; buyers cannot see this draft." });
             setTouched(false);
@@ -338,17 +337,16 @@ function EvaluationForm({ e, onClose }: {
     const [crit, setCrit] = useState<Record<string, number>>({});
     const [obs, setObs] = useState("");
     const [disc, setDisc] = useState("");
-    const [photo, setPhoto] = useState<File | null>(null);
     const [inspected, setInspected] = useState(false);
     const [touched, setTouched] = useState(false);
-    useEffect(() => { setStep(0); setRating(0); setCrit({}); setObs(""); setDisc(""); setPhoto(null); setInspected(false); setTouched(false); }, [e]);
+    useEffect(() => { setStep(0); setRating(0); setCrit({}); setObs(""); setDisc(""); setInspected(false); setTouched(false); }, [e]);
     const errs = [inspected ? "" : "Please confirm you looked at a real sample.", RATING_CRITERIA.every((c) => crit[c]) ? "" : "Score all four qualities.", (rating ? "" : "Choose an overall rating.") || v.minLen(obs, 20, "Your notes"), ""];
     const next = () => { setTouched(true); if (errs[step])
         return; setTouched(false); setStep((s) => s + 1); };
     const submit = async () => {
         if (!e)
             return;
-        const r = await actions.submitEvaluation(e.id, { rating, criteria: crit, observations: obs, photo: !!photo, discrepancy: disc });
+        const r = await actions.submitEvaluation(e.id, { rating, criteria: crit, observations: obs, photo: false, discrepancy: disc });
         toast(r.ok ? { title: `Batch ${e.batchId} rated ${rating} / 5`, description: "The result is saved for the grower and included in their store rating." } : { title: "Not submitted", description: r.error, tone: "error" });
         if (r.ok)
             onClose();
@@ -383,7 +381,6 @@ function EvaluationForm({ e, onClose }: {
           </div>
           <Field label="Your notes" htmlFor="ev-obs" required hint={`${obs.length}/500 · what did you notice about colour, length, smell and crunch?`}><Textarea id="ev-obs" value={obs} maxLength={500} onChange={(x) => setObs(x.target.value)} placeholder="e.g. Crisp white stems, even length, fresh smell. A few brown tips at the tray edge."/></Field>
           <Field label="Anything that didn't match the grower's record?" htmlFor="ev-disc" optional hint={b?.harvest ? `Grower recorded ${b.harvest.marketableKg} kg good, ${b.harvest.rejectedKg} kg thrown out (${b.harvest.reason.toLowerCase()}).` : "For example the harvest weight, thrown-out reason or notes."}><Textarea id="ev-disc" value={disc} maxLength={300} onChange={(x) => setDisc(x.target.value)} placeholder="e.g. Record says edge stems were trimmed, but the sample still had short stems mixed in." className="min-h-[70px]"/></Field>
-          <Field label="Photo" optional hint="Upload service not configured"><Button variant="outline" disabled icon={Camera}>Add a photo</Button></Field>
           {touched && errs[2] && <p className="text-xs text-red-600">{errs[2]}</p>}
         </div>)}
       {step === 3 && (<div className="space-y-4">

@@ -1,4 +1,4 @@
-/* Native production forms keep their behavior inside the prototype's visual shell. */
+/* Native production forms keep their behavior inside the workspace. */
 .account-page {display:grid;min-height:100vh;place-items:center;background:#f3f5ef;padding:24px;}
 .account-card {width:min(100%,560px);border:1px solid #e3e8e0;border-radius:28px;background:white;padding:32px;}
 .live-device :is(input, select, textarea) { width:100%;border:1px solid #e3e8e0;border-radius:12px;padding:10px 12px;background:white;color:#10241a;font:inherit; }

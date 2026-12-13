@@ -85,8 +85,7 @@ export function useIdleTimer({ timeoutMs, warnMs = 60000, enabled, onTimeout }: 
   }, [enabled, timeoutMs, warnMs]);
 
   const stay = useCallback(() => { last.current = Date.now(); warningRef.current = false; setWarning(false); }, []);
-  const preview = useCallback(() => { last.current = Date.now() - (timeoutMs - warnMs) - 50; }, [timeoutMs, warnMs]);
-  return { warning, secondsLeft, stay, preview };
+  return { warning, secondsLeft, stay };
 }
 
 /* ---------- Keyboard shortcut ---------- */
@@ -117,6 +116,3 @@ export function useOutside<T extends HTMLElement>(open: boolean, onClose: () => 
   }, [open, onClose]);
   return ref;
 }
-
-/* ---------- Simulated latency for honest loading states ---------- */
-export const wait = (ms = 700) => new Promise((r) => setTimeout(r, ms));

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from "@playwright/test";
-import {mock,host,store} from "./fixtures/prototype";
+import {mock,host,store,user} from "./fixtures/workspace";
 for(const mobile of [false,true])test(`${mobile?"phone":"desktop"} sanitation sends the actual checklist and preserves it after failure`,async({page})=>{
  await mock(page,"operator");await page.route(`https://${host}/rest/v1/batches*`,r=>r.fulfill({json:[{id:1,owner_id:1,code:"MB-001",stage:"harvested",status:"active",started_at:new Date(Date.now()-432000000).toISOString(),notes:"Actual recorded batch"}]}));await page.route("**/api/v1/workflow/state",r=>r.fulfill({json:{batchDetails:[{batchId:"1",tray:1,chamberId:"1"}],evaluations:[],applications:[],nameRequests:[],tickets:[],reports:[],maintenance:[],profiles:[],people:[]}}));
  const checklist=["Tray washed and rinsed","Spray nozzles flushed","Drain line cleared","Approved sanitizing cycle finished","Looked clean and smelled fresh"];let calls=0;await page.route("**/api/v1/workflow/actions/recordSanitation",async r=>{calls++;expect(r.request().postDataJSON().args).toEqual(["1",checklist]);await r.fulfill({status:503,json:{detail:"Cleaning record unavailable"}});});
@@ -48,7 +48,7 @@ test("operator grant failures stay visible and allow retry",async({page})=>{
 });
 test("quality check requires inspection and all criteria before its one submission",async({page})=>{
  await mock(page,"evaluator");const evaluation={id:"qa-1",batchId:"1",operatorId:"2",evaluatorId:"1",requestedBy:"Grower",requestedAt:new Date().toISOString(),claimedAt:new Date().toISOString(),status:"in_progress",notes:"Ready sample"};await page.route("**/api/v1/workflow/state",r=>r.fulfill({json:{batchDetails:[],evaluations:[evaluation],applications:[],nameRequests:[],tickets:[],reports:[],maintenance:[],profiles:[],people:[{id:"2",name:"Sample Grower",org:"Sample farm",role:"operator",status:"active"}]}}));let calls=0;await page.route("**/api/v1/workflow/actions/submitEvaluation",async r=>{calls++;expect(r.request().postDataJSON().args[1]).toMatchObject({rating:4,photo:false,criteria:{"Appearance & color":4,"Length & uniformity":4,"Freshness & odor":4,"Texture & crispness":4}});await r.fulfill({status:503,json:{detail:"Quality save unavailable"}});});
- await page.goto("/workspace/evaluations");await page.getByRole("button",{name:"Score it",exact:true}).click();const dialog=page.getByRole("dialog",{name:/Quality check/});await dialog.getByRole("button",{name:"Next",exact:true}).click();await expect(dialog.getByText("Please confirm you looked at a real sample.",{exact:true})).toBeVisible();await dialog.getByRole("checkbox").check();await dialog.getByRole("button",{name:"Next",exact:true}).click();for(const criterion of ["Appearance & color","Length & uniformity","Freshness & odor","Texture & crispness"])await dialog.getByRole("radiogroup",{name:criterion,exact:true}).getByRole("radio").nth(3).click();await dialog.getByRole("button",{name:"Next",exact:true}).click();await dialog.getByRole("radiogroup",{name:"Overall rating"}).getByRole("radio").nth(3).click();await dialog.getByLabel("Your notes").fill("Crisp white stems with even length and a fresh smell.");await expect(dialog.getByRole("button",{name:"Add a photo"})).toBeDisabled();await dialog.getByRole("button",{name:"Next",exact:true}).click();await dialog.getByRole("button",{name:"Submit rating",exact:true}).click();await expect(page.getByText("Quality save unavailable",{exact:true}).first()).toBeVisible();await expect(dialog).toBeVisible();expect(calls).toBe(1);
+ await page.goto("/workspace/evaluations");await page.getByRole("button",{name:"Score it",exact:true}).click();const dialog=page.getByRole("dialog",{name:/Quality check/});await dialog.getByRole("button",{name:"Next",exact:true}).click();await expect(dialog.getByText("Please confirm you looked at a real sample.",{exact:true})).toBeVisible();await dialog.getByRole("checkbox").check();await dialog.getByRole("button",{name:"Next",exact:true}).click();for(const criterion of ["Appearance & color","Length & uniformity","Freshness & odor","Texture & crispness"])await dialog.getByRole("radiogroup",{name:criterion,exact:true}).getByRole("radio").nth(3).click();await dialog.getByRole("button",{name:"Next",exact:true}).click();await dialog.getByRole("radiogroup",{name:"Overall rating"}).getByRole("radio").nth(3).click();await dialog.getByLabel("Your notes").fill("Crisp white stems with even length and a fresh smell.");await expect(dialog.getByRole("button",{name:"Add a photo"})).toHaveCount(0);await dialog.getByRole("button",{name:"Next",exact:true}).click();await dialog.getByRole("button",{name:"Submit rating",exact:true}).click();await expect(page.getByText("Quality save unavailable",{exact:true}).first()).toBeVisible();await expect(dialog).toBeVisible();expect(calls).toBe(1);
 });
 test("Bluetooth reads the SproutSync identity before allowing registration", async ({ page }) => {
   await mock(page,"operator");
@@ -118,4 +118,33 @@ test("unsupported Bluetooth gives guidance while keeping Wi-Fi search available"
   await expect(dialog.getByRole("button", { name: "Search Bluetooth", exact: true })).toBeDisabled();
   await expect(dialog.getByText("Bluetooth search needs a supported Chrome/Edge browser", { exact: false })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Search Wi-Fi", exact: true })).toBeEnabled();
+});
+
+test("enrolled accounts stay outside the workspace until the second factor succeeds", async ({ page }) => {
+  await mock(page, "operator");
+  const factor = { id: "22e335d4-23ce-48e3-af76-2d172f42ea07", factor_type: "totp", status: "verified" };
+  await page.route(`https://${host}/auth/v1/user`, route => route.fulfill({ json: { ...user, factors: [factor] } }));
+  let profileRequests = 0;
+  await page.route("**/rpc/ensure_profile", route => {
+    profileRequests++;
+    return route.fallback();
+  });
+  await page.route("**/auth/v1/factors/*/challenge", route => route.fulfill({ json: { id: "challenge" } }));
+  await page.route("**/auth/v1/factors/*/verify", route => route.fulfill({
+    status: 422, json: { message: "Code expired", code: "mfa_verification_failed" },
+  }));
+  await page.goto("/workspace/overview");
+  const code = page.getByLabel("Authenticator code");
+  await expect(code).toBeVisible();
+  await code.fill("12");
+  const verify = page.getByRole("button", { name: "Verify and continue" });
+  await expect(verify).toBeDisabled();
+  await code.fill("123456");
+  await verify.click();
+  await expect(page.getByText("Code expired")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Workspace navigation" })).toHaveCount(0);
+  expect(profileRequests).toBe(0);
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(code).toHaveCount(0);
 });

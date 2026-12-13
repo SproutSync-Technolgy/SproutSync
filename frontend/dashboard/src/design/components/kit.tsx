@@ -4,13 +4,13 @@ import * as Popover from "@radix-ui/react-popover";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Eye, EyeOff, Info, Loader2, Search, X, XCircle, type LucideIcon } from "lucide-react";
 import { cn } from "./ui/utils";
 import { initials, type Level, type PageGuide, type PhotoKey } from "../lib/core";
-import logoUrl from "../../assets/prototype/logo.png";
-import chamberUrl from "../../assets/prototype/chamber.png";
-import harvestImg from "../../assets/prototype/sprouts-harvest-bowl.jpg";
-import growingImg from "../../assets/prototype/sprouts-growing-day3.jpg";
-import earlyImg from "../../assets/prototype/sprouts-early-day1.jpg";
-import packedImg from "../../assets/prototype/product-packed-sprouts.jpg";
-import marketImg from "../../assets/prototype/market-handoff.jpg";
+import logoUrl from "../../assets/brand/logo.png";
+import chamberUrl from "../../assets/brand/chamber.png";
+import harvestImg from "../../assets/brand/sprouts-harvest-bowl.jpg";
+import growingImg from "../../assets/brand/sprouts-growing-day3.jpg";
+import earlyImg from "../../assets/brand/sprouts-early-day1.jpg";
+import packedImg from "../../assets/brand/product-packed-sprouts.jpg";
+import marketImg from "../../assets/brand/market-handoff.jpg";
 
 export { cn };
 export const PHOTOS: Record<PhotoKey, string> = { harvest: harvestImg, growing: growingImg, early: earlyImg, packed: packedImg, market: marketImg };
@@ -774,13 +774,3 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useConfirm = () => useContext(ConfirmCtx);
-
-/* ---------------- Prototype disclosure ---------------- */
-export function DemoBanner({ className }: { className?: string }) {
-  return (
-    <div className={cn("flex items-center justify-center gap-2 bg-forest-950 px-3 py-1.5 text-center text-[11px] font-medium text-forest-100", className)}>
-      <span className="h-1.5 w-1.5 rounded-full bg-sprout-300" />
-      SproutSync · connected growing workspace
-    </div>
-  );
-}

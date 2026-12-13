@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { Reading as StoredReading } from "../../data/workspace";
-import { useStore, notifyFailure, type Result } from "./store";
+import { useStore } from "./store";
 import { controllerOff } from "../../components/SystemStatus";
 import { aggregationLabel } from "../../data/deviceHealth";
 import type { SensorKey, Tray } from "./core";
@@ -34,16 +34,12 @@ function useTelemetryValue() {
   };
   const snapshot = snapshotFor(LIVE_CHAMBER);
   const points = (rows: Omit<StoredReading, "id">[],id=LIVE_CHAMBER): Point[] => rows.filter((r) => String(r.device_id) === id).map((r) => ({ t: Date.parse(r.recorded_at), ...readingOf(r),aggregation:aggregationLabel(r.aggregation,r.provisional) })).sort((a, b) => a.t - b.t);
-  const blocked = (message: string): Result => { notifyFailure(message); return { ok: false, error: message }; };
   return {
     reading: snapshot.reading, mass: [null, null, null] as (number | null)[], faults: {} as Partial<Record<SensorKey, boolean>>,
     recent: points(live.liveTrail), hourly: points(raw.readings).filter(r=>r.t>=Date.now()-86400000),historyFor:(id:string)=>points(raw.readings,id).filter(r=>r.t>=Date.now()-86400000),trailFor:(id:string)=>points(live.liveTrail,id).filter(r=>r.t>=Date.now()-120000), link: (snapshot.state === "live" ? "live" : "offline") as Link,
     queued: null as number | null, lastPacketAt: snapshot.lastAt, lastSyncAt: snapshot.lastAt, stale: snapshot.state !== "live",
     cycle: { phase: "idle", tray: null, trays: [], source: "manual", message: "No automated cycle status reported", done: [] } as CycleState,
-    snapshotFor, setOffline: (_off: boolean) => blocked("Connection state comes from recorded controller packets and cannot be simulated here."),
-    requestRinse: (_source?: "manual" | "schedule") => blocked("This controller supports separate pump and valve commands. Use Manual relay control on the Watering page; automatic rinse-cycle acknowledgement is not configured."),
-    setFault: (_key: SensorKey, _on: boolean) => blocked("Sensor faults are recorded by the controller. Operator controls cannot change readings."),
-    setTank: (_key: "freshTank" | "wasteTank", _pct: number, _note: string) => blocked("Tank levels are measured by the controller. Refill or empty the physical tank and wait for a new reading."),
+    snapshotFor,
   };
 }
 export type Telemetry = ReturnType<typeof useTelemetryValue>;

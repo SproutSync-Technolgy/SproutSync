@@ -5,9 +5,9 @@ import { navigate } from "../lib/hooks";
 import { useStore, publicListings, approvedProfile } from "../lib/store";
 import { useTelemetry } from "../lib/telemetry";
 import { FAQ, PLAIN, plainStatus, type SensorKey } from "../lib/core";
-import { Badge, Button, CHAMBER_IMG, InfoTip, StatusDot, cn, levelTone, toneDot } from "../components/kit";
+import { Badge, Button, CHAMBER_IMG, InfoTip, cn, levelTone, toneDot } from "../components/kit";
 import { ChamberTwin } from "../components/chamber";
-import { Sparkline } from "../components/charts";
+import { Sparkline } from "../components/Sparkline";
 import { PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
@@ -16,16 +16,16 @@ const JOURNEY: {
     who: string;
     title: string;
     text: string;
-    tag: "You" | "Automatic" | "Evaluator" | "Buyers";
+    tag: "You" | "Monitoring" | "Evaluator" | "Buyers";
 }[] = [
     { icon: Leaf, who: "Grower", title: "Load the seeds", text: "Soak mung beans and spread them on an empty tray. Tell the app which tray you used.", tag: "You" },
-    { icon: Droplets, who: "Machine", title: "Watering happens by itself", text: "Every few hours the machine rinses Tray 1, 2 and 3 in turn and checks each one drains.", tag: "Automatic" },
-    { icon: Eye, who: "App", title: "The app keeps watch", text: "Warmth, moisture and water levels are checked all day. You get an alert if something needs you.", tag: "Automatic" },
+    { icon: Droplets, who: "Grower", title: "Review the watering plan", text: "Check the rinse schedule for each tray and review the latest tank readings before watering.", tag: "You" },
+    { icon: Eye, who: "App", title: "Check growing conditions", text: "See the latest readings from a connected chamber and review alerts that need your attention.", tag: "Monitoring" },
     { icon: Scale, who: "Grower", title: "Harvest & weigh", text: "When the tray says Ready, harvest, weigh the good sprouts and clean the tray.", tag: "You" },
     { icon: ClipboardCheck, who: "Evaluator", title: "Quality check", text: "A verified evaluator scores a sample from 1 to 5 — no grower can change it.", tag: "Evaluator" },
     { icon: ShoppingBasket, who: "Buyers", title: "Sell locally", text: "Buyers find you in the directory, see your rating and contact you directly.", tag: "Buyers" },
 ];
-const TAG_TONE = { You: "gray", Automatic: "green", Evaluator: "blue", Buyers: "violet" } as const;
+const TAG_TONE = { You: "gray", Monitoring: "green", Evaluator: "blue", Buyers: "violet" } as const;
 const LIVE_KEYS: SensorKey[] = ["airTemp", "humidity", "waterTemp", "freshTank"];
 export function Landing() {
     const { db } = useStore();
@@ -35,7 +35,7 @@ export function Landing() {
     const profile = approvedProfile(db);
     useEffect(() => { if (window.location.hash === "#how")
         setTimeout(() => document.getElementById("how")?.scrollIntoView({ block: "start" }), 200); }, []);
-    const air = plainStatus(profile, "airTemp", tel.reading.airTemp);
+
     return (<PublicLayout>
       {/* Hero */}
       <section className="relative overflow-hidden">
@@ -43,32 +43,32 @@ export function Landing() {
         <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sprout-300/30 blur-3xl"/>
         <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-3 text-xs font-semibold text-forest-800"><span className="rounded-full bg-forest-900 px-2 py-0.5 text-[10px] font-bold text-sprout-300">NEW</span>Smart mung bean sprout chamber</span>
+            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-3 text-xs font-semibold text-forest-800"><span className="rounded-full bg-forest-900 px-2 py-0.5 text-[10px] font-bold text-sprout-300">3 trays</span>Smart mung bean sprout chamber</span>
             <h1 className="mt-5 font-display text-[44px] font-semibold leading-[1.02] tracking-tight text-forest-900 sm:text-[58px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
-            <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">SproutSync is a three-tray chamber that waters your sprouts by itself and keeps an eye on warmth and water — then connects growers with quality checkers and local buyers.</p>
+            <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>
               <Button size="lg" variant="outline" icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
             <dl className="mt-10 grid max-w-lg grid-cols-3 gap-3">
-              {[["3 trays", "one batch each"], [`Every ${profile?.rinseEveryH ?? 4} h`, "automatic watering"], ["1–5 rating", "by verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-3"><dt className="text-lg font-bold text-forest-900">{k}</dt><dd className="text-[11px] text-stone-500">{val}</dd></div>))}
+              {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "by verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-3"><dt className="text-lg font-bold text-forest-900">{k}</dt><dd className="text-[11px] text-stone-500">{val}</dd></div>))}
             </dl>
           </motion.div>
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, delay: 0.1 }} className="relative mx-auto w-full max-w-[560px]">
             <figure className="overflow-hidden rounded-[36px] border border-white bg-gradient-to-b from-stone-100 to-emerald-50 shadow-[0_40px_80px_-40px_rgba(8,27,20,0.55)]">
               <img src={CHAMBER_IMG} alt="The SproutSync three-tray chamber: clean water tank on top, three sprout trays and a used-water tank below" className="aspect-[7/5.4] w-full object-cover"/>
-              <figcaption className="flex items-center justify-between gap-2 border-t border-line bg-white/90 px-5 py-3 text-[11px] text-stone-500"><span>Concept model · real-world testing still to come</span><span className="flex items-center gap-1.5 font-semibold text-emerald-700"><StatusDot pulse={!tel.stale} tone={tel.stale ? "amber" : "green"}/>Chamber concept</span></figcaption>
+              <figcaption className="flex items-center justify-between gap-2 border-t border-line bg-white/90 px-5 py-3 text-[11px] text-stone-500"><span>SproutSync growing chamber</span><span className="flex items-center gap-1.5 font-semibold text-emerald-700">Three growing trays</span></figcaption>
             </figure>
             <div className="absolute -left-4 top-10 hidden w-56 rounded-2xl bg-white p-3.5 shadow-2xl ss-float sm:block">
-              <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-xl bg-orange-50 text-orange-600"><Thermometer className="h-4 w-4"/></span><div><p className="text-[10px] font-semibold text-stone-500">Air warmth</p><p className="tabular text-base font-bold text-forest-900">{tel.reading.airTemp ?? "—"}°C</p></div><Badge tone={levelTone(air.level)} className="ml-auto">{air.word}</Badge></div>
+              <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-xl bg-orange-50 text-orange-600"><Thermometer className="h-4 w-4"/></span><div><p className="text-[10px] font-semibold text-stone-500">Environment</p><p className="text-sm font-bold text-forest-900">Heat &amp; humidity</p></div></div>
             </div>
             <div className="absolute -right-3 bottom-24 hidden rounded-2xl bg-forest-900 px-4 py-3 text-white shadow-2xl sm:block" style={{ animation: "ss-float 7s ease-in-out infinite 1s" }}>
-              <p className="flex items-center gap-1.5 text-[10px] font-semibold text-sprout-300"><Sparkles className="h-3 w-3"/>Just now</p>
-              <p className="text-sm font-bold">Tray 2 is ready to harvest</p>
+              <p className="flex items-center gap-1.5 text-[10px] font-semibold text-sprout-300"><Sparkles className="h-3 w-3"/>Traceability</p>
+              <p className="text-sm font-bold">From seed lot to harvest</p>
             </div>
-            <div className="absolute -bottom-5 left-8 hidden items-center gap-2.5 rounded-full bg-white py-2 pl-2 pr-4 shadow-xl sm:flex">
+            <div className="absolute bottom-14 left-8 hidden items-center gap-2.5 rounded-full bg-white py-2 pl-2 pr-4 shadow-xl sm:flex">
               <span className="grid h-8 w-8 place-items-center rounded-full bg-blue-50 text-blue-600"><Droplets className="h-4 w-4"/></span>
-              <span className="text-xs"><span className="block font-bold text-forest-900">Clean water {tel.reading.freshTank ?? "—"}%</span><span className="text-stone-500">about {tel.reading.freshTank === null ? "—" : ((tel.reading.freshTank / 100) * 25).toFixed(0)} litres left</span></span>
+              <span className="text-xs"><span className="block font-bold text-forest-900">Water levels</span><span className="text-stone-500">Fresh and used tanks</span></span>
             </div>
           </motion.div>
         </div>
@@ -77,19 +77,19 @@ export function Landing() {
       {/* Ecosystem */}
       <section id="how" className="scroll-mt-24 border-y border-line bg-white/60">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-          <SectionTitle eyebrow="How SproutSync works" title="One shared record. Five connected roles." text="The machine, the grower, the quality checker, the buyers and the administrator all see the same information — each in their own simple view. Tap a role to follow how work moves between them."/>
+          <SectionTitle eyebrow="How SproutSync works" title="One chamber, four roles." text="Follow a batch from the chamber to the buyer. Select a role to see its tasks and which records it can access."/>
           <Ecosystem className="mt-10"/>
         </div>
       </section>
 
       {/* Journey */}
       <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-        <SectionTitle eyebrow="From seed to sale" title="Six steps, start to finish" text={`A batch takes about ${profile?.growDays ?? 4} growing days plus ${profile?.turnaroundDays ?? 1} day to clean the tray. Grey steps are done by hand; green steps happen by themselves.`}/>
-        <ol className="relative mt-12 grid gap-4 md:grid-cols-3 lg:grid-cols-6">
-          <span className="absolute left-8 right-8 top-7 hidden h-0.5 bg-gradient-to-r from-emerald-200 via-sky-200 to-violet-200 lg:block"/>
-          {JOURNEY.map((s, i) => (<li key={s.title} className="relative">
-              <span className={cn("relative z-10 grid h-14 w-14 place-items-center rounded-2xl border-4 border-canvas text-white shadow-sm", s.tag === "Automatic" ? "bg-emerald-600" : s.tag === "Evaluator" ? "bg-blue-600" : s.tag === "Buyers" ? "bg-violet-600" : "bg-forest-900")}><s.icon className="h-6 w-6"/></span>
-              <div className="mt-4 rounded-[22px] border border-line bg-white p-4">
+        <SectionTitle eyebrow="From seed to sale" title="Six steps, start to finish" text="Track each batch as it grows. After harvest, clean the tray and complete the checklist before loading the next seed lot."/>
+        <ol className="relative mt-12 grid gap-4 md:grid-cols-3 xl:grid-cols-6">
+          <span className="absolute left-8 right-8 top-7 hidden h-0.5 bg-gradient-to-r from-emerald-200 via-sky-200 to-violet-200 xl:block"/>
+          {JOURNEY.map((s, i) => (<li key={s.title} className="relative flex flex-col">
+              <span className={cn("relative z-10 grid h-14 w-14 place-items-center rounded-2xl border-4 border-canvas text-white shadow-sm", s.tag === "Monitoring" ? "bg-emerald-600" : s.tag === "Evaluator" ? "bg-blue-600" : s.tag === "Buyers" ? "bg-violet-600" : "bg-forest-900")}><s.icon className="h-6 w-6"/></span>
+              <div className="mt-4 flex-1 rounded-[22px] border border-line bg-white p-4">
                 <div className="flex items-center justify-between"><span className="font-mono text-[11px] font-bold text-emerald-700">0{i + 1}</span><Badge tone={TAG_TONE[s.tag]}>{s.tag === "You" ? "By hand" : s.tag}</Badge></div>
                 <h3 className="mt-2 text-[15px] font-bold leading-snug text-forest-900">{s.title}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-stone-500">{s.text}</p>
@@ -102,11 +102,17 @@ export function Landing() {
       <section className="bg-forest-950 ss-grain text-white">
         <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.1fr]">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">See it live</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">Chamber monitoring</p>
             <h2 className="mt-3 font-display text-[38px] font-semibold leading-[1.08] sm:text-[46px]">Your chamber, <em className="font-medium text-sprout-300">in your pocket.</em></h2>
-            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-forest-100">The app shows your machine just like it looks in real life: clean water on top, Trays 3·2·1 in the middle, used water at the bottom. Watch it water a tray, see the growing day, and tap any part for details.</p>
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-forest-100">See where each batch is growing and when the chamber last reported. Open a tray in your workspace to review its history.</p>
             <div className="mt-7 grid max-w-lg grid-cols-2 gap-3">
               {LIVE_KEYS.map((k) => {
+            if (tel.stale || tel.reading[k] == null) {
+              return <div key={k} className="rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10">
+                <p className="text-sm font-semibold text-sprout-300">{PLAIN[k].name}</p>
+                <p className="mt-2 text-sm leading-relaxed text-forest-100">{PLAIN[k].why}</p>
+              </div>;
+            }
             const st = plainStatus(profile, k, tel.reading[k]);
             return (<div key={k} className="rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold text-forest-200">{PLAIN[k].name}<InfoTip dark>{PLAIN[k].why}</InfoTip></p>
@@ -118,12 +124,12 @@ export function Landing() {
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button variant="accent" iconRight={ArrowRight} onClick={() => navigate("/login?role=operator")}>Open the grower workspace</Button>
-              <Button variant="ghost" icon={Smartphone} className="text-white hover:bg-white/10 hover:text-white" onClick={() => navigate("/app")}>Open the mobile preview</Button>
+              <Button variant="ghost" icon={Smartphone} className="text-white hover:bg-white/10 hover:text-white" onClick={() => navigate("/app")}>Open mobile app</Button>
             </div>
           </div>
           <div className="relative">
             <ChamberTwin />
-            <p className="mt-3 text-center text-[11px] text-forest-300">Public illustration · sign in for your recorded chamber conditions</p>
+            <p className="mt-3 text-center text-[11px] text-forest-300">{tel.stale ? "Open your workspace to check the latest recorded conditions." : "Latest readings from your connected chamber"}</p>
           </div>
         </div>
       </section>

@@ -6,6 +6,7 @@ import 'main.dart';
 import 'field_data.dart';
 import 'field_widgets.dart';
 import 'field_search.dart';
+import 'workflow_api.dart';
 
 /// A row returned by the Supabase REST API.
 typedef Record = Map<String, dynamic>;
@@ -68,13 +69,13 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
               ? notificationPreferences['harvest_enabled'] == true
               : notificationPreferences['alerts_enabled'] == true))
       .length;
-  bool get operator => ['operator', 'admin'].contains(widget.profile['role']);
+  bool get operator => widget.profile['role'] == 'operator';
   bool get admin => ['admin', 'superadmin'].contains(widget.profile['role']);
   bool get evaluator => widget.profile['role'] == 'evaluator';
   String get roleLabel => admin
       ? 'Administrator'
       : operator
-          ? 'Operator'
+          ? 'Grower'
           : 'Evaluator';
   String get rolePurpose => admin
       ? 'Check chamber health and shared records here. Register equipment and manage account access in the web workspace.'
@@ -128,6 +129,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       if (mounted && request == generation) {
         setState(() {
           data = {...data, ...result.records};
+          data = {
+            for (final entry in data.entries)
+              entry.key:
+                  entry.value.where((row) => row['is_demo'] != true).toList()
+          };
           if (result.preferences != null) {
             notificationPreferences = result.preferences!;
           }
@@ -291,52 +297,285 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     }
   }
 
-  Future<void> create(
-      String table, String title, List<InputField> fields) async {
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => RecordEditor(
-            title: title,
-            fields: fields,
-            onSave: (values) async {
-              final payload = <String, dynamic>{
-                ...values,
-                'owner_id': widget.profile['id']
-              };
-              for (final key in [
-                'device_id',
-                'batch_id',
-                'rating',
-                'duration_seconds'
-              ]) {
-                if (payload.containsKey(key)) {
-                  payload[key] = int.tryParse(payload[key].toString());
-                }
-              }
-              if (table == 'evaluations') {
-                payload.remove('owner_id');
-                payload['evaluator_id'] = widget.profile['id'];
-              }
-              if (table == 'batches') {
-                payload['started_at'] =
-                    DateTime.now().toUtc().toIso8601String();
-              }
-              final related = table == 'evaluations'
-                  ? batches
-                      .where((b) => b['id'] == payload['batch_id'])
-                      .firstOrNull
-                  : data['devices']!
-                      .where((d) => d['id'] == payload['device_id'])
-                      .firstOrNull;
-              if (table == 'maintenance_records' &&
-                  related?['is_demo'] == true) {
-                payload['is_demo'] = true;
-              }
-              await source.insert(table, payload);
-            })));
-    if (saved == true) {
+  List<Record> get checks => data['workflow_evaluations'] ?? [];
+  List<Record> get notices => data['workflow_notices'] ?? [];
+  bool get canWrite =>
+      source.workflowEnabled &&
+      !unavailable.contains('workflow history') &&
+      !unavailable.contains('workspace');
+  Record? checkFor(Record batch) => checks
+      .where(
+          (c) => c['batchId'] == '${batch['id']}' && c['status'] != 'completed')
+      .firstOrNull;
+
+  Future<void> execute(
+      String action, List<dynamic> args, String success) async {
+    if (busy || !canWrite) return;
+    setState(() => busy = true);
+    try {
+      await source.act(action, args);
+      if (!mounted) return;
       await refresh();
-      toast('Record saved.');
+      toast(success);
+    } catch (e) {
+      toast(readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> edit(String title, List<InputField> fields, String action,
+      List<dynamic> Function(Map<String, String>) args) async {
+    if (!canWrite) return;
+    final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => RecordEditor(
+                title: title,
+                fields: fields,
+                onSave: (v) => source.act(action, args(v)))));
+    if (!mounted || saved != true) return;
+    await refresh();
+    toast('Record saved.');
+  }
+
+  Future<void> startBatch() async {
+    final busyTrays = {
+      for (final b in batches)
+        if (b['status'] == 'active') b['details']?['tray']
+    };
+    final options = {
+      for (int i = 1; i <= 3; i++)
+        if (!busyTrays.contains(i)) '$i': 'Tray $i'
+    };
+    if (options.isEmpty) {
+      toast('All trays are occupied. Finish harvesting and cleaning first.');
+      return;
+    }
+    await edit(
+        'Start a batch',
+        [
+          InputField('tray', 'Empty tray', options: options),
+          const InputField('lot', 'Seed lot code'),
+          const InputField('kg', 'Seed weight (0.5–3 kg)', numeric: true),
+          const InputField('notes', 'Notes', required: false, multiline: true)
+        ],
+        'startBatch', (v) {
+      final kg = double.tryParse(v['kg']!);
+      if (kg == null || !kg.isFinite || kg < .5 || kg > 3) {
+        throw const WorkflowFailure('Use a seed weight from 0.5 to 3 kg.');
+      }
+      if (!RegExp(r'^[A-Za-z0-9-]{4,120}$').hasMatch(v['lot']!)) {
+        throw const WorkflowFailure(
+            'Use at least four letters, numbers or hyphens for the lot.');
+      }
+      return [
+        {
+          'tray': int.parse(v['tray']!),
+          'seedKg': kg,
+          'seedLot': v['lot']!.toUpperCase(),
+          'notes': v['notes']
+        }
+      ];
+    });
+  }
+
+  Future<void> harvest(Record b) => edit(
+          'Record harvest',
+          const [
+            InputField('good', 'Marketable weight (kg)', numeric: true),
+            InputField('reject', 'Rejected weight (kg)', numeric: true),
+            InputField('reason', 'Reason for rejection or none')
+          ],
+          'recordHarvest', (v) {
+        final good = double.tryParse(v['good']!),
+            reject = double.tryParse(v['reject']!);
+        if (good == null ||
+            reject == null ||
+            !good.isFinite ||
+            !reject.isFinite ||
+            good < 0 ||
+            reject < 0 ||
+            good + reject <= 0) {
+          throw const WorkflowFailure(
+              'Enter both weights. Their total must be positive.');
+        }
+        return [
+          b['id'],
+          {
+            'marketableKg': good,
+            'rejectedKg': reject,
+            'reason': v['reason'],
+            'at': DateTime.now().toUtc().toIso8601String()
+          }
+        ];
+      });
+
+  Future<void> clean(Record batch) async {
+    const steps = [
+      'Tray washed and rinsed',
+      'Spray nozzles flushed',
+      'Drain line cleared',
+      'Approved sanitizing cycle finished',
+      'Looked clean and smelled fresh'
+    ];
+    final checked = <String>{};
+    bool saving = false;
+    String problem = '';
+    final done = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, change) => PopScope(
+                canPop: !saving,
+                child: AlertDialog(
+                    title: const Text('Release clean tray'),
+                    content: SingleChildScrollView(
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final step in steps)
+                        CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(step),
+                            value: checked.contains(step),
+                            onChanged: saving
+                                ? null
+                                : (yes) => change(() {
+                                      if (yes == true) {
+                                        checked.add(step);
+                                      } else {
+                                        checked.remove(step);
+                                      }
+                                    })),
+                      if (problem.isNotEmpty)
+                        Text(problem,
+                            style: const TextStyle(color: FieldColors.danger))
+                    ])),
+                    actions: [
+                      TextButton(
+                          onPressed: saving ? null : () => Navigator.pop(ctx),
+                          child: const Text('Cancel')),
+                      TextButton(
+                          onPressed: saving || checked.length != 5
+                              ? null
+                              : () async {
+                                  change(() => saving = true);
+                                  try {
+                                    await source.act('recordSanitation',
+                                        [batch['id'], steps]);
+                                    if (ctx.mounted) Navigator.pop(ctx, true);
+                                  } catch (e) {
+                                    if (ctx.mounted) {
+                                      change(() {
+                                        saving = false;
+                                        problem = readableError(e);
+                                      });
+                                    }
+                                  }
+                                },
+                          child: Text(saving ? 'Saving…' : 'Release tray'))
+                    ]))));
+    if (done == true && mounted) await refresh();
+  }
+
+  Future<void> rate(Record b, Record check) {
+    const metrics = [
+      'Appearance & color',
+      'Length & uniformity',
+      'Freshness & odor',
+      'Texture & crispness'
+    ];
+    return edit(
+        'Review ${b["code"]}',
+        [
+          for (final label in metrics) InputField(label, label, stars: true),
+          const InputField('rating', 'Overall rating', stars: true),
+          const InputField(
+              'observations', 'Observations (minimum 10 characters)',
+              multiline: true),
+          const InputField('discrepancy', 'Differences from readings',
+              required: false, maxLength: 1000),
+        ],
+        'submitEvaluation', (v) {
+      if (v['observations']!.length < 10) {
+        throw const WorkflowFailure(
+            'Describe the sample in at least 10 characters.');
+      }
+      return [
+        check['id'],
+        {
+          'rating': int.parse(v['rating']!),
+          'criteria': {for (final key in metrics) key: int.parse(v[key]!)},
+          'observations': v['observations'],
+          'discrepancy': v['discrepancy'],
+          'photo': false
+        }
+      ];
+    });
+  }
+
+  List<Widget> batchActions(Record batch, BuildContext sheet) {
+    final check = checkFor(batch);
+    final id = batch['id'];
+    final stage = batch['stage'];
+    Widget button(String label, Future<void> Function() run) => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: FilledButton(
+            onPressed: busy || !canWrite
+                ? null
+                : () {
+                    Navigator.pop(sheet);
+                    unawaited(run());
+                  },
+            child: Text(label)));
+    if (evaluator && check != null) {
+      final mine = check['evaluatorId'] == '${widget.profile['id']}';
+      return [
+        if (check['notes'] != null) Text('${check["notes"]}'),
+        if (check['status'] == 'pending' &&
+            (mine || check['evaluatorId'] == null))
+          button(
+              'Take request',
+              () => execute('claimEvaluation', [check['id']],
+                  'Request assigned to you.')),
+        if (mine && check['status'] == 'in_progress')
+          button('Score sample', () => rate(batch, check))
+      ];
+    }
+    if (!operator ||
+        batch['owner_id'] != widget.profile['id'] ||
+        batch['status'] != 'active') {
+      return [];
+    }
+    return [
+      if (stage == 'soaking')
+        button('Begin growing',
+            () => execute('beginGrowing', [id], 'Growing stage recorded.')),
+      if (['growing', 'rinsing'].contains(stage))
+        button('Mark ready',
+            () => execute('markReady', [id], 'Batch marked ready.')),
+      if (stage == 'ready') button('Record harvest', () => harvest(batch)),
+      if (['ready', 'harvested'].contains(stage) && check == null)
+        button(
+            'Request quality check',
+            () => edit(
+                'Request quality check',
+                const [
+                  InputField('notes', 'Sample handoff details',
+                      maxLength: 300, required: false)
+                ],
+                'requestEvaluation',
+                (v) => [id, null, v['notes']])),
+      if (stage == 'harvested')
+        button('Cleaning checklist', () => clean(batch)),
+      button(
+          'Add note',
+          () => edit(
+              'Add note',
+              const [InputField('note', 'Observation', maxLength: 1000)],
+              'addBatchNote',
+              (v) => [id, v['note']])),
+    ];
   }
 
   Future<void> showAlert(Record alert) async {
@@ -372,7 +611,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                           ? 'Inspect the device and its readings.'
                           : alert['recommended_action']),
                       const SizedBox(height: 20),
-                      if (operator && alert['status'] != 'resolved')
+                      if (canWrite && operator && alert['status'] != 'resolved')
                         Row(
                           children: [
                             for (final status in ['acknowledged', 'resolved'])
@@ -386,10 +625,25 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                                   setSheetState(
                                                       () => busy = true);
                                                   try {
-                                                    await source.update(
-                                                        'alerts',
-                                                        alert['id'] as int,
-                                                        {'status': status});
+                                                    if (status == 'resolved') {
+                                                      Navigator.pop(
+                                                          sheetContext);
+                                                      await edit(
+                                                          'Resolve alert',
+                                                          const [
+                                                            InputField('note',
+                                                                'What resolved the issue?',
+                                                                multiline: true)
+                                                          ],
+                                                          'resolveAlert',
+                                                          (v) => [
+                                                                alert['id'],
+                                                                v['note']
+                                                              ]);
+                                                      return;
+                                                    }
+                                                    await source.act('ackAlert',
+                                                        [alert['id'], '']);
                                                     if (sheetContext.mounted) {
                                                       Navigator.pop(
                                                           sheetContext);
@@ -445,7 +699,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                   Wrap(spacing: 8, children: [
                     FieldTag('${batch['stage']}'),
                     FieldTag('${batch['status']}'),
-                    if (batch['is_demo'] == true) const FieldTag('Sample')
+                    if (batch['details']?['tray'] != null)
+                      FieldTag('Tray ${batch['details']['tray']}')
                   ]),
                   const SizedBox(height: 16),
                   Text(
@@ -487,59 +742,12 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                               '${item['comments']}\n${displayDate(item['created_at'])}')),
                   ]),
                   const SizedBox(height: 18),
-                  if (operator && batch['status'] != 'archived')
-                    FilledButton.icon(
-                        onPressed: () {
-                          Navigator.pop(sheetContext);
-                          unawaited(editBatch(batch));
-                        },
-                        icon: const Icon(Icons.edit_outlined),
-                        label: const Text('Update stage or notes')),
-                  if (evaluator) ...[
-                    const Text('Your independent assessment'),
-                    FieldStars(
-                        value: 0,
-                        onChanged: (rating) {
-                          Navigator.pop(sheetContext);
-                          unawaited(submitEvaluation(batch, rating));
-                        })
-                  ],
+                  if (batch['details']?['seedLot'] != null)
+                    Text('Seed lot · ${batch["details"]["seedLot"]}'),
+                  for (final note in batch['details']?['operatorNotes'] ?? [])
+                    Text('${note["by"]} · ${note["text"]}'),
+                  ...batchActions(batch, sheetContext),
                 ])));
-  }
-
-  Future<void> editBatch(Record batch) async {
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => RecordEditor(
-            title: '${batch['code']} · ${batch['seed_type']}',
-            readOnly: !operator || batch['status'] == 'archived',
-            fields: [
-              InputField('stage', 'Growth stage',
-                  initial: batch['stage'],
-                  options: {
-                    for (final s in [
-                      'soaking',
-                      'rinsing',
-                      'growing',
-                      'ready',
-                      'harvested'
-                    ])
-                      s: s
-                  }),
-              InputField('notes', 'Notes',
-                  required: false,
-                  multiline: true,
-                  initial: batch['notes'] ?? ''),
-              InputField('status', 'Status',
-                  initial: batch['status'],
-                  options: const {'active': 'Active', 'archived': 'Archived'})
-            ],
-            onSave: (values) async {
-              await source.update('batches', batch['id'] as int, values);
-            })));
-    if (saved == true) {
-      await refresh();
-      toast('Batch updated.');
-    }
   }
 
   Future<void> recordMaintenance([Record? selectedDevice]) async {
@@ -563,31 +771,22 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       toast('No registered equipment matches that serial number.');
       return;
     }
-    await create('maintenance_records', 'Record maintenance', [
-      InputField('device_id', 'Equipment',
-          initial: '${device['id']}',
-          options: {'${device['id']}': '${device['name']}'}),
-      const InputField('notes', 'What was inspected or changed?',
-          multiline: true)
-    ]);
-  }
-
-  Future<void> submitEvaluation([Record? batch, int? rating]) async {
-    await create('evaluations', 'Submit field assessment', [
-      InputField('batch_id', 'Batch',
-          initial: batch == null ? '' : '${batch['id']}',
-          options: {for (final b in batches) '${b['id']}': '${b['code']}'}),
-      InputField('rating', 'Human assessment',
-          initial: rating?.toString() ?? '',
-          options: const {
-            '1': '1 - Poor',
-            '2': '2 - Fair',
-            '3': '3 - Good',
-            '4': '4 - Very good',
-            '5': '5 - Excellent'
-          }),
-      const InputField('comments', 'Comments', multiline: true, maxLength: 2000)
-    ]);
+    await edit(
+        'Record maintenance',
+        const [
+          InputField('issue', 'What was inspected or changed?',
+              multiline: true),
+        ],
+        'addMaintenance',
+        (v) => [
+              {
+                'chamberId': '${device!['id']}',
+                'kind': 'record',
+                'issue': v['issue'],
+                'priority': 'medium',
+                'photo': false
+              }
+            ]);
   }
 
   Future<void> scanWorkspace() async {
@@ -655,7 +854,16 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 ]),
                 section(
                     'Recent maintenance',
-                    data['maintenance_records']!
+                    [
+                      ...data['maintenance_records']!,
+                      for (final task
+                          in data['workflow_maintenance'] ?? <Record>[])
+                        <String, dynamic>{
+                          'device_id': int.tryParse('${task["chamberId"]}'),
+                          'notes': task["issue"],
+                          'performed_at': task["at"]
+                        }
+                    ]
                         .where((m) => m['device_id'] == device['id'])
                         .take(5)
                         .map((m) => ListTile(
@@ -663,7 +871,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                             title: Text('${m['notes']}'),
                             subtitle: Text(displayDate(m['performed_at']))))
                         .toList()),
-                if (operator)
+                if (canWrite && operator)
                   Padding(
                       padding: const EdgeInsets.only(top: 16),
                       child: FilledButton.icon(
@@ -707,6 +915,37 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         : name[0].toUpperCase() + name.substring(1).toLowerCase();
   }
 
+  Future<void> reviewApplication(Record a) async {
+    final decision = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('Review staff access'),
+                content: Text(
+                    'Account ${a["userId"]} · ${a["role"]}\\n${a["org"] ?? ""} · ${a["city"]}\\nProof: ${a["proof"]}\\nVerify these details before granting access.'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, 'rejected'),
+                      child: const Text('Reject')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, 'approved'),
+                      child: const Text('Approve access'))
+                ]));
+    if (decision == null || !mounted) return;
+    if (decision == 'approved') {
+      await execute(
+          'reviewApplication', [a['id'], decision], 'Access approved.');
+    } else {
+      await edit(
+          'Reject application',
+          const [InputField('reason', 'Reason for applicant', maxLength: 1000)],
+          'reviewApplication',
+          (v) => [a['id'], decision, v['reason']]);
+    }
+  }
+
   List<Widget> home() {
     final active = batches.where((b) => b['status'] == 'active').toList();
     final openAlerts = alerts.where((a) => a['status'] != 'resolved').toList()
@@ -722,45 +961,82 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       ..sort((a, b) => '${a['next_run_at']}'.compareTo('${b['next_run_at']}'));
     return [
       Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-            color: FieldColors.mint, borderRadius: BorderRadius.circular(24)),
-        child: Row(children: [
-          Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                const Text('YOUR GROWING SPACE',
-                    style: TextStyle(
-                        fontSize: 10,
-                        letterSpacing: 1.4,
-                        color: FieldColors.forest,
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 12),
-                Text('Hello, $firstName.',
-                    style: Theme.of(context).textTheme.headlineMedium),
-                const SizedBox(height: 8),
-                Text(
-                    evaluator
-                        ? 'Your next observation starts here.'
-                        : 'A clear start to your next round.',
-                    style: const TextStyle(color: FieldColors.muted)),
-                const SizedBox(height: 14),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  FieldTag(
-                      '${active.length} active ${active.length == 1 ? 'batch' : 'batches'}'),
-                  FieldTag(
-                      '${openAlerts.length} open ${openAlerts.length == 1 ? 'alert' : 'alerts'}',
-                      color: openAlerts.isEmpty
-                          ? FieldColors.forest
-                          : FieldColors.amber)
-                ]),
-              ])),
-          const SizedBox(width: 8),
-          const Icon(Icons.spa_outlined, size: 64, color: Color(0xFF6E9C68))
-        ]),
-      ),
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+              color: FieldColors.ink,
+              borderRadius: BorderRadius.circular(28),
+              image: const DecorationImage(
+                  image: AssetImage('assets/sprouts-growing-day3.jpg'),
+                  fit: BoxFit.cover,
+                  opacity: .16)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(roleLabel.toUpperCase(),
+                style: const TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 1.4,
+                    color: FieldColors.lime,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            Text('Hello, $firstName.',
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineMedium
+                    ?.copyWith(color: Colors.white)),
+            const SizedBox(height: 8),
+            Text(
+                evaluator
+                    ? 'Review samples from your growers.'
+                    : admin
+                        ? 'Check fleet health and review access.'
+                        : 'Your trays and chamber at a glance.',
+                style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FieldTag(
+                  '${active.length} active ${active.length == 1 ? 'batch' : 'batches'}'),
+              FieldTag(
+                  '${openAlerts.length} open ${openAlerts.length == 1 ? 'alert' : 'alerts'}',
+                  color: openAlerts.isEmpty
+                      ? FieldColors.forest
+                      : FieldColors.amber)
+            ])
+          ])),
       const SizedBox(height: 16),
+      if (notices.any((n) => (n['readBy'] as List).isEmpty))
+        section('Updates', [
+          for (final n
+              in notices.where((n) => (n['readBy'] as List).isEmpty).take(4))
+            Card(
+                child: ListTile(
+                    title: Text(n['title']),
+                    subtitle: Text(n['body']),
+                    trailing: IconButton(
+                        icon: const Icon(Icons.done),
+                        tooltip: 'Mark read',
+                        onPressed: busy
+                            ? null
+                            : () => execute(
+                                'markNotices',
+                                [
+                                  [n['id']]
+                                ],
+                                'Marked as read.'))))
+        ]),
+      if (admin && canWrite)
+        section('Awaiting review', [
+          if (!(data['workflow_applications'] ?? [])
+              .any((a) => a['status'] == 'pending'))
+            empty('No pending applications.'),
+          for (final a in data['workflow_applications'] ?? <Record>[])
+            if (a['status'] == 'pending')
+              Card(
+                  child: ListTile(
+                      title: Text('${a["role"]} · ${a["org"] ?? ""}'),
+                      subtitle: Text('${a["city"]} · ${a["proof"]}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => reviewApplication(a)))
+        ]),
       OutlinedButton.icon(
           key: const ValueKey('field-workspace-search'),
           onPressed: searchWorkspace,
@@ -778,7 +1054,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         const SizedBox(width: 10),
         Expanded(
             child: FieldShortcut(
-                label: 'Track batches',
+                label: evaluator ? 'Requests' : 'Trays',
                 icon: Icons.spa_outlined,
                 onTap: () => setState(() => tab = 1))),
         const SizedBox(width: 10),
@@ -826,7 +1102,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
             'Local phone time. A saved plan does not confirm pump execution.',
             style: TextStyle(fontSize: 12, color: FieldColors.muted)),
       ]),
-      section(evaluator ? 'Ready to review' : 'On your next round',
+      section(evaluator ? 'Shared batches' : 'On your next round',
           batchCards(active.take(3).toList())),
       TextButton(
           onPressed: () => setState(() => tab = 1),
@@ -886,24 +1162,18 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                             const SizedBox(height: 8),
                             Wrap(spacing: 8, runSpacing: 6, children: [
                               FieldTag('${batch['stage']}'),
-                              if (batch['is_demo'] == true)
-                                const FieldTag('Sample',
-                                    color: FieldColors.water)
+                              if (batch['details']?['tray'] != null)
+                                FieldTag('Tray ${batch["details"]["tray"]}'),
+                              if (checkFor(batch) != null)
+                                FieldTag(checkFor(batch)!['status'] == 'pending'
+                                    ? 'Requested'
+                                    : 'Checking')
                             ]),
                             const SizedBox(height: 10),
                             Text(
                                 'Started ${displayDate(batch['started_at'])}\nTarget harvest ${displayDate(batch['target_harvest_at'])}',
                                 style: const TextStyle(
                                     fontSize: 12, color: FieldColors.muted)),
-                            if (evaluator) ...[
-                              const SizedBox(height: 10),
-                              const Text('Tap a star to assess this batch',
-                                  style: TextStyle(fontSize: 12)),
-                              FieldStars(
-                                  value: 0,
-                                  onChanged: (rating) =>
-                                      submitEvaluation(batch, rating)),
-                            ],
                           ])))))
           .toList();
 
@@ -917,7 +1187,35 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 .any((key) => '${batch[key]}'.toLowerCase().contains(query)))
         .toList();
     return [
-      Text(evaluator ? 'Review shared production' : 'Keep your round moving',
+      if (operator && source.workflowEnabled)
+        Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: FilledButton.icon(
+                onPressed: !canWrite || busy || data['devices']!.isEmpty
+                    ? null
+                    : startBatch,
+                icon: const Icon(Icons.add),
+                label: const Text('Start a batch'))),
+      if (evaluator && canWrite)
+        section('Quality requests', [
+          if (!checks.any((e) =>
+              e['status'] != 'completed' &&
+              (e['evaluatorId'] == null ||
+                  e['evaluatorId'] == '${widget.profile["id"]}')))
+            empty('No requests waiting.'),
+          for (final b in batches)
+            if (checkFor(b) != null &&
+                (checkFor(b)!['evaluatorId'] == null ||
+                    checkFor(b)!['evaluatorId'] == '${widget.profile["id"]}'))
+              Card(
+                  child: ListTile(
+                      title: Text(
+                          '${b["code"]} · ${checkFor(b)!['status'] == 'pending' ? 'New request' : 'In progress'}'),
+                      subtitle: Text(checkFor(b)!['notes'] ?? ''),
+                      trailing: const Icon(Icons.arrow_forward),
+                      onTap: () => showBatch(b)))
+        ]),
+      Text(evaluator ? 'Shared batches' : 'Tray history',
           style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 8),
       const Text('Find a batch or scan its label to open the right record.',
@@ -954,8 +1252,14 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 : a['status'] != 'resolved'))
         .toList();
     return [
-      Text('Know what needs a check',
-          style: Theme.of(context).textTheme.headlineSmall),
+      for (final device in data['devices']!)
+        ChamberCard(
+            device: device,
+            reading: readingFor(device),
+            sourceUnavailable: sensorUnavailable,
+            onTap: () => showDeviceSnapshot(device)),
+      const SizedBox(height: 18),
+      Text('Alerts', style: Theme.of(context).textTheme.headlineSmall),
       const SizedBox(height: 8),
       const Text(
           'Open an alert for context and the recommended next step. These are in-app records, not background push notifications.',
@@ -1051,9 +1355,24 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       appBar: AppBar(
           title:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(['Today', 'Batches', 'Alerts', 'Account'][tab],
+            Text(
+                [
+                  'SproutSync',
+                  evaluator
+                      ? 'Requests'
+                      : admin
+                          ? 'Batches'
+                          : 'Trays',
+                  evaluator
+                      ? 'Conditions'
+                      : admin
+                          ? 'Fleet'
+                          : 'Machine',
+                  'Account'
+                ][tab],
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text('SproutSync Field · $roleLabel',
+            Text(roleLabel,
                 style: const TextStyle(fontSize: 11, color: FieldColors.muted)),
           ]),
           actions: [
@@ -1109,39 +1428,38 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                               style: const TextStyle(
                                                   fontSize: 11,
                                                   color: FieldColors.muted))),
-                                    if (batches
-                                            .any((b) => b['is_demo'] == true) ||
-                                        data['devices']!
-                                            .any((d) => d['is_demo'] == true))
+                                    if (!source.workflowEnabled && tab == 3)
                                       const FieldNotice(
-                                          title: 'Sample records included',
+                                          title: 'Read-only workspace',
                                           message:
-                                              'Sample batches, chambers and rinse plans are demonstrations. They do not prove live sensor or pump activity.'),
+                                              'This build has no HTTPS workspace server. Open the website to update records.'),
                                     ...content,
                                   ])))),
                 ])),
-      bottomNavigationBar: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: (index) => setState(() => tab = index),
-          destinations: [
-            const NavigationDestination(
-                icon: Icon(Icons.wb_sunny_outlined),
-                selectedIcon: Icon(Icons.wb_sunny),
-                label: 'Today'),
-            const NavigationDestination(
-                icon: Icon(Icons.spa_outlined),
-                selectedIcon: Icon(Icons.spa),
-                label: 'Batches'),
-            NavigationDestination(
-                icon: Badge(
-                    isLabelVisible: notificationCount > 0,
-                    label: Text('$notificationCount'),
-                    child: const Icon(Icons.notifications_outlined)),
-                label: 'Alerts'),
-            const NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
-                label: 'Account'),
+      bottomNavigationBar: FieldNav(
+          index: tab,
+          onPick: (i) => setState(() => tab = i),
+          badge: notificationCount +
+              notices.where((n) => (n['readBy'] as List).isEmpty).length,
+          items: [
+            ('Home', Icons.home_outlined),
+            (
+              evaluator
+                  ? 'Requests'
+                  : admin
+                      ? 'Batches'
+                      : 'Trays',
+              evaluator ? Icons.fact_check_outlined : Icons.layers_outlined
+            ),
+            (
+              evaluator
+                  ? 'Conditions'
+                  : admin
+                      ? 'Fleet'
+                      : 'Machine',
+              evaluator ? Icons.thermostat_outlined : Icons.memory
+            ),
+            ('Account', Icons.person_outline)
           ]),
     );
   }
@@ -1152,6 +1470,8 @@ class InputField {
   /// Creates the InputField widget or field definition.
   const InputField(this.key, this.label,
       {this.initial = '',
+      this.stars = false,
+      this.numeric = false,
       this.required = true,
       this.multiline = false,
       this.options,
@@ -1162,6 +1482,12 @@ class InputField {
 
   /// Whether input is required and rendered over multiple lines.
   final bool required, multiline;
+
+  /// Render score buttons instead of a free-form field.
+  final bool stars;
+
+  /// Display a decimal keypad for weights.
+  final bool numeric;
 
   /// Available values for a selection field.
   final Map<String, String>? options;
@@ -1212,6 +1538,23 @@ class _RecordEditorState extends State<RecordEditor> {
 
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
+    if (widget.fields.any((f) => f.stars)) {
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+                  title: const Text('Publish this assessment?'),
+                  content:
+                      const Text('Scores cannot be edited after submission.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Review')),
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Publish'))
+                  ]));
+      if (ok != true || !mounted) return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -1243,7 +1586,7 @@ class _RecordEditorState extends State<RecordEditor> {
                             for (final f in widget.fields)
                               Padding(
                                   padding: const EdgeInsets.only(bottom: 18),
-                                  child: f.key == 'rating'
+                                  child: f.stars || f.key == 'rating'
                                       ? FormField<String>(
                                           initialValue:
                                               controllers[f.key]!.text.isEmpty
@@ -1317,7 +1660,7 @@ class _RecordEditorState extends State<RecordEditor> {
                                                   : (value) =>
                                                       controllers[f.key]!.text = value ?? '',
                                               validator: (value) => f.required && (value == null || value.isEmpty) ? 'Required' : null)
-                                          : TextFormField(controller: controllers[f.key], enabled: !busy && !widget.readOnly, maxLines: f.multiline ? 4 : 1, maxLength: f.multiline ? 2000 : f.maxLength, decoration: InputDecoration(labelText: f.label), validator: (value) => f.required && (value?.trim().isEmpty ?? true) ? 'Required' : null)),
+                                          : TextFormField(keyboardType: f.numeric ? const TextInputType.numberWithOptions(decimal: true) : null, controller: controllers[f.key], enabled: !busy && !widget.readOnly, maxLines: f.multiline ? 4 : 1, maxLength: f.multiline ? 2000 : f.maxLength, decoration: InputDecoration(labelText: f.label), validator: (value) => f.required && (value?.trim().isEmpty ?? true) ? 'Required' : null)),
                             if (error != null)
                               Text(error!,
                                   style: TextStyle(

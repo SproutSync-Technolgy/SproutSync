@@ -572,8 +572,8 @@ export const EVAL_STATUS: Record<Evaluation["status"], { label: string; tone: "a
 export const REPORT_REASONS = ["Incorrect stock or price information", "Seller could not be contacted", "Quality or hygiene concern", "Misleading listing details", "Other"];
 
 export const FAQ = [
-  { q: "Does SproutSync water my sprouts by itself?", a: "Yes — the machine is designed to rinse Tray 1, 2 and 3 one after another on a schedule, and to check that each tray drains. You still load seeds, refill water, clean trays and harvest by hand." },
-  { q: "What happens if the internet goes down?", a: "The machine keeps watering on its own and saves readings on its memory card. When the connection comes back, everything is sent up automatically. (This still needs real-world testing.)" },
+  { q: "How do I monitor watering?", a: "Use the Watering page to review the schedule and recorded activity. Check the trays and tanks at the chamber to confirm that a rinse finished and drained." },
+  { q: "What happens if the internet goes down?", a: "Check the chamber in person. Readings can become outdated while offline. Reconnect and review the last update before sending another command." },
   { q: "Why does a reading show a dash (—)?", a: "A dash means the sensor didn't send a reading — it may be unplugged or broken. SproutSync never shows a missing reading as zero or as 'good'." },
   { q: "Is opening a notification the same as handling an alert?", a: "No. Opening a notification only marks it as read. Press 'I'm on it' to show you're handling an alert, then 'Mark as fixed' once the problem is solved." },
   { q: "How is my quality rating worked out?", a: "It's the average score from quality checks done by verified evaluators. Growers can't change their own rating." },
@@ -592,8 +592,8 @@ export const PLAIN: Record<SensorKey, { name: string; why: string; best: string;
   humidity: { name: "Air moisture", why: "Moist air stops sprouts from drying out between waterings.", best: "Nice and moist", low: ["Too dry", "Check that watering is running on schedule and the door is closed."], high: ["Too damp", "Let air move around the chamber and check that the trays drain properly."] },
   waterTemp: { name: "Water coolness", why: "Cool, clean rinse water keeps sprouts crisp and fresh.", best: "Cool and fresh", low: ["Too cold", "Let the clean-water tank sit at room temperature for a while."], high: ["Too warm", "Keep the clean-water tank out of direct sun or refill it with cooler water."] },
   light: { name: "Darkness", why: "Mung bean sprouts grow white and crisp in the dark.", best: "Dark enough", high: ["Too bright", "Close the chamber door and cover any gaps that let light in."] },
-  freshTank: { name: "Clean water", why: "The machine rinses the trays with water from this tank.", best: "Plenty left", low: ["Refill soon", "Top up the clean-water tank soon. Watering stops by itself if it runs too low."] },
-  wasteTank: { name: "Used water", why: "Rinse water drains into this tank. It is never reused on the sprouts.", best: "Has room", high: ["Empty soon", "Empty the used-water tank. Watering stops by itself if it gets too full."] },
+  freshTank: { name: "Clean water", why: "The machine rinses the trays with water from this tank.", best: "Plenty left", low: ["Refill soon", "Check and refill the clean-water tank before watering."] },
+  wasteTank: { name: "Used water", why: "Rinse water drains into this tank. It is never reused on the sprouts.", best: "Has room", high: ["Empty soon", "Check and empty the used-water tank before watering."] },
   flow: { name: "Water flow", why: "Shows water moving through the pipes while a tray is being rinsed.", best: "Watering now" },
 };
 
@@ -635,7 +635,7 @@ export const plainRange = (p: OperatingProfile | undefined, key: SensorKey) => {
 export const GLOSSARY: [string, string][] = [
   ["Batch", "One tray of sprouts from planting to harvest. Every tray holds one batch at a time."],
   ["Watering round", "The machine rinses Tray 1, then Tray 2, then Tray 3 — and checks each one drains before moving on."],
-  ["Safety stop", "The machine pauses watering by itself when clean water is too low or the used-water tank is too full."],
+  ["Safety stop", "Check the tank levels and confirm the controller status before resuming watering."],
   ["Growing recipe", "The approved settings for a batch: how many days to grow, how often to water and the best ranges."],
   ["Cleaning time", "After harvest, a tray needs cleaning. It's free for a new batch once you tick the cleaning checklist."],
   ["Quality check", "A verified evaluator looks at a sample and scores it 1–5. The score appears on the grower's store page."],
@@ -664,7 +664,7 @@ export const PAGE_GUIDES: Partial<Record<Role, Record<string, PageGuide>>> = {
     batches: { title: "Batches (view only)", intro: "Look up any batch while you check quality.", steps: ["Use the filters to find a batch.", "Tap a batch to see its full record."] },
     readings: { title: "Conditions (view only)", intro: "What the sensors inside a chamber are measuring.", steps: ["Green means good, amber means take a look.", "Tap a card for the 24-hour chart."] },
     reports: { title: "Reports", intro: "Download the results of your quality checks and other summaries.", steps: ["Pick a time period and download a spreadsheet."] },
-    evidence: { title: "Test checklist", intro: "The system tests the project still has to pass on real hardware.", steps: ["Results are added only after real tests.", "Demo readings never count as passing a test."] },
+    evidence: { title: "Test checklist", intro: "The system tests the project still has to pass on real hardware.", steps: ["Results are added only after real tests.", "Record the test date and operator."] },
   },
   admin: {
     overview: { title: "Console overview", intro: "Decisions waiting for you, network health and recent activity across every chamber.", steps: ["Start with 'Needs your decision'.", "Watch chambers that are stale or offline.", "Every admin action is written to the audit trail."] },
@@ -679,10 +679,10 @@ export const PAGE_GUIDES: Partial<Record<Role, Record<string, PageGuide>>> = {
     readings: { title: "Readings", intro: "What the sensors in a chamber are measuring right now and over the last day.", steps: ["Green means good, amber means take a look, red means act now.", "Tap a card for the 24-hour chart.", "A dash (—) means no reading arrived."] },
     alerts: { title: "Alerts across the network", intro: "Problems reported by any chamber and who is handling them.", steps: ["Red alerts need action now.", "'Being handled' means a grower pressed 'I'm on it'.", "Resolved alerts keep a note of what was done."] },
     config: { title: "Configuration", intro: "The growing recipe every new batch follows, plus sign-in security.", steps: ["Edit a draft — the recipe in use keeps running until you approve the new one.", "Changed fields are highlighted next to the value in use.", "Safety stops can be adjusted within limits but never turned off."] },
-    services: { title: "Backups & services", intro: "The health of everything that keeps SproutSync running, and your backups.", steps: ["Follow the data from chamber to cloud.", "Download the permitted workspace records as a snapshot; this is not a database backup.", "Anything this prototype can't do yet is clearly labelled."] },
+    services: { title: "Backups & services", intro: "The health of everything that keeps SproutSync running, and your backups.", steps: ["Follow the data from chamber to cloud.", "Download the permitted workspace records as a snapshot; this is not a database backup.", "Review service errors before retrying a failed check."] },
     audit: { title: "Audit trail", intro: "A permanent record of every important action and who did it.", steps: ["Filter by type or search for a name.", "Records can't be edited or deleted.", "Support requests and appeals are answered in the Support inbox."] },
     reports: { title: "Reports", intro: "Network-wide summaries you can download as spreadsheets.", steps: ["Pick a time period.", "Check the totals and the water chart.", "Download any report as a CSV file."] },
-    evidence: { title: "Acceptance evidence", intro: "The tests the system must pass on real hardware before it's accepted.", steps: ["Each test shows what it checks and its current result.", "Results are added only after a real test.", "Demo readings never count as passing."] },
+    evidence: { title: "Acceptance evidence", intro: "The tests the system must pass on real hardware before it's accepted.", steps: ["Each test shows what it checks and its current result.", "Results are added only after a real test.", "Review the test log before signing off."] },
   },
 };
 

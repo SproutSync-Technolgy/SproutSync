@@ -7,11 +7,13 @@ import { navigate, useRoute } from "./lib/hooks";
 import { Button, Callout, ConfirmProvider, Logo, PageSkeleton, ToastProvider, useToast } from "./components/kit";
 import { Landing } from "./public/Landing";
 import { ProductsPage } from "./public/Products";
-import { StorefrontPage } from "./public/Storefront";
-import { SignInPage, RegisterPage, ForgotPage, CompleteProfile } from "./auth/Auth";
-import { PendingAccess } from "./auth/PendingAccess";
+const StorefrontPage = lazy(() => import("./public/Storefront").then(m => ({ default: m.StorefrontPage })));
+const SignInPage = lazy(() => import("./auth/Auth").then(m => ({ default: m.SignInPage })));
+const RegisterPage = lazy(() => import("./auth/Auth").then(m => ({ default: m.RegisterPage })));
+const ForgotPage = lazy(() => import("./auth/Auth").then(m => ({ default: m.ForgotPage })));
+const CompleteProfile = lazy(() => import("./auth/Auth").then(m => ({ default: m.CompleteProfile })));
+const PendingAccess = lazy(() => import("./auth/PendingAccess").then(m => ({ default: m.PendingAccess })));
 const Workspace = lazy(() => import("./workspace/Workspace").then((m) => ({ default: m.Workspace })));
-const Blueprint = lazy(() => import("./public/Blueprint").then((m) => ({ default: m.BlueprintPage })));
 const Mobile = lazy(() => import("./mobile/MobileApp").then((m) => ({ default: m.MobilePage })));
 const MobileDownload=lazy(()=>import("../components/MobileDownload").then(m=>({default:m.MobileDownload})));
 
@@ -32,10 +34,10 @@ function Router() {
   if (legacy) {const aliases:Record<string,string>={home:"overview",production:"batches",system:"devices",registry:"chambers",settings:"profile",approvals:"verification"};const destination=seg[1]?`${aliases[seg[1]]??seg[1]}${seg[2]?`/${seg[2]}`:''}`:'overview';return <Redirect to={`${seg[0] === "superadmin" || admin ? "/admin" : "/workspace"}/${destination}`} />;}
   if (!seg[0]) return <Landing />;
   if (seg[0] === "products") return seg[1] ? <StorefrontPage serial={decodeSegment(seg[1])} /> : <ProductsPage />;
-  if (seg[0] === "system") return <Blueprint />;
+  if (seg[0] === "system") return <Redirect to="/" />;
   if (seg[0]==="download")return <MobileDownload/>;
   if (["app", "mobile"].includes(seg[0])) {
-    if(checking || session && !profile && !error)return <PageSkeleton/>;
+    if(checking || session && !profile && !error && !mfaRequired)return <PageSkeleton/>;
     if(session && (mfaRequired || !profile?.profile_complete || !staff))return <Redirect to="/workspace/overview"/>;
     return <Mobile />;
   }
@@ -43,7 +45,7 @@ function Router() {
   if (seg[0] === "register") return <RegisterPage />;
   if (seg[0] === "login") return checking?<PageSkeleton/>:mfaRequired?<SignInPage admin={Boolean(admin)}/>:profile && staff ? <Redirect to={admin ? "/admin/overview" : "/workspace/overview"} /> : <SignInPage />;
   if (["workspace", "admin"].includes(seg[0])) {
-    if (checking || session && !profile && !error) return <PageSkeleton />;
+    if (checking || session && !profile && !error && !mfaRequired) return <PageSkeleton />;
     if (!session) return seg[0] === "admin" ? <SignInPage admin /> : <Redirect to="/login" />;
     if(mfaRequired)return <SignInPage admin={Boolean(admin)}/>;
     if (error && !profile) return <main className="grid min-h-screen place-items-center bg-canvas p-6"><Callout tone="red" title="We couldn’t open your workspace" action={<Button icon={RefreshCw} onClick={refresh}>Try again</Button>}>{error}</Callout></main>;

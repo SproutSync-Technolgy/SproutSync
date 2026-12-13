@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens.dart';
+import 'market.dart';
+import 'workflow_api.dart';
 import 'onboarding.dart';
 import 'auth_redirect.dart';
 import 'field_widgets.dart';
@@ -16,7 +18,11 @@ const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty) {
-    await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+    await Supabase.initialize(
+        url: supabaseUrl,
+        publishableKey: supabaseKey,
+        authOptions: FlutterAuthClientOptions(
+            localStorage: SecureSessionStore(supabaseUrl)));
   }
   runApp(SproutSyncMobileApp(
       configured: supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty));
@@ -72,7 +78,8 @@ class _SessionGateState extends State<SessionGate> {
   String? userId;
   Map<String, dynamic>? profile;
   String? error;
-  bool recovery = false;
+  bool recovery = false, staff = false, needsFactor = false;
+  int version = 0;
   @override
   void initState() {
     super.initState();
@@ -87,6 +94,12 @@ class _SessionGateState extends State<SessionGate> {
       if (next != userId) {
         setState(() {
           userId = next;
+          needsFactor = false;
+          if (next == null) {
+            staff = false;
+            recovery = false;
+          }
+          version++;
           profile = null;
           error = null;
         });
@@ -99,16 +112,32 @@ class _SessionGateState extends State<SessionGate> {
 
   Future<void> loadProfile() async {
     final expected = userId;
-    if (mounted) setState(() => error = null);
+    final ticket = ++version;
+    final level = client.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (level.nextLevel == AuthenticatorAssuranceLevels.aal2 &&
+        level.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+      if (mounted) {
+        setState(() {
+          needsFactor = true;
+          profile = null;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        needsFactor = false;
+        error = null;
+      });
+    }
     try {
       final result =
           Map<String, dynamic>.from(await client.rpc('ensure_profile'));
-      if (['operator', 'admin'].contains(result['role'])) {
-        await client.rpc('initialize_workspace');
+      if (mounted && version == ticket && userId == expected) {
+        setState(() => profile = result);
       }
-      if (mounted && userId == expected) setState(() => profile = result);
     } catch (e) {
-      if (mounted && userId == expected) {
+      if (mounted && version == ticket && userId == expected) {
         setState(() => error = readableError(e));
       }
     }
@@ -127,7 +156,18 @@ class _SessionGateState extends State<SessionGate> {
           initialStep: 'password',
           onRecovered: () => setState(() => recovery = false));
     }
-    if (userId == null) return const MobileAuth();
+    if (userId == null) {
+      if (!staff) {
+        return WelcomeFlow(onStaff: () => setState(() => staff = true));
+      }
+      return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (popped, result) {
+            if (!popped) setState(() => staff = false);
+          },
+          child: MobileAuth(onExit: () => setState(() => staff = false)));
+    }
+    if (needsFactor) return _SecondFactor(onDone: loadProfile);
     if (error != null) {
       return Scaffold(
           body: SafeArea(
@@ -157,6 +197,9 @@ class _SessionGateState extends State<SessionGate> {
     if (profile!['profile_complete'] != true) {
       return ProfileForm(
           profile: profile!, onSaved: (next) => setState(() => profile = next));
+    }
+    if (profile!['role'] == 'pending' && profile!['is_active'] == true) {
+      return _Application(onRefresh: loadProfile);
     }
     if (!['operator', 'admin', 'superadmin', 'evaluator']
             .contains(profile!['role']) ||
@@ -195,16 +238,22 @@ class _SessionGateState extends State<SessionGate> {
 }
 
 /// Returns an actionable service error without exposing private diagnostics.
-String readableError(Object error) => error is AuthException
+String readableError(Object error) => error is WorkflowFailure
     ? error.message
-    : error is PostgrestException
+    : error is AuthException
         ? error.message
-        : 'Could not connect. Please try again.';
+        : error is PostgrestException
+            ? error.message
+            : 'Could not connect. Please try again.';
 
 /// Presents email, password, Google and recovery authentication screens.
 class MobileAuth extends StatefulWidget {
   /// Creates the MobileAuth widget or field definition.
-  const MobileAuth({super.key, this.initialStep = 'login', this.onRecovered});
+  const MobileAuth(
+      {super.key, this.initialStep = 'login', this.onRecovered, this.onExit});
+
+  /// Return to buyer and staff selection.
+  final VoidCallback? onExit;
 
   /// The first authentication step to show.
   final String initialStep;
@@ -368,17 +417,22 @@ class _MobileAuthState extends State<MobileAuth> {
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Icon(Icons.eco_rounded,
-                                      size: 64, color: Color(0xFF247547)),
+                                  if (widget.onExit != null)
+                                    Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: BackButton(
+                                            onPressed: widget.onExit)),
+                                  Image.asset('assets/logo.png', height: 60),
                                   const SizedBox(height: 16),
                                   Text(title,
                                       style: const TextStyle(
-                                          fontSize: 29,
+                                          fontFamily: 'Fraunces',
+                                          fontSize: 30,
                                           fontWeight: FontWeight.bold)),
                                   const SizedBox(height: 8),
                                   Text(
                                       verify
-                                          ? 'Enter the code sent to ${email.text}.'
+                                          ? 'Open the link sent to ${email.text}. If the email contains a code, enter it here.'
                                           : 'Your growing workspace, wherever you are.',
                                       style: const TextStyle(
                                           color: Colors.black54)),
@@ -727,4 +781,165 @@ class _ProfileFormState extends State<ProfileForm> {
                                         ? 'Confirm & continue'
                                         : 'Open dashboard')),
                       ])))));
+}
+
+class _SecondFactor extends StatefulWidget {
+  const _SecondFactor({required this.onDone});
+  final Future<void> Function() onDone;
+  @override
+  State<_SecondFactor> createState() => _SecondFactorState();
+}
+
+class _SecondFactorState extends State<_SecondFactor> {
+  final auth = Supabase.instance.client.auth;
+  String code = '', problem = '';
+  bool busy = false;
+  Future<void> verify() async {
+    setState(() {
+      busy = true;
+      problem = '';
+    });
+    try {
+      final factors = await auth.mfa.listFactors();
+      if (factors.totp.isEmpty) {
+        throw const WorkflowFailure(
+            'No authenticator available. Contact your administrator.');
+      }
+      await auth.mfa
+          .challengeAndVerify(factorId: factors.totp.first.id, code: code);
+      if (mounted) await widget.onDone();
+    } catch (e) {
+      if (mounted) setState(() => problem = readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+          body: SafeArea(
+              child: ListView(padding: const EdgeInsets.all(24), children: [
+        Text('Verify sign-in',
+            style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 20),
+        TextField(
+            decoration: const InputDecoration(labelText: 'Authenticator code'),
+            maxLength: 6,
+            keyboardType: TextInputType.number,
+            onChanged: (v) => setState(() => code = v)),
+        if (problem.isNotEmpty) Text(problem),
+        FilledButton(
+            onPressed:
+                busy || !RegExp(r'^\d{6}$').hasMatch(code) ? null : verify,
+            child: Text(busy ? 'Checking…' : 'Verify')),
+        TextButton(
+            onPressed: () => auth.signOut(scope: SignOutScope.local),
+            child: const Text('Sign out'))
+      ])));
+}
+
+class _Application extends StatefulWidget {
+  const _Application({required this.onRefresh});
+  final Future<void> Function() onRefresh;
+  @override
+  State<_Application> createState() => _ApplicationState();
+}
+
+class _ApplicationState extends State<_Application> {
+  final api = WorkflowApi(
+      () => Supabase.instance.client.auth.currentSession?.accessToken);
+  String role = 'operator', proof = '', city = '', problem = '';
+  bool busy = false;
+  Map<String, dynamic>? current;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    api.close();
+    super.dispose();
+  }
+
+  Future<void> refresh({bool submit = false}) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = '';
+    });
+    try {
+      if (submit) await api.act('applyForRole', [role, proof, city]);
+      final data = await api.load();
+      if (mounted) setState(() => current = data['applications']?.firstOrNull);
+    } catch (e) {
+      if (mounted) setState(() => problem = readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+          body: SafeArea(
+              child: ListView(padding: const EdgeInsets.all(24), children: [
+        Text('Workspace access',
+            style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: 18),
+        if (busy) const LinearProgressIndicator(),
+        if (problem.isNotEmpty)
+          FieldNotice(
+              title: 'Cannot update application',
+              message: problem,
+              warning: true,
+              onRetry: refresh),
+        if (current?['status'] == 'pending')
+          const FieldNotice(
+              title: 'Under review',
+              message:
+                  'Your request has been saved. An administrator will review it.')
+        else if (api.configured) ...[
+          if (current?['status'] == 'rejected')
+            Text('Review feedback · ${current?["reason"]}'),
+          DropdownButtonFormField<String>(
+              initialValue: role,
+              decoration: const InputDecoration(labelText: 'Requested role'),
+              items: const [
+                DropdownMenuItem(value: 'operator', child: Text('Grower')),
+                DropdownMenuItem(
+                    value: 'evaluator', child: Text('Quality evaluator'))
+              ],
+              onChanged: (v) => setState(() => role = v!)),
+          const SizedBox(height: 12),
+          TextField(
+              maxLength: 64,
+              decoration: InputDecoration(
+                  labelText: role == 'operator'
+                      ? 'Controller serial'
+                      : 'Accreditation or faculty ID'),
+              onChanged: (v) => setState(() => proof = v.trim())),
+          TextField(
+              maxLength: 120,
+              decoration: const InputDecoration(labelText: 'City'),
+              onChanged: (v) => setState(() => city = v.trim())),
+          FilledButton(
+              onPressed: busy || proof.length < 4 || city.isEmpty
+                  ? null
+                  : () => refresh(submit: true),
+              child: const Text('Submit for review'))
+        ],
+        TextButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    await widget.onRefresh();
+                    if (mounted) await refresh();
+                  },
+            child: const Text('Check access again')),
+        TextButton(
+            onPressed: () => Supabase.instance.client.auth
+                .signOut(scope: SignOutScope.local),
+            child: const Text('Sign out'))
+      ])));
 }

@@ -22,13 +22,17 @@ test("public home exposes all four roles and local nonempty images", async ({ pa
   await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Administrator console",exact:true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Browse fresh sprouts", exact: true }).first()).toBeVisible();
+  if (process.env.SPROUTSYNC_TEST_BUILD === "1") {
+    const scripts = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));
+    expect(scripts.filter(path => /assets\/(charts|Workspace)-.*\.js/.test(path))).toEqual([]);
+  }
   for (const image of await page.locator("img").all()) {
     await image.scrollIntoViewIfNeeded();
     await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.complete && node.naturalWidth > 0)).toBe(true);
   }
-  await expect(page.getByText(/simulated live|Live demo data/)).toHaveCount(0);
+  await expect(page.getByText(/simulated live|Live demo data|concept model|Tray 2 is ready to harvest|connected growing workspace|chamber concept/i)).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: "../../.tools/prototype-home-desktop.png", fullPage: true });
+  await page.screenshot({ path: "../../.tools/public-home-desktop.png", fullPage: true });
 });
 test("guest directory filters stores and opens explicitly published contacts", async ({ page }) => {
   await directory(page);

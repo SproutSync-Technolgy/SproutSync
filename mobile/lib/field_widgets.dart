@@ -4,10 +4,10 @@ import 'field_data.dart';
 /// Shared, purpose-based colors for daylight use on the growing floor.
 abstract final class FieldColors {
   /// Primary action and brand.
-  static const forest = Color(0xFF185B42);
+  static const forest = Color(0xFF126744);
 
   /// Page background.
-  static const canvas = Color(0xFFF5F7F2);
+  static const canvas = Color(0xFFF3F5EF);
 
   /// Soft background for positive or neutral brand content.
   static const mint = Color(0xFFE7F2EA);
@@ -22,7 +22,10 @@ abstract final class FieldColors {
   static const danger = Color(0xFFB3261E);
 
   /// Primary text.
-  static const ink = Color(0xFF1C3028);
+  static const ink = Color(0xFF0E2A20);
+
+  /// Highlight on the dark mobile navigation.
+  static const lime = Color(0xFFD4F27A);
 
   /// Secondary text with readable contrast on light surfaces.
   static const muted = Color(0xFF52665B);
@@ -86,7 +89,7 @@ class FieldTag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-            color: color.withValues(alpha: .09),
+            color: Color.alphaBlend(color.withValues(alpha: .09), Colors.white),
             borderRadius: BorderRadius.circular(10)),
         child: Text(label,
             style: TextStyle(
@@ -376,13 +379,20 @@ ThemeData fieldTheme() {
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Figtree',
     colorScheme: scheme,
     scaffoldBackgroundColor: FieldColors.canvas,
     textTheme: const TextTheme(
-      headlineMedium:
-          TextStyle(fontSize: 28, height: 1.15, fontWeight: FontWeight.w700),
-      titleLarge:
-          TextStyle(fontSize: 22, height: 1.2, fontWeight: FontWeight.w700),
+      headlineMedium: TextStyle(
+          fontFamily: 'Fraunces',
+          fontSize: 30,
+          height: 1.15,
+          fontWeight: FontWeight.w700),
+      titleLarge: TextStyle(
+          fontFamily: 'Fraunces',
+          fontSize: 22,
+          height: 1.2,
+          fontWeight: FontWeight.w700),
       titleMedium:
           TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w700),
       bodyLarge: TextStyle(fontSize: 16, height: 1.5),
@@ -394,7 +404,7 @@ ThemeData fieldTheme() {
       color: Colors.white,
       margin: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(24),
         side: const BorderSide(color: Color(0xFFDCE5DF)),
       ),
     ),
@@ -406,14 +416,14 @@ ThemeData fieldTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        minimumSize: const Size(64, 52),
+        shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        minimumSize: const Size(64, 52),
+        shape: const StadiumBorder(),
       ),
     ),
     navigationBarTheme: const NavigationBarThemeData(
@@ -430,4 +440,86 @@ ThemeData fieldTheme() {
       scrolledUnderElevation: 0,
     ),
   );
+}
+
+/// Floating four-destination navigation shared by buyers and staff.
+class FieldNav extends StatelessWidget {
+  /// Creates a labelled, accessible tab strip.
+  const FieldNav(
+      {super.key,
+      required this.items,
+      required this.index,
+      required this.onPick,
+      this.badge = 0});
+
+  /// Label and icon pairs ordered by role.
+  final List<(String, IconData)> items;
+
+  /// Current tab.
+  final int index;
+
+  /// Number of notices on Home.
+  final int badge;
+
+  /// Changes tabs without pushing duplicate routes.
+  final ValueChanged<int> onPick;
+  @override
+  Widget build(BuildContext context) => SafeArea(
+      top: false,
+      child: Container(
+          margin: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+              color: FieldColors.ink,
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: const [
+                BoxShadow(
+                    color: Color(0x30081b14),
+                    offset: Offset(0, 7),
+                    blurRadius: 18)
+              ]),
+          child: Row(children: [
+            for (int i = 0; i < items.length; i++)
+              Expanded(
+                  child: Semantics(
+                      button: true,
+                      selected: index == i,
+                      child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onPick(i),
+                          child: AnimatedContainer(
+                              duration: Duration(
+                                  milliseconds:
+                                      MediaQuery.disableAnimationsOf(context)
+                                          ? 0
+                                          : 180),
+                              padding: const EdgeInsets.symmetric(
+                                  vertical: 9, horizontal: 3),
+                              decoration: BoxDecoration(
+                                  color: index == i
+                                      ? FieldColors.lime
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(20)),
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Badge(
+                                        isLabelVisible: i == 0 && badge > 0,
+                                        label: Text('$badge'),
+                                        child: Icon(items[i].$2,
+                                            size: 21,
+                                            color: index == i
+                                                ? FieldColors.ink
+                                                : Colors.white)),
+                                    const SizedBox(height: 3),
+                                    Text(items[i].$1,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: index == i
+                                                ? FieldColors.ink
+                                                : Colors.white))
+                                  ])))))
+          ])));
 }

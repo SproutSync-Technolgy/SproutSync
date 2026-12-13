@@ -1,5 +1,6 @@
 """Build an Android preview and publish its verified download metadata."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
@@ -26,6 +28,20 @@ if not url or not anon:
     raise SystemExit(
         "Configure the public Supabase URL and anon key in .env before building."
     )
+parser = argparse.ArgumentParser()
+parser.add_argument("--usb", action="store_true", help="Pin a local checkout certificate for Android USB testing")
+options = parser.parse_args()
+pin = ""
+api = settings.get("SPROUTSYNC_API_URL", "").strip().rstrip("/")
+if options.usb:
+    from mobile_usb import ORIGIN, public_certificate
+    api, pin = ORIGIN, public_certificate()
+if api:
+    origin = urlsplit(api)
+    if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
+        raise SystemExit("SPROUTSYNC_API_URL must be a trusted HTTPS origin.")
+else:
+    print("No HTTPS API configured. Android will use public and authenticated Supabase reads only for work records.")
 environment = dict(os.environ)
 environment.pop("DEBUG", None)
 java = list((root / ".tools/java").glob("jdk*"))
@@ -47,7 +63,7 @@ with tempfile.TemporaryDirectory(
 ) as temporary:
     config = Path(temporary) / "public-config.json"
     config.write_text(
-        json.dumps({"SUPABASE_URL": url, "SUPABASE_ANON_KEY": anon}), encoding="utf-8"
+        json.dumps({"SUPABASE_URL": url, "SUPABASE_ANON_KEY": anon, "SPROUTSYNC_API_URL": api, "SPROUTSYNC_USB_CERT": pin}), encoding="utf-8"
     )
     command = [
         str(flutter),
@@ -74,7 +90,7 @@ metadata = {
     "url": "/downloads/" + destination.name,
     "size_bytes": destination.stat().st_size,
     "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
-    "channel": "Development preview",
+    "channel": "Internal USB build" if pin else "Internal Android build" if api else "Internal Android build · workflow server unavailable",
 }
 (target / "mobile-release.json").write_text(
     json.dumps(metadata, indent=2), encoding="utf-8"

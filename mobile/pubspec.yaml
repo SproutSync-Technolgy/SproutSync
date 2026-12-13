@@ -1,7 +1,7 @@
 name: sproutsync_mobile
 description: SproutSync mobile monitoring and evaluation workspace.
 publish_to: "none"
-version: 0.2.1+4
+version: 0.3.0+5
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -11,6 +11,10 @@ dependencies:
     sdk: flutter
   supabase_flutter: ^2.10.0
   mobile_scanner: ^7.1.0
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_lints: ^5.0.0
@@ -19,3 +23,33 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/
+  fonts:
+    - family: Figtree
+      fonts:
+      - asset: assets/Figtree-400.ttf
+        weight: 400
+      - asset: assets/Figtree-500.ttf
+        weight: 500
+      - asset: assets/Figtree-600.ttf
+        weight: 600
+      - asset: assets/Figtree-700.ttf
+        weight: 700
+      - asset: assets/Figtree-800.ttf
+        weight: 800
+    - family: Fraunces
+      fonts:
+      - asset: assets/Fraunces-500-italic.ttf
+        weight: 500
+        style: italic
+      - asset: assets/Fraunces-600.ttf
+        weight: 600
+      - asset: assets/Fraunces-700.ttf
+        weight: 700
+    - family: JetBrains Mono
+      fonts:
+      - asset: assets/JetBrainsMono-400.ttf
+        weight: 400
+      - asset: assets/JetBrainsMono-600.ttf
+        weight: 600

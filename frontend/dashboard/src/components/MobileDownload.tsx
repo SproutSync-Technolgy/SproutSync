@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Download, Smartphone } from "lucide-react";
-import { Logo } from "./ProtoPrimitives";
+import { Logo } from "./FormControls";
 type Release = {
   available: boolean;
   version: string;
@@ -25,7 +25,7 @@ export function MobileDownload() {
     started.current = true;
     const link = document.createElement("a");
     link.href = release.url;
-    link.download = "sproutsync-preview.apk";
+    link.download = "SproutSync.apk";
     document.body.append(link);
     link.click();
     link.remove();
@@ -58,8 +58,7 @@ export function MobileDownload() {
         <Logo className="h-20 w-20" />
         <h1 className="mt-5 text-3xl font-bold">SproutSync on the go.</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          Monitor your batches, receive in-app alerts, scan your chamber’s QR
-          code, and review growing records from your phone.
+          Find growers, scan chamber labels and review batches, alerts and quality checks from your phone.
         </p>
         <div className="my-6 rounded-2xl bg-secondary p-5">
           <Smartphone className="mb-3 text-primary" size={30} />
@@ -74,9 +73,10 @@ export function MobileDownload() {
                 {release.channel} · v{release.version} ·{" "}
                 {(release.size_bytes / 1024 / 1024).toFixed(1)} MB
               </p>
+              {release.channel === "Internal USB build" && <p className="mt-3 text-sm">This internal build uses a USB connection to the local SproutSync server for workflow updates. Public growers and authorized Supabase records are available over the internet.</p>}
               <a
                 href={release.url}
-                download="sproutsync-preview.apk"
+                download="SproutSync.apk"
                 className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white"
               >
                 <Download size={17} />

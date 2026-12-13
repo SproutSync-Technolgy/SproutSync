@@ -16,7 +16,7 @@ async function mock(page:Page,role?:string) {
     else if(path.endsWith("/public_store_directory"))body=[store];
     else if(path.endsWith("/public_store_details"))body=route.request().postDataJSON()?.target_store_id===store.id ? store:null;
     else if(path.endsWith("/own_store_listing"))body={...store,owner_id:1,published:false,moderation:"visible"};
-    else if(path.endsWith("/admin_store_directory"))body=[{...store,owner_id:1,published:true,moderation:"visible"}];
+    else if(path.endsWith("/admin_store_listings"))body=[{...store,owner_id:1,published:true,moderation:"visible"}];
     else if(path.endsWith("/notification_preferences"))body={alerts_enabled:true,harvest_enabled:true};
     else if(path.endsWith("/devices"))body=[{id:1,owner_id:1,name:"Test chamber",serial_number:"TEST-001",status:"offline",last_seen_at:null}];
     else if(path.endsWith("/batches"))body=[{id:1,owner_id:1,code:"MB-001",seed_type:"Mung beans",stage:"growing",status:"active",started_at:"2026-12-12T00:00:00Z",target_harvest_at:null,notes:"Verified record"}];

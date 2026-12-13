@@ -90,7 +90,6 @@ function Fact({ icon: Icon, label, children }: {
       <p className="mt-0.5 text-[13px] font-semibold leading-snug text-forest-900">{children}</p>
     </div>);
 }
-const counted = new Set<string>();
 /** /products/:serialId — one grower's own store page that buyers can bookmark and growers can share. */
 export function StorefrontPage({ serial }: {
     serial: string;
@@ -101,11 +100,6 @@ export function StorefrontPage({ serial }: {
     const [report, setReport] = useState(false);
     const opId = l?.operatorId;
     useEffect(() => { window.scrollTo({ top: 0 }); }, [serial]);
-    // One storefront view per store per page load feeds the grower's "store views" trend.
-    useEffect(() => { if (opId && !counted.has(opId)) {
-        counted.add(opId);
-        actions.recordVisit(opId);
-    } }, [opId, actions]);
     if (!l && directory.loading) return <PublicLayout><section className="mx-auto max-w-7xl p-10" role="status">Loading store…</section></PublicLayout>;
     if (!l && directory.error) return <PublicLayout><section className="mx-auto max-w-7xl p-10"><h1 className="text-xl font-bold">Store details unavailable</h1></section></PublicLayout>;
     if (!l) {

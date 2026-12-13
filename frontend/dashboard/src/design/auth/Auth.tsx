@@ -45,22 +45,40 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
     const { error } = await supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${location.origin}/workspace/overview` } });
     if (error) { setError(error.message); setBusy(false); }
   }
+  async function changeAccount() {
+    if (busy) return;
+    if (mfaRequired || factorId) {
+      setBusy(true);
+      try {
+        const { error } = await supabase.auth.signOut({ scope: "local" });
+        if (error) throw error;
+        setFactorId("");
+        setOtp("");
+      } catch {
+        setError("Could not sign out. Check your connection and retry.");
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    navigate("/login");
+  }
   if (!admin && !hint&&!mfaRequired) return <SignInRoleStep />;
   const Icon = admin ? ShieldCheck : role === "evaluator" ? ClipboardCheck : Sprout;
   return <AuthLayout aside={<SignInAside role={role} />}>
-    <button onClick={() => navigate("/login")} className="inline-flex items-center gap-1 text-sm font-medium text-stone-500 hover:text-forest-900"><ArrowLeft className="h-4 w-4" />Choose a different role</button>
+    <button type="button" disabled={busy} onClick={changeAccount} className="inline-flex items-center gap-1 text-sm font-medium text-stone-500 hover:text-forest-900"><ArrowLeft className="h-4 w-4" />{mfaRequired || factorId ? "Use another account" : "Choose a different role"}</button>
     <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">{admin ? "Secure console" : "Step 2 of 2 · Sign in"}</p>
     <h1 className="mt-1 font-display text-[34px] font-semibold leading-tight tracking-tight text-forest-900">{factorId ? "Verify it’s you" : admin ? "Administrator sign-in" : "Welcome back"}</h1>
     <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-line"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest-900 text-sprout-300"><Icon className="h-5 w-5" /></span><p className="min-w-0 flex-1 text-sm text-stone-600">Signing in as <b className="font-semibold text-forest-900">{admin ? "an administrator" : role === "evaluator" ? "a quality checker" : "a grower"}</b></p><button onClick={() => navigate("/login")} className="text-xs font-semibold text-emerald-700">Change</button></div>
     <form onSubmit={submit} noValidate className="mt-6 space-y-4">
-      {factorId ? <Field htmlFor="mfa-code" label="Authenticator code"><Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} required /></Field> : <>
+      {factorId ? <Field htmlFor="mfa-code" label="Authenticator code"><Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} required /></Field> : <>
         <Field htmlFor="si-email" label="Email address" error={touched ? errors.email : ""}><Input id="si-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" /></Field>
         <Field htmlFor="si-password" label="Password" error={touched ? errors.password : ""}><PasswordInput id="si-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <div className="flex justify-end"><button type="button" onClick={() => navigate("/forgot")} className="text-xs font-semibold text-emerald-700 hover:underline">Forgot password?</button></div>
       </>}
       {error && <Callout tone="red" title="Could not sign in"><span role="alert">{error}</span></Callout>}
       {session && profile && admin && !["admin", "superadmin"].includes(profile.role) && <Callout tone="amber">This account does not have administrator access. Choosing a role never changes your permissions.</Callout>}
-      <Button type="submit" block loading={busy} iconRight={factorId ? Lock : ArrowRight}>{factorId ? "Verify and continue" : admin ? "Open admin console" : "Sign in"}</Button>
+      <Button type="submit" block loading={busy} disabled={factorId ? otp.length !== 6 : mfaRequired} iconRight={factorId ? Lock : ArrowRight}>{factorId ? "Verify and continue" : admin ? "Open admin console" : "Sign in"}</Button>
     </form>
     {!admin && !factorId && <><div className="my-5 flex items-center gap-3 text-[11px] text-stone-500"><span className="h-px flex-1 bg-line" />or continue with<span className="h-px flex-1 bg-line" /></div><Button variant="outline" block disabled={busy} onClick={google}><GoogleIcon />Google</Button><p className="mt-6 text-center text-sm text-stone-500">New to SproutSync? <button onClick={() => navigate(`/register?role=${role}`)} className="font-semibold text-emerald-700 hover:underline">Create an account</button></p></>}
   </AuthLayout>;

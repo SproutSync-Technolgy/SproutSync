@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, BadgeCheck, CalendarClock, ChevronRight, Clock, Flag, Heart, HelpCircle, Info, Loader2, Lock, Mail, MapPin, MapPinOff, MessageCircle, PackageSearch, Phone, PhoneOff, RefreshCw, Search, ShieldCheck, ShoppingBag, Smartphone, Sparkles, Store, Trash2, UserRound, WifiOff, X, type LucideIcon, } from "lucide-react";
 import { useStore, publicListings, userById, type PublicListing } from "../lib/store";
 import { FAQ, REPORT_REASONS, fmtDate, fmtShort, timeAgo, v, type Evaluation } from "../lib/core";
-import { wait } from "../lib/hooks";
 import { Badge, Button, Callout, EmptyState, Logo, PHOTOS, Skeleton, SproutRating, cn } from "../components/kit";
 import { AVAIL } from "../public/Products";
 import { MAccordion, MActions, MCard, MField, MItem, MOption, MRows, MSection, MTop, RatingBreakdown, checkInput, mInput, mTextarea, useMobile } from "./ui";
 /* Guest buyer mode: view-only product discovery. No cart, checkout, payment or delivery. */
 export function BuyerScreen() {
     const { screen } = useMobile();
+    const { directory } = useStore();
+    if (directory.error && !["b-help","b-account","b-privacy"].includes(screen.id)) return <MSection><Callout tone="amber" title="Cannot refresh growers" action={<Button onClick={directory.retry}>Try again</Button>}>{directory.error}</Callout></MSection>;
+    if (directory.loading && !directory.stores.length && !["b-help","b-account","b-privacy"].includes(screen.id)) return <div className="p-5 space-y-4" role="status" aria-label="Loading growers"><Skeleton className="h-48 rounded-3xl"/><Skeleton className="h-24 rounded-3xl"/></div>;
     switch (screen.id) {
         case "b-home": return <BHome />;
         case "b-search": return <BSearch />;
@@ -20,7 +22,6 @@ export function BuyerScreen() {
         case "b-report": return <BReport op={screen.op}/>;
         case "b-help": return <BHelp />;
         case "b-privacy": return <BPrivacy />;
-        case "b-states": return <BStates />;
         default: return null;
     }
 }
@@ -185,8 +186,7 @@ function BSearch() {
     const [city, setCity] = useState("All");
     const [avail, setAvail] = useState<AvailFilter>("all");
     const [sort, setSort] = useState<Sort>("rating");
-    const [loading, setLoading] = useState(true);
-    useEffect(() => { setLoading(true); const t = setTimeout(() => setLoading(false), 380); return () => clearTimeout(t); }, [q, city, avail, sort]);
+    const { directory: { loading, hasMore: hasMore, loadMore } } = useStore();
     const cities = ["All", ...Array.from(new Set(all.map((l) => l.city)))];
     const needle = q.trim().toLowerCase();
     const list = all
@@ -214,6 +214,7 @@ function BSearch() {
       </div>
       <div className="space-y-2.5 px-4 pt-2">
         {loading ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-[102px] rounded-2xl"/>) : list.map((l) => <ProducerRow key={l.operatorId} l={l}/>)}
+        {hasMore && <Button onClick={loadMore} loading={loading}>Load more growers</Button>}
         {!loading && !list.length && <EmptyState icon={PackageSearch} title="No growers match" description="Try another city, clear the availability filter or check the spelling." action={<Button size="sm" variant="outline" onClick={clear}>Clear filters</Button>}/>}
       </div>
       <p className="px-4 pt-4 text-[11px] leading-relaxed text-stone-500">Each grower sets their own price, and it may change. Confirm with them before pickup.</p>
@@ -261,7 +262,6 @@ function BAccount() {
         <div className="space-y-2">
           <MItem icon={HelpCircle} tone="blue" title="Help & safety" sub="Buying, ratings and reporting" onClick={() => m.push({ id: "b-help" })} chevron/>
           <MItem icon={Lock} tone="gray" title="Privacy & data" sub="What stays on this device" onClick={() => m.push({ id: "b-privacy" })} chevron/>
-          <MItem icon={Sparkles} tone="violet" title="App states" sub="Loading, offline, empty and unavailable" onClick={() => m.push({ id: "b-states" })} chevron/>
         </div>
       </MSection>
       <MSection title="About">
@@ -431,7 +431,6 @@ function BReport({ op }: {
         if (!(await m.ask({ title: "Submit report?", body: `Your report about ${l.storeName} goes to the SproutSync administrator. The grower won't see who sent it.`, confirmLabel: "Submit report", icon: Flag })))
             return;
         setBusy(true);
-        await wait(700);
         const r = await actions.submitReport({ operatorId: op, reason, details, source: "mobile" });
         setBusy(false);
         if (!r.ok)
@@ -504,68 +503,5 @@ function BPrivacy() {
         <p className="text-[13px] leading-relaxed text-stone-600">The reason and details you write go to the administrator with the time and source (mobile). No account or device identity is attached.</p>
       </MSection>
       <MSection><Callout tone="blue">Saved growers stay on this device. Staff records are saved to the protected workspace.</Callout></MSection>
-    </div>);
-}
-type StateId = "loading" | "empty" | "offline" | "soldout" | "nocontact" | "location";
-const STATES: {
-    id: StateId;
-    label: string;
-    when: string;
-}[] = [
-    { id: "loading", label: "Loading", when: "Shown while growers load or filters change. The layout stays steady." },
-    { id: "empty", label: "No results", when: "Shown when filters or a search match nothing, with a one-tap way out." },
-    { id: "offline", label: "Offline", when: "Shown when the phone loses connection. Saved data stays readable." },
-    { id: "soldout", label: "Sold out", when: "Listings stay visible when stock runs out, with the next harvest date." },
-    { id: "nocontact", label: "Contact unavailable", when: "Shown when a grower hasn't shared contact details yet." },
-    { id: "location", label: "Location denied", when: "If location is refused, results fall back to city sorting." },
-];
-function BStates() {
-    const m = useMobile();
-    const all = useListings();
-    const [s, setS] = useState<StateId>("loading");
-    const [retrying, setRetrying] = useState(false);
-    const sample = all.find((l) => l.availability === "sold_out") ?? all[0];
-    const retry = async () => { setRetrying(true); await wait(1200); setRetrying(false); m.toast("Still offline. Try again when you're connected."); };
-    const meta = STATES.find((x) => x.id === s)!;
-    return (<div>
-      <MTop back title="App states" sub="How the app behaves when things go wrong"/>
-      <div className="flex gap-2 overflow-x-auto px-4 pb-1 pt-3">
-        {STATES.map((x) => <button key={x.id} onClick={() => setS(x.id)} aria-pressed={s === x.id} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition", s === x.id ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-stone-600")}>{x.label}</button>)}
-      </div>
-      <MSection>
-        <div className="min-h-[300px] rounded-3xl border border-line bg-white p-4">
-          {s === "loading" && (<div aria-busy="true">
-              <p className="flex items-center gap-1.5 text-xs text-stone-500"><Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600"/>Loading growers…</p>
-              <div className="mt-3 space-y-2.5">{[0, 1, 2].map((i) => <div key={i} className="flex gap-3"><Skeleton className="h-16 w-16 shrink-0"/><div className="flex-1 space-y-2 pt-1"><Skeleton className="h-3.5 w-2/3"/><Skeleton className="h-3 w-1/2"/><Skeleton className="h-3 w-1/3"/></div></div>)}</div>
-            </div>)}
-          {s === "empty" && <EmptyState icon={PackageSearch} title="No growers match" description="Try another city, clear the availability filter or check the spelling." action={<Button size="sm" variant="outline" onClick={() => m.toast("Filters cleared")}>Clear filters</Button>}/>}
-          {s === "offline" && (<div className="flex flex-col items-center py-6 text-center">
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-amber-50 text-amber-600"><WifiOff className="h-7 w-7"/></span>
-              <p className="mt-3 text-base font-bold text-forest-900">You're offline</p>
-              <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-stone-500">Showing growers saved on this phone. Calling a grower still works.</p>
-              <Button className="mt-5" size="sm" icon={RefreshCw} loading={retrying} onClick={retry}>Try again</Button>
-            </div>)}
-          {s === "soldout" && sample && (<div>
-              <div className="flex gap-3">
-                <img src={PHOTOS[sample.photo]} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover grayscale-[35%]"/>
-                <div className="min-w-0"><p className="truncate text-sm font-bold text-forest-900">{sample.storeName}</p><p className="text-xs text-stone-500">{sample.city}</p><Badge tone="red" dot className="mt-1.5">Sold out</Badge></div>
-              </div>
-              <Callout tone="amber" className="mt-4" title={`Next harvest ${fmtDate(sample.nextHarvest)}`}>The listing stays visible so you can plan ahead or ask the grower about reserving.</Callout>
-            </div>)}
-          {s === "nocontact" && (<div className="flex flex-col items-center py-6 text-center">
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-stone-100 text-stone-500"><PhoneOff className="h-7 w-7"/></span>
-              <p className="mt-3 text-base font-bold text-forest-900">Contact unavailable</p>
-              <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-stone-500">This grower hasn't shared contact details yet. Save them and check back later.</p>
-              <div className="mt-5 grid w-full grid-cols-2 gap-2"><Button variant="outline" icon={Phone} disabled>Call</Button><Button variant="outline" icon={MessageCircle} disabled>Message</Button></div>
-            </div>)}
-          {s === "location" && (<div className="flex flex-col items-center py-6 text-center">
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-blue-50 text-blue-600"><MapPinOff className="h-7 w-7"/></span>
-              <p className="mt-3 text-base font-bold text-forest-900">Location access is off</p>
-              <p className="mt-1 max-w-[260px] text-[13px] leading-relaxed text-stone-500">Results are sorted by city instead of distance. You can allow location in your phone settings anytime.</p>
-              <div className="mt-5 grid w-full grid-cols-2 gap-2"><Button variant="ghost" onClick={() => m.toast("Keeping city sorting")}>Not now</Button><Button onClick={() => m.toast("Open your browser or phone settings to allow location")}>Open settings</Button></div>
-            </div>)}
-        </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-stone-500">{meta.when}</p>
-      </MSection>
     </div>);
 }

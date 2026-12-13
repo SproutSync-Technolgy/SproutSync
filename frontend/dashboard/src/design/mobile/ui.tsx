@@ -36,8 +36,6 @@ export type Screen = {
 } | {
     id: "b-privacy";
 } | {
-    id: "b-states";
-} | {
     id: "s-role";
 } | {
     id: "s-login";

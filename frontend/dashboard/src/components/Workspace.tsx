@@ -79,9 +79,9 @@ import {
   type EvaluatorSummary,
   type AccessRequest,
 } from "../data/workspace";
-import { Logo, Btn, Modal, NotebookInspectIcon, Skeleton } from "./ProtoPrimitives";
+import { Logo, Btn, Modal, NotebookInspectIcon, Skeleton } from "./FormControls";
 import { PersonalDetails } from "./PersonalDetails";
-import { WaterUseChart, QualityGradeChart } from "./ProtoCharts";
+import { WaterUseChart, QualityGradeChart } from "./WorkspaceCharts";
 import {TelemetryMetricCard, type TelemetryPoint} from "./TelemetryMetricCard";
 import {IrrigationActuatorControls} from "./IrrigationActuatorControls";
 import { CalendarDatePicker } from "./CalendarDatePicker";
