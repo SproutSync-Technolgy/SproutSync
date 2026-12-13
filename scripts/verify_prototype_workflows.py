@@ -33,9 +33,9 @@ def verify():
                 spec.loader.exec_module(migration)
                 with Operations.context(MigrationContext.configure(connection)):
                     migration.upgrade()
-            elif original not in {"0027_prototype_workflows","0028_workspace_integrity"}:
-                raise RuntimeError("Expected revision 0026 through 0028; no changes committed")
-            if original != "0028_workspace_integrity":
+            elif original not in {"0027_prototype_workflows","0028_workspace_integrity", "0029_session_assurance"}:
+                raise RuntimeError("Expected revision 0026 through 0029; no changes committed")
+            if original not in {"0028_workspace_integrity", "0029_session_assurance"}:
                 path = Path(__file__).resolve().parents[1] / "backend/api/migrations/versions/0028_workspace_integrity.sql"
                 connection.exec_driver_sql(path.read_text(encoding="utf-8").replace("%", "%%"))
             with Session(bind=connection, join_transaction_mode="create_savepoint") as db:

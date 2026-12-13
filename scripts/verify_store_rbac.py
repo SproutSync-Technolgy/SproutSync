@@ -25,7 +25,7 @@ def verify():
         transaction = connection.begin()
         try:
             current = original
-            for name in ("0025_store_rbac", "0026_store_directory"):
+            for name in ("0025_store_rbac", "0026_store_directory", "0029_session_assurance"):
                 path = Path(__file__).resolve().parents[1] / f"backend/api/migrations/versions/{name}.py"
                 spec = importlib.util.spec_from_file_location(name, path)
                 migration = importlib.util.module_from_spec(spec)
@@ -34,8 +34,8 @@ def verify():
                     with Operations.context(MigrationContext.configure(connection)):
                         migration.upgrade()
                     current = migration.revision
-            if current not in {"0026_store_directory", "0027_prototype_workflows", "0028_workspace_integrity"}:
-                raise RuntimeError("Validation requires database revision 0024 through 0028; no changes committed")
+            if current not in {"0026_store_directory", "0027_prototype_workflows", "0028_workspace_integrity","0029_session_assurance"}:
+                raise RuntimeError("Validation requires database revision 0024 through 0029; no changes committed")
 
             actors = {}
             for role in ("operator", "other", "evaluator", "pending", "admin", "superadmin"):
@@ -61,6 +61,22 @@ def verify():
                 savepoint.rollback()
                 raise AssertionError("Expected the database to reject this action")
 
+            if current == "0029_session_assurance":
+                # Evaluate both assurance branches on a synthetic rolled-back record.
+                # Do not create a real account, send mail or enroll a device.
+                synthetic = actors["operator"][1]
+                connection.execute(text("insert into auth.users (id) values (:uid)"), {"uid": synthetic})
+                connection.execute(text("insert into auth.mfa_factors (id,user_id,factor_type,status,created_at,updated_at) values (:fid,:uid,'totp','verified',now(),now())"),
+                    {"fid": str(uuid4()), "uid": synthetic})
+                role_as("operator")
+                assert connection.scalar(text("select public.current_profile_id()")) is None
+                denied("select public.ensure_assured_profile()")
+                denied("select public.ensure_profile()")
+                connection.execute(text("select set_config('request.jwt.claims',:claims,true)"),
+                    {"claims": json.dumps({"sub": synthetic, "role": "authenticated", "aal": "aal2"})})
+                assert connection.scalar(text("select public.current_profile_id()")) == actors["operator"][0]
+                connection.exec_driver_sql("RESET ROLE")
+                connection.execute(text("delete from auth.mfa_factors where user_id=:uid"), {"uid": synthetic})
             listing = {"store_name": "Synthetic verification store", "city": "Test city", "pickup": "Test pickup",
                 "price_per_kg": 60, "min_order_kg": 1, "availability": "available", "published": True,
                 "contact_email": "public-contact@example.invalid"}
@@ -68,7 +84,7 @@ def verify():
             role_as("operator")
             store = connection.scalar(text(save), {"listing": json.dumps(listing)})
             store_id = store["id"]
-            if current == "0028_workspace_integrity":
+            if current in {"0028_workspace_integrity", "0029_session_assurance"}:
                 denied("select public.grant_evaluator_access(:email)", {"email": actors["pending"][1] + "@example.invalid"})
                 denied("insert into public.batches(owner_id,code,seed_type,stage,status,started_at) values(:id,'INVALID','Seed','growing','active',now())", {"id": actors["operator"][0]})
                 connection.exec_driver_sql("RESET ROLE")
@@ -95,7 +111,7 @@ def verify():
             reviewer_email = actors["evaluator"][1] + "@example.invalid"
             connection.execute(text("select public.grant_evaluator_access(:email)"), {"email": reviewer_email})
             role_as("evaluator")
-            if current == "0028_workspace_integrity":
+            if current in {"0028_workspace_integrity", "0029_session_assurance"}:
                 denied("select public.rate_batch_inline(:batch,4,'Unreviewed')", {"batch": batch})
                 denied("select * from public.workspace_notices")
                 denied("select * from public.alert_receipts")

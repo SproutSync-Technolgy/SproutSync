@@ -1,3 +1,5 @@
+import base64
+import json
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -16,6 +18,20 @@ bearer_scheme = HTTPBearer(
     scheme_name="SupabaseSession",
     description="Paste your signed-in Supabase session access token only, without the Bearer prefix. Public client keys, service-role keys and MQTT passwords are not session tokens.",
 )
+
+
+def check_enrolled_factors(profile: dict, verified_token: str) -> None:
+    """Check assurance only after Supabase has authenticated this exact bearer."""
+    if not any(f.get("status") == "verified" for f in profile.get("factors") or []):
+        return
+    try:
+        _, payload, _ = verified_token.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if isinstance(claims, dict) and claims.get("sub") == profile["id"] and claims.get("aal") == "aal2":
+            return
+    except (ValueError, TypeError):
+        pass
+    raise HTTPException(403, "Verify your authenticator code before opening the workspace")
 
 
 async def get_current_user(
@@ -70,6 +86,7 @@ async def get_current_user(
             detail="Verify your email before continuing",
         )
 
+    check_enrolled_factors(profile, credentials.credentials)
     metadata = profile.get("user_metadata") or {}
     app_metadata = profile.get("app_metadata") or {}
     providers = app_metadata.get("providers") or []

@@ -560,3 +560,23 @@ async def test_email_edit_survives_relogin():
         assert user.email == "corrected@example.test"
         assert user.display_name == "Corrected Name"
     engine.dispose()
+
+def test_enrolled_session_needs_matching_second_factor():
+    import base64
+    import json
+
+    from fastapi import HTTPException
+    from app.auth import check_enrolled_factors
+
+    profile = {"id": "sample", "factors": [{"status": "verified"}]}
+
+    def session(subject, level):
+        claims = json.dumps({"sub": subject, "aal": level}).encode()
+        return "header." + base64.urlsafe_b64encode(claims).decode().rstrip("=") + ".signature"
+
+    for invalid in ("invalid", session("other", "aal2"), session("sample", "aal1")):
+        with pytest.raises(HTTPException) as error:
+            check_enrolled_factors(profile, invalid)
+        assert error.value.status_code == 403
+    check_enrolled_factors(profile, session("sample", "aal2"))
+    check_enrolled_factors({"id": "sample", "factors": [{"status": "unverified"}]}, session("sample", "aal1"))
