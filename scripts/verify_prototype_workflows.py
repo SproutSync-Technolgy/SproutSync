@@ -33,8 +33,11 @@ def verify():
                 spec.loader.exec_module(migration)
                 with Operations.context(MigrationContext.configure(connection)):
                     migration.upgrade()
-            elif original != "0027_prototype_workflows":
-                raise RuntimeError("Expected revision 0026 or 0027; no changes committed")
+            elif original not in {"0027_prototype_workflows","0028_workspace_integrity"}:
+                raise RuntimeError("Expected revision 0026 through 0028; no changes committed")
+            if original != "0028_workspace_integrity":
+                path = Path(__file__).resolve().parents[1] / "backend/api/migrations/versions/0028_workspace_integrity.sql"
+                connection.exec_driver_sql(path.read_text(encoding="utf-8").replace("%", "%%"))
             with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
                 actors = {}
                 for label, role in [("grower", "operator"), ("qa", "evaluator"), ("admin", "admin")]:
@@ -59,6 +62,12 @@ def verify():
                 run("qa", "claimEvaluation", check)
                 run("qa", "submitEvaluation", check, {"rating": 4, "criteria": {key: 4 for key in ["Appearance & color", "Length & uniformity", "Freshness & odor", "Texture & crispness"]}, "observations": "Synthetic sample verification only", "photo": False})
                 assert state(actors["grower"], db)["evaluations"][0]["status"] == "completed"
+                inbox = state(actors["grower"], db)["notices"]
+                assert inbox and inbox[0]["kind"] == "evaluation"
+                run("grower", "markNotices", [inbox[0]["id"]])
+                assert state(actors["grower"], db)["notices"][0]["readBy"]
+                run("grower", "revokeEvaluator", actors["qa"].id)
+                assert not state(actors["qa"], db)["evaluations"]
                 batch = db.get(Batch, batch_id)
                 batch.started_at = datetime.now(UTC) - timedelta(days=4)
                 db.commit()

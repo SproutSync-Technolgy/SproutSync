@@ -274,7 +274,8 @@ def test_operator_cannot_edit_another_operators_evaluator_or_change_role(workspa
     )
     assert patch_forbidden.status_code == 403
 
-    # True operator CAN edit their evaluator's name and email
+    # Sharing data grants no right to edit the reviewer's identity.
+    original = evaluator.first_name, evaluator.last_name, evaluator.email
     app.dependency_overrides[get_current_user] = lambda: operator
     patch_success = client.patch(
         f"/api/v1/operator/evaluators/{evaluator.id}",
@@ -284,17 +285,12 @@ def test_operator_cannot_edit_another_operators_evaluator_or_change_role(workspa
             "email": "audited.reviewer@example.test",
         },
     )
-    assert patch_success.status_code == 200
+    assert patch_success.status_code == 403
     db.refresh(evaluator)
-    assert evaluator.first_name == "Audited"
-    assert evaluator.last_name == "Reviewer"
-    assert evaluator.email == "audited.reviewer@example.test"
-    # Role cannot be changed by operator
+    assert (evaluator.first_name, evaluator.last_name, evaluator.email) == original
     assert evaluator.role == "evaluator"
-
-    # Evaluator access row was also kept in sync
     db.refresh(grant)
-    assert grant.evaluator_email == "audited.reviewer@example.test"
+    assert grant.evaluator_email == original[2]
 
 
 def test_evaluator_keeps_access_after_email_change(workspace):
@@ -360,7 +356,7 @@ def test_cannot_demote_last_superadmin(workspace):
     db.add(admin2)
     db.commit()
 
-    # Now demoting the first superadmin succeeds
+    # Even with a second administrator, self-demotion is blocked here.
     demote_ok = client.patch(
         f"/api/v1/superadmin/accounts/{superadmin.id}",
         json={
@@ -370,9 +366,9 @@ def test_cannot_demote_last_superadmin(workspace):
             "role": "operator",
         },
     )
-    assert demote_ok.status_code == 200
+    assert demote_ok.status_code == 400
     db.refresh(superadmin)
-    assert superadmin.role == "operator"
+    assert superadmin.role == "superadmin"
 
 
 def test_operator_approve_and_decline_requests(workspace):
@@ -400,12 +396,19 @@ def test_operator_approve_and_decline_requests(workspace):
     requests_list = client.get("/api/v1/operator/access-requests").json()
     assert any(r["id"] == req_id for r in requests_list)
 
-    # Operator approves request
+    # A grower cannot approve the role, only the subsequent workspace grant.
+    denied = client.post(f"/api/v1/operator/access-requests/{req_id}/approve")
+    assert denied.status_code == 409
+    db.refresh(pending_user)
+    assert pending_user.role == "pending"
+    assert not db.scalar(select(EvaluatorAccess).where(EvaluatorAccess.evaluator_id == pending_user.id))
+    pending_user.role = "evaluator"
+    db.commit()
     app_res = client.post(f"/api/v1/operator/access-requests/{req_id}/approve")
     assert app_res.status_code == 200
     assert app_res.json()["status"] == "approved"
 
-    # Pending user is promoted to evaluator and linked
+    # The approved evaluator is now linked
     db.refresh(pending_user)
     assert pending_user.role == "evaluator"
     grant = db.scalar(

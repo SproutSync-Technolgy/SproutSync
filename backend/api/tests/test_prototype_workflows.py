@@ -12,7 +12,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.models import Alert, Batch, Device, EvaluatorAccess, StoreListing, User, WorkflowRecord
 from app.marketplace import public_reviews
-from app.workflows import SANITATION, _report_requests
+from app.workflows import SANITATION
 
 
 @pytest.fixture
@@ -37,7 +37,6 @@ def workflow():
             db.add(EvaluatorAccess(owner_id=people["grower"].id, evaluator_id=people[evaluator].id, evaluator_email=people[evaluator].email))
         db.commit()
         app.dependency_overrides[get_db] = lambda: db
-        _report_requests.clear()
         with TestClient(app) as client:
             def login(name):
                 app.dependency_overrides[get_current_user] = lambda: people[name]
@@ -261,3 +260,67 @@ def test_account_history_preserves_reason_and_cannot_be_written_by_grower(workfl
     saved = client.get("/api/v1/workflow/state").json()["accountStates"][0]
     assert saved["status"] == "archived" and saved["statusNote"] == "Chamber returned"
     assert not people["other"].is_active
+
+
+def test_revoke_releases_only_unfinished_checks_and_is_scoped(workflow):
+    client, db, people, login = workflow
+    login("grower")
+    batch = start(client)
+    action(client, "beginGrowing", batch)
+    action(client, "markReady", batch)
+    check = action(client, "requestEvaluation", batch, None, "Review").json()["id"]
+    login("qa")
+    assert action(client, "claimEvaluation", check).status_code == 200
+    login("other")
+    assert action(client, "revokeEvaluator", people["qa"].id).status_code == 404
+    login("grower")
+    assert action(client, "revokeEvaluator", people["qa"].id).status_code == 200
+    login("qa")
+    assert not client.get("/api/v1/workflow/state").json()["evaluations"]
+    assert action(client, "submitEvaluation", check, {}).status_code == 404
+    login("qa2")
+    assert action(client, "claimEvaluation", check).status_code == 200
+
+
+def test_private_receipts_and_validation(workflow):
+    client, db, people, login = workflow
+    login("grower")
+    assert action(client, "startBatch", {"tray": True, "seedKg": 1, "seedLot": "LOT1"}).status_code == 422
+    assert action(client, "addMaintenance", {"kind": [], "priority": {}, "issue": "Test problem"}).status_code == 422
+    assert action(client, "beginGrowing", "?").status_code == 422
+    assert action(client, "createTicket", "Check tray", "Can you help with an offline tray?").status_code == 200
+    login("admin")
+    notice = client.get("/api/v1/workflow/state").json()["notices"][0]
+    login("other")
+    assert not client.get("/api/v1/workflow/state").json()["notices"]
+    action(client, "markNotices", [notice["id"]])
+    login("admin")
+    assert not client.get("/api/v1/workflow/state").json()["notices"][0]["readBy"]
+    action(client, "markNotices", [notice["id"]])
+    assert client.get("/api/v1/workflow/state").json()["notices"][0]["readBy"] == [str(people["admin"].id)]
+
+
+def test_report_window_and_whitespace(workflow):
+    client, db, people, login = workflow
+    body = {"storeId": "missing", "reason": "Spam", "details": " " * 30, "source": "mobile"}
+    assert client.post("/api/v1/workflow/public-report", json=body).status_code == 422
+    body["details"] = "Incorrect contact details displayed"
+    for i in range(5):
+        assert client.post("/api/v1/workflow/public-report", json=body).status_code == 404
+    assert client.post("/api/v1/workflow/public-report", json=body).status_code == 429
+
+
+def test_stable_cursor_and_role_boundary(workflow):
+    client, db, people, login = workflow
+    for i in range(503):
+        db.add(WorkflowRecord(kind="ticket", owner_id=people["grower"].id, status="open", payload={"subject": str(i)}))
+    db.commit()
+    login("grower")
+    path = "/api/v1/workflow/state"
+    page = client.get(path).json()
+    assert len(page["tickets"]) == 500
+    tail = client.get(path, params={"before": page["nextCursor"]}).json()
+    assert not tail["nextCursor"]
+    assert len({row["id"] for row in page["tickets"] + tail["tickets"]}) == 503
+    login("other")
+    assert client.get(path, params={"before": page["nextCursor"]}).status_code == 422

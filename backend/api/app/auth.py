@@ -80,12 +80,12 @@ async def get_current_user(
         metadata.get("full_name") or metadata.get("name") or email.split("@")[0]
     )
     normalized_email = email.lower().strip()
-    # Match strictly by google_subject. Fall back to email only if user has never linked subject.
+    # A verified email is not authority to take over an existing subject.
     user = db.scalar(select(User).where(User.google_subject == subject))
     if user is None:
         user = db.scalar(select(User).where(User.email == normalized_email))
         if user is not None:
-            user.google_subject = subject
+            raise HTTPException(403, "Account identity mismatch. Contact support.")
 
     now_utc = datetime.now(timezone.utc)
     if user is None:

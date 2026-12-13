@@ -391,6 +391,8 @@ def update_batch(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Batch not found"
         )
+    if batch.tray_id is not None:
+        raise HTTPException(409, "Use the tray workflow to update this batch")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(batch, field, value)
     db.commit()
@@ -420,6 +422,8 @@ def archive_batch(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Batch not found"
         )
+    if batch.tray_id is not None:
+        raise HTTPException(409, "Complete the tray workflow before archiving")
     batch.status = "archived"
     db.commit()
     db.refresh(batch)
@@ -858,22 +862,10 @@ async def update_account(
             status_code=status.HTTP_404_NOT_FOUND, detail="User account not found"
         )
 
-    # Block demoting the last superadmin
-    if target.role in ("superadmin", "admin") and payload.role not in ("superadmin", "admin"):
-        admin_count = (
-            db.scalar(
-                select(func.count(User.id)).where(
-                    User.role.in_(["superadmin", "admin"]), User.is_active.is_(True)
-                )
-            )
-            or 0
-        )
-        if admin_count <= 1:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot demote the last superadmin",
-            )
-
+    if target.id == admin.id and target.role != payload.role:
+        raise HTTPException(400, "Cannot demote the last superadmin or change your own role")
+    if target.role != payload.role:
+        raise HTTPException(409, "Use the reviewed account workflow to change roles")
     new_email = payload.email.lower().strip()
     target.first_name = payload.first_name.strip()
     target.last_name = payload.last_name.strip()
@@ -1117,13 +1109,13 @@ def assign_evaluator(
 ) -> dict:
     """Assign/reassign an evaluator through the account API (superadmin/admin only).
 
-    Promotes the target to evaluator and creates or updates its evaluator grant,
+    Grants an approved evaluator access to an active grower,
     recording the administrative action. Both IDs must identify existing users;
     the target operator must have an operational role or the request returns 404.
     This grants access to saved operator records; it does not connect hardware.
     """
     operator = db.scalar(select(User).where(User.id == payload.operator_id))
-    if operator is None or operator.role not in ("operator", "admin", "superadmin"):
+    if operator is None or operator.role != "operator" or not operator.is_active:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Operator not found"
         )
@@ -1133,7 +1125,8 @@ def assign_evaluator(
             status_code=status.HTTP_404_NOT_FOUND, detail="Evaluator not found"
         )
 
-    evaluator.role = "evaluator"
+    if evaluator.role != "evaluator" or not evaluator.is_active:
+        raise HTTPException(422, "Choose an active, approved evaluator")
     now = datetime.now(timezone.utc)
 
     grant = db.scalar(select(EvaluatorAccess).where(
@@ -1227,62 +1220,12 @@ async def update_operator_evaluator(
     operator: User = Depends(require_operator),
     db: Session = Depends(get_db),
 ) -> EvaluatorSummary:
-    """Edit a linked evaluator's name/email (operator/admin/superadmin).
+    """Retired. A grant permits reading a grower's shared records only.
 
-    Operators must have a grant linking the evaluator; otherwise 403. A missing
-    account returns 404. Updates local account/grant details and audit history,
-    never the evaluator's role. Optional Supabase Auth email sync depends on the
-    server service-role credential and is separate from the local update.
+    This compatibility endpoint denies changes to another person's name or
+    email. An evaluator uses their own profile to manage their identity.
     """
-    grant = db.scalar(
-        select(EvaluatorAccess).where(
-            EvaluatorAccess.evaluator_id == evaluator_id,
-            EvaluatorAccess.owner_id == operator.id,
-        )
-    )
-    if grant is None and operator.role not in ("superadmin", "admin"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to update this evaluator",
-        )
-
-    target = db.scalar(select(User).where(User.id == evaluator_id))
-    if target is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Evaluator not found"
-        )
-
-    clean_email = payload.email.lower().strip()
-    target.first_name = payload.first_name.strip()
-    target.last_name = payload.last_name.strip()
-    target.display_name = f"{target.first_name} {target.last_name}".strip()
-    target.email = clean_email
-    # Operators cannot change user role!
-
-    if grant:
-        grant.evaluator_email = clean_email
-
-    audit = ActivityLog(
-        owner_id=operator.id,
-        actor_id=operator.id,
-        action="operator_update_evaluator",
-        resource=f"users:{target.id}:{clean_email}",
-    )
-    db.add(audit)
-    db.commit()
-    db.refresh(target)
-
-    await sync_supabase_user_email(target.google_subject, clean_email)
-
-    return EvaluatorSummary(
-        id=target.id,
-        display_name=target.display_name,
-        first_name=target.first_name,
-        last_name=target.last_name,
-        email=target.email,
-        is_active=target.is_active,
-        granted_at=grant.granted_at if grant else None,
-    )
+    raise HTTPException(403, "Only the account holder may change these details")
 
 
 @app.get(
@@ -1351,11 +1294,11 @@ def approve_access_request(
     """Approve an access request and grant evaluator access (operator/admin/superadmin).
 
     Ordinary operators may approve only requests directed to them; otherwise 403.
-    Missing request/requester returns 404. Persists approved status, promotes the
-    requester to evaluator, creates/updates its operator grant and writes audit
+    Missing request/requester returns 404. Requires an already approved evaluator.
+    Persists approval, creates or updates the operator grant and writes audit
     history. This is an access-changing operation, not a read-only check.
     """
-    req = db.scalar(select(AccessRequest).where(AccessRequest.id == request_id))
+    req = db.scalar(select(AccessRequest).where(AccessRequest.id == request_id).with_for_update())
     if req is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
     if req.operator_id != operator.id and operator.role not in ("superadmin", "admin"):
@@ -1366,9 +1309,11 @@ def approve_access_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Requester not found")
 
     now = datetime.now(timezone.utc)
+    if req.status != "pending" or eval_user.role != "evaluator" or not eval_user.is_active:
+        raise HTTPException(409, "Only an open request from an approved evaluator can be granted")
     req.status = "approved"
     req.decided_at = now
-    eval_user.role = "evaluator"
+
 
     grant = db.scalar(select(EvaluatorAccess).where(
         EvaluatorAccess.owner_id == req.operator_id,
@@ -1423,7 +1368,7 @@ def decline_access_request(
     missing request returns 404. Saves declined status/decision time and an audit
     entry. This does not revoke a previously created evaluator grant.
     """
-    req = db.scalar(select(AccessRequest).where(AccessRequest.id == request_id))
+    req = db.scalar(select(AccessRequest).where(AccessRequest.id == request_id).with_for_update())
     if req is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
     if req.operator_id != operator.id and operator.role not in ("superadmin", "admin"):

@@ -1,26 +1,24 @@
-"""Validated application flows behind the supplied prototype's interface.
+"""Validated operations for staff, growers and independent evaluators.
 
 Only this service can write workflow records. Each action fixes the actor, owner,
 transition and allowed fields; input is never applied as a generic database patch.
 No action publishes MQTT commands or changes an original sensor measurement.
 """
 from datetime import datetime, timedelta, timezone
-from collections import deque
-from threading import Lock
-from time import monotonic
+from hashlib import sha256
 import math
 import json
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, JsonValue, StrictInt, ValidationError, model_validator
-from sqlalchemy import func, or_, select, text
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictInt, ValidationError, model_validator
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.db import get_db
-from app.models import ActivityLog, Alert, Batch, Device, EvaluatorAccess, StoreListing, StoreModeration, User, WorkflowRecord
+from app.models import ActivityLog, Alert, AlertReceipt, ReportAttempt, WorkspaceNotice, Batch, Device, EvaluatorAccess, StoreListing, StoreModeration, User, WorkflowRecord
 from app.permissions import canonical_role
 
 router = APIRouter(prefix="/api/v1/workflow", tags=["workspace"])
@@ -56,9 +54,68 @@ def owners(db, user):
     return []
 
 
+def evaluator_grant(user):
+    return or_(EvaluatorAccess.evaluator_id == user.id,
+               (EvaluatorAccess.evaluator_id.is_(None)) & (func.lower(EvaluatorAccess.evaluator_email) == user.email.lower()))
+
+
 def allowed_owner(db, user, owner_id):
-    scope = owners(db, user)
-    return scope is None or owner_id in scope
+    # Keep the grant locked through claim/submission so revocation is atomic.
+    return db.scalar(select(EvaluatorAccess.id).where(
+        EvaluatorAccess.owner_id == owner_id, evaluator_grant(user)).with_for_update()) is not None
+
+
+def revoke(db, reviewer, owner_id=None):
+    grants = select(EvaluatorAccess).where(evaluator_grant(reviewer))
+    if owner_id is not None:
+        grants = grants.where(EvaluatorAccess.owner_id == owner_id)
+    records = db.scalars(grants.order_by(EvaluatorAccess.id).with_for_update()).all()
+    if not records and owner_id is not None:
+        raise HTTPException(404, "Evaluator grant not found")
+    for grant in records:
+        db.delete(grant)
+    for check in db.scalars(select(WorkflowRecord).where(
+        WorkflowRecord.owner_id.in_([g.owner_id for g in records]),
+        WorkflowRecord.kind == "quality", WorkflowRecord.assignee_id == reviewer.id,
+        WorkflowRecord.status.in_(["pending", "in_progress"])).with_for_update()):
+        check.assignee_id = None
+        check.status = "pending"
+        check.payload = {k: v for k, v in check.payload.items() if k != "claimedAt"}
+
+
+def notify(db, recipients, kind, title, body, page):
+    for recipient in set(recipients):
+        db.add(WorkspaceNotice(recipient_id=recipient, kind=kind, title=title, body=body, page=page))
+
+
+def administrators(db):
+    return db.scalars(select(User.id).where(User.is_active.is_(True), User.role.in_(["admin", "superadmin"])))
+
+
+def reviewers(db, owner):
+    return db.scalars(select(User.id).join(EvaluatorAccess, or_(
+        User.id == EvaluatorAccess.evaluator_id,
+        (EvaluatorAccess.evaluator_id.is_(None)) & (func.lower(User.email) == func.lower(EvaluatorAccess.evaluator_email)),
+    )).where(EvaluatorAccess.owner_id == owner, User.is_active.is_(True), User.role == "evaluator"))
+
+
+def mark_read(db, user, ids):
+    if not isinstance(ids, list) or len(ids) > 500 or any(not isinstance(i, str) or len(i) > 36 for i in ids):
+        raise HTTPException(422, "Invalid notification list")
+    alerts = [integer([i[6:]], 0) for i in ids if i.startswith("alert:")]
+    if alerts:
+        db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+        permitted = select(Alert.id).where(Alert.id.in_(alerts))
+        scope = owners(db, user)
+        if scope is not None:
+            permitted = permitted.where(Alert.owner_id.in_(scope))
+        for alert in db.scalars(permitted):
+            if not db.get(AlertReceipt, (user.id, alert)):
+                db.add(AlertReceipt(recipient_id=user.id, alert_id=alert))
+    for notice in db.scalars(select(WorkspaceNotice).where(
+        WorkspaceNotice.recipient_id == user.id, WorkspaceNotice.id.in_(ids),
+        WorkspaceNotice.read_at.is_(None)).with_for_update()):
+        notice.read_at = now()
 
 
 def record(db, record_id, kind=None):
@@ -80,7 +137,11 @@ def audit(db, user, action, target, owner_id=None):
     db.add(ActivityLog(owner_id=owner_id or user.id, actor_id=user.id, action=action[:64], resource=str(target)[:255]))
 
 
-class ActionInput(BaseModel):
+class Form(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid", allow_inf_nan=False)
+
+
+class ActionInput(Form):
     args: list[JsonValue] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
@@ -90,27 +151,27 @@ class ActionInput(BaseModel):
         return self
 
 
-class StartBatchInput(BaseModel):
-    tray: int = Field(ge=1, le=3)
-    seedKg: float = Field(ge=0.5, le=3, allow_inf_nan=False)
+class StartBatchInput(Form):
+    tray: int = Field(strict=True, ge=1, le=3)
+    seedKg: float = Field(strict=True, ge=0.5, le=3, allow_inf_nan=False)
     seedLot: str = Field(min_length=4, max_length=120, pattern=r"^[A-Za-z0-9-]+$")
     profileId: str = Field(default="", max_length=36)
     notes: str = Field(default="", max_length=2000)
 
 
-class HarvestInput(BaseModel):
-    marketableKg: float = Field(ge=0, le=1000, allow_inf_nan=False)
-    rejectedKg: float = Field(ge=0, le=1000, allow_inf_nan=False)
+class HarvestInput(Form):
+    marketableKg: float = Field(strict=True, ge=0, le=1000, allow_inf_nan=False)
+    rejectedKg: float = Field(strict=True, ge=0, le=1000, allow_inf_nan=False)
     reason: str = Field(min_length=1, max_length=1000)
     at: datetime
 
 
-class ScoreInput(BaseModel):
+class ScoreInput(Form):
     rating: int = Field(ge=1, le=5, strict=True)
     criteria: dict[str, StrictInt]
     observations: str = Field(min_length=10, max_length=3000)
     discrepancy: str = Field(default="", max_length=1000)
-    photo: bool = False
+    photo: bool = Field(default=False, strict=True)
 
 
 class ProfileInput(BaseModel):
@@ -138,7 +199,7 @@ def string(args, index, minimum=1, maximum=2000):
 
 def integer(args, index):
     value = args[index] if len(args) > index else None
-    if isinstance(value, bool) or not isinstance(value, (str, int)) or not str(value).isdigit():
+    if isinstance(value, bool) or not isinstance(value, (str, int)) or not str(value).isascii() or not str(value).isdigit():
         raise HTTPException(422, "A valid record ID is required")
     if len(str(value)) > 10 or not 1 <= int(value) <= 2147483647:
         raise HTTPException(422, "Record ID is outside the supported range")
@@ -184,28 +245,46 @@ def reinstate_after_review(db, listing, actor, report_id=None):
 
 
 @router.get("/state")
-def state(user: User = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None):
+def state(user: User = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None, before: str | None = None):
     """Read private workflow records for the verified active session.
 
     Administrators govern all records. Growers receive their own records and
     granted evaluator identities; evaluators receive only explicitly shared
     batch/quality context. Pending users can read their own application. Returns
-    at most 500 records, newest first. This read never sends equipment commands.
+    at most 500 records, newest first. Pass nextCursor as before for older records. This read never sends equipment commands.
     """
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
         response.headers["Vary"] = "Authorization"
     scope = owners(db, user)
-    query = select(WorkflowRecord).order_by(WorkflowRecord.created_at.desc()).limit(500)
+    require(user, "admin", "operator", "evaluator", "pending")
+    query = select(WorkflowRecord).order_by(WorkflowRecord.created_at.desc(), WorkflowRecord.id.desc()).limit(501)
     if scope is not None:
         query = query.where(or_(
             WorkflowRecord.owner_id == user.id,
             (WorkflowRecord.kind.in_(["batch", "quality", "alert"])) & WorkflowRecord.owner_id.in_(scope),
-            WorkflowRecord.kind == "profile",
+            (WorkflowRecord.kind == "profile") & (WorkflowRecord.status != "draft") & (role(user) != "pending"),
         ))
+    if before is not None:
+        anchor = db.scalar(query.where(WorkflowRecord.id == before))
+        if not anchor:
+            raise HTTPException(422, "History cursor is no longer available")
+        stamp = select(WorkflowRecord.created_at).where(WorkflowRecord.id == before).correlate(None).scalar_subquery()
+        query = query.where(or_(WorkflowRecord.created_at < stamp,
+                           (WorkflowRecord.created_at == stamp) & (WorkflowRecord.id < anchor.id)))
     rows = db.scalars(query).all()
     output = {"batchDetails": [], "evaluations": [], "applications": [], "nameRequests": [], "tickets": [], "reports": [], "maintenance": [], "profiles": [], "people": [], "accountStates": [], "alertResponses": []}
-    for row in rows:
+    output["nextCursor"] = rows[499].id if len(rows) > 500 else None
+    if before is None:
+        output["notices"] = [
+            {"id": n.id, "to": str(user.id), "kind": n.kind, "title": n.title, "body": n.body,
+             "at": iso(n.created_at), "readBy": [str(user.id)] if n.read_at else [], "page": n.page}
+            for n in db.scalars(select(WorkspaceNotice).where(WorkspaceNotice.recipient_id == user.id)
+                                .order_by(WorkspaceNotice.created_at.desc(), WorkspaceNotice.id.desc()).limit(100))
+        ]
+        output["readAlerts"] = [f"alert:{i}" for i in db.scalars(select(AlertReceipt.alert_id).where(
+            AlertReceipt.recipient_id == user.id).order_by(AlertReceipt.read_at.desc()).limit(500))]
+    for row in rows[:500]:
         data = {key: value for key, value in row.payload.items() if not key.startswith("_")}
         data["id"] = row.id
         if row.kind == "batch":
@@ -238,6 +317,8 @@ def state(user: User = Depends(get_current_user), db: Session = Depends(get_db),
             output["accountStates"].append(data)
         elif row.kind == "alert":
             output["alertResponses"].append(data)
+    if before is not None:
+        return output
     if role(user) == "evaluator":
         people = db.scalars(select(User).where(User.id.in_(scope or []), User.is_active.is_(True), User.role == "operator").limit(500))
     elif role(user) == "operator":
@@ -265,7 +346,20 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
     target = ""
     result_id = None
     try:
-        if action == "startBatch":
+        require(user, "admin", "operator", "evaluator", "pending")
+        if action == "markNotices":
+            mark_read(db, user, args[0] if args else None)
+            db.commit()
+            return {"ok": True}
+        if action == "revokeEvaluator":
+            require(user, "operator", "admin")
+            owner = integer(args, 1) if role(user) == "admin" else user.id
+            reviewer = db.get(User, integer(args, 0))
+            if not reviewer:
+                raise HTTPException(404, "Evaluator grant not found")
+            revoke(db, reviewer, owner)
+            target = f"grower:{owner}/evaluator:{reviewer.id}"
+        elif action == "startBatch":
             require(user, "operator")
             form = parse(StartBatchInput, args[0] if args else {})
             device = db.scalar(select(Device).where(Device.owner_id == user.id, Device.is_demo.is_(False)).order_by(Device.id).with_for_update())
@@ -328,7 +422,7 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                 if batch.stage != "harvested" or batch.status != "active":
                     raise HTTPException(409, "Only a harvested tray can be released after cleaning")
                 checks = args[1] if len(args) > 1 else []
-                if not isinstance(checks, list) or any(not isinstance(c, str) for c in checks) or set(checks) != SANITATION:
+                if not isinstance(checks, list) or any(not isinstance(c, str) for c in checks) or len(checks) != len(SANITATION) or set(checks) != SANITATION:
                     raise HTTPException(422, "Complete the cleaning checklist before releasing the tray")
                 data["sanitation"] = {"at": iso(now()), "by": user.display_name, "checklist": checks}
                 batch.status = "archived"
@@ -356,8 +450,12 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
             target = result_id = row.id
         elif action in {"claimEvaluation", "submitEvaluation"}:
             require(user, "evaluator")
-            row = record(db, string(args, 0), "quality")
-            if not allowed_owner(db, user, row.owner_id) or row.assignee_id not in {None, user.id}:
+            check_id = string(args, 0)
+            owner = db.scalar(select(WorkflowRecord.owner_id).where(WorkflowRecord.id == check_id, WorkflowRecord.kind == "quality"))
+            if not owner or not allowed_owner(db, user, owner):
+                raise HTTPException(404, "Quality check not found")
+            row = record(db, check_id, "quality")
+            if row.assignee_id not in {None, user.id}:
                 raise HTTPException(404, "Quality check not found")
             data = dict(row.payload)
             if action == "claimEvaluation":
@@ -394,6 +492,10 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                 new_role = string(args, 1)
                 if new_role not in {"operator", "evaluator", "admin"}:
                     raise HTTPException(422, "Choose a supported staff role")
+                if target_user.role == "pending":
+                    raise HTTPException(409, "Review the pending application before assigning a staff role")
+                if target_user.role == "evaluator" and new_role != "evaluator":
+                    revoke(db, target_user)
                 previous = target_user.role
                 target_user.role = new_role
                 target = f"Account {target_user.id}: role {previous} -> {new_role}"
@@ -401,6 +503,8 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                 status = string(args, 1)
                 if status not in {"active", "deactivated", "suspended", "archived"}:
                     raise HTTPException(422, "Approve pending applications from the review page")
+                if target_user.role == "evaluator" and status != "active":
+                    revoke(db, target_user)
                 target_user.is_active = status == "active"
                 note = string(args, 2, 0 if status == "active" else 5, 1000)
                 db.add(WorkflowRecord(kind="account", owner_id=target_user.id, status=status, payload={"statusNote": note, "by": user.display_name}))
@@ -599,10 +703,15 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                 device = db.scalar(select(Device).where(Device.owner_id == user.id, Device.is_demo.is_(False)).order_by(Device.id))
                 if not device:
                     raise HTTPException(409, "Connect a chamber before recording maintenance")
+                if "chamberId" in form:
+                    device = db.scalar(select(Device).where(Device.id == integer([form["chamberId"]], 0),
+                        Device.owner_id == user.id, Device.is_demo.is_(False)))
+                    if not device:
+                        raise HTTPException(404, "Chamber not found")
                 kind = form.get("kind")
                 priority = form.get("priority")
                 issue = form.get("issue")
-                if kind not in {"request", "record"} or priority not in {"low", "medium", "high"} or not isinstance(issue, str) or not 10 <= len(issue.strip()) <= 2000:
+                if kind not in ("request", "record") or priority not in ("low", "medium", "high") or not isinstance(issue, str) or not 10 <= len(issue.strip()) <= 2000:
                     raise HTTPException(422, "Check the maintenance details")
                 if form.get("photo"):
                     raise HTTPException(422, "Photo uploads are not configured. Submit without claiming an attachment")
@@ -618,6 +727,23 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
             target = "Workspace record export requested; not a database backup"
         else:
             raise HTTPException(501, "This service is not configured. No changes were made")
+        if action == "requestEvaluation":
+            notify(db, [assignee] if assignee else reviewers(db, user.id), "evaluation",
+                   "Sample ready for review", "Open your requests to review the available checks.", "evaluations")
+        elif action in {"claimEvaluation", "submitEvaluation"}:
+            notify(db, [row.owner_id], "evaluation", "Quality check updated",
+                   "Your sample has been rated." if row.status == "completed" else "An evaluator has taken your request.", "evaluations")
+        elif action in {"reviewApplication", "reviewNameRequest"}:
+            notify(db, [row.owner_id], "account", "Request reviewed", f"Your request was {row.status}.", "profile")
+        elif action in {"applyForRole", "requestNameChange"}:
+            page = "accounts" if action == "requestNameChange" else "verification" if requested == "operator" else "accreditation"
+            notify(db, administrators(db), "account", "Review requested", "A staff request is awaiting a decision.", page)
+        elif action in {"createTicket", "submitAppeal", "replyTicket", "closeTicket", "decideAppeal"}:
+            staff_reply = role(user) == "admin"
+            notify(db, [row.owner_id] if staff_reply else administrators(db), "system", "Support request updated",
+                   "Open the conversation to see the latest update.", "help" if staff_reply else "support")
+        elif action in {"moderateReport", "reinstateListing"}:
+            notify(db, [listing.owner_id], "report", "Store review updated", "Check your store details for the latest decision.", "listing")
         audit(db, user, action, target)
         db.commit()
         return {"ok": True, "id": result_id, "message": "Saved to the workspace record. No equipment command was sent."}
@@ -629,15 +755,12 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
         raise
 
 
-class PublicReportInput(BaseModel):
+class PublicReportInput(Form):
     storeId: str = Field(min_length=1, max_length=36)
     reason: str = Field(min_length=3, max_length=120)
     details: str = Field(min_length=15, max_length=500)
     source: str = Field(pattern="^(web|mobile)$")
 
-
-_report_requests: dict[str, deque] = {}
-_report_lock = Lock()
 
 
 @router.post("/public-report", status_code=201)
@@ -645,27 +768,25 @@ def public_report(body: PublicReportInput, request: Request, db: Session = Depen
     """Submit a buyer's report about a currently published grower store.
 
     Stores that are hidden, unpublished or owned by inactive users return 404.
-    Each local API process limits a sender to five requests per 15 minutes;
-    multi-worker deployments should additionally configure shared edge limits.
+    A shared, rolling 15-minute window allows five attempts per sender.
     Returns only a receipt, without sender identity, store owner ID or private
     account fields. It does not send an email or decide a moderation outcome.
     """
-    current = monotonic()
     host = request.client.host if request.client else "unknown"
-    with _report_lock:
-        for key in list(_report_requests):
-            if not _report_requests[key] or current - _report_requests[key][-1] > 900:
-                del _report_requests[key]
-        if host not in _report_requests and len(_report_requests) >= 2000:
-            raise HTTPException(429, "Report intake is busy. Please try again later")
-        bucket = _report_requests.setdefault(host, deque(maxlen=5))
-        if len(bucket) == 5 and current - bucket[0] < 900:
-            raise HTTPException(429, "Please wait before sending another report")
-        bucket.append(current)
+    sender = sha256(host.encode()).hexdigest()
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("select pg_advisory_xact_lock(hashtextextended(:sender, 0))"), {"sender": sender})
+    cutoff = now() - timedelta(minutes=15)
+    db.execute(delete(ReportAttempt).where(ReportAttempt.created_at <= cutoff))
+    if db.scalar(select(func.count()).select_from(ReportAttempt).where(ReportAttempt.sender == sender)) >= 5:
+        raise HTTPException(429, "Please wait before sending another report", headers={"Retry-After": "900"})
+    db.add(ReportAttempt(sender=sender, created_at=now()))
+    db.commit()
     listing = db.scalar(select(StoreListing).join(User, StoreListing.owner_id == User.id).where(StoreListing.id == body.storeId, StoreListing.published.is_(True), StoreListing.moderation == "visible", User.is_active.is_(True), User.role == "operator"))
     if not listing:
         raise HTTPException(404, "Published store not found")
     row = WorkflowRecord(kind="report", owner_id=listing.owner_id, status="open", payload={"storeId": listing.id, "reason": body.reason, "details": body.details, "source": body.source})
     db.add(row)
+    notify(db, administrators(db), "report", "New store report", "Review the report in moderation.", "moderation")
     db.commit()
     return {"ok": True, "message": "Your report was saved for administrator review."}

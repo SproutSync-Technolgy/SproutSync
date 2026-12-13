@@ -34,8 +34,8 @@ def verify():
                     with Operations.context(MigrationContext.configure(connection)):
                         migration.upgrade()
                     current = migration.revision
-            if current not in {"0026_store_directory", "0027_prototype_workflows"}:
-                raise RuntimeError("Validation requires database revision 0024 through 0027; no changes committed")
+            if current not in {"0026_store_directory", "0027_prototype_workflows", "0028_workspace_integrity"}:
+                raise RuntimeError("Validation requires database revision 0024 through 0028; no changes committed")
 
             actors = {}
             for role in ("operator", "other", "evaluator", "pending", "admin", "superadmin"):
@@ -68,8 +68,13 @@ def verify():
             role_as("operator")
             store = connection.scalar(text(save), {"listing": json.dumps(listing)})
             store_id = store["id"]
+            if current == "0028_workspace_integrity":
+                denied("select public.grant_evaluator_access(:email)", {"email": actors["pending"][1] + "@example.invalid"})
+                denied("insert into public.batches(owner_id,code,seed_type,stage,status,started_at) values(:id,'INVALID','Seed','growing','active',now())", {"id": actors["operator"][0]})
+                connection.exec_driver_sql("RESET ROLE")
             batch = connection.scalar(text("""insert into public.batches(owner_id,code,seed_type,stage,status,started_at)
                 values(:owner,'STORE-RLS-TEST','Mung beans','growing','active',now()) returning id"""), {"owner": actors["operator"][0]})
+            role_as("operator")
             for key in ("owner_id", "moderation", "id"):
                 denied(save, {"listing": json.dumps({**listing, key: store_id})})
             denied(save, {"listing": json.dumps({**listing, "store_name": {"bad": "type"}})})
@@ -90,7 +95,16 @@ def verify():
             reviewer_email = actors["evaluator"][1] + "@example.invalid"
             connection.execute(text("select public.grant_evaluator_access(:email)"), {"email": reviewer_email})
             role_as("evaluator")
-            connection.execute(text("select public.rate_batch_inline(:batch,4,'Independent test assessment')"), {"batch": batch})
+            if current == "0028_workspace_integrity":
+                denied("select public.rate_batch_inline(:batch,4,'Unreviewed')", {"batch": batch})
+                denied("select * from public.workspace_notices")
+                denied("select * from public.alert_receipts")
+                denied("select * from public.report_attempts")
+                connection.exec_driver_sql("RESET ROLE")
+                connection.execute(text("insert into public.evaluations(evaluator_id,batch_id,rating,comments,created_at) values(:actor,:batch,4,'Independent assessment',now())"), {"actor": actors["evaluator"][0], "batch": batch})
+                role_as("evaluator")
+            else:
+                connection.execute(text("select public.rate_batch_inline(:batch,4,'Independent test assessment')"), {"batch": batch})
             denied("select public.admin_store_listings()")
 
             role_as("anon")
