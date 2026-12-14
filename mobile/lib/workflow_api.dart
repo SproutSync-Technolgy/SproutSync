@@ -27,25 +27,41 @@ class SecureSessionStore extends LocalStorage {
   final String _key;
   static const _storage = FlutterSecureStorage();
 
+  Future<void>? _initializing;
+  String? _current;
+
   @override
-  Future<void> initialize() async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<void> initialize() => _initializing ??= _restore();
+
+  Future<void> _restore() async {
+    // Android may delay a key-store read during first unlock. A timed-out
+    // read must not remove the legacy session while another attempt starts.
+    _current =
+        await _storage.read(key: _key).timeout(const Duration(seconds: 4));
+    final prefs = await SharedPreferences.getInstance()
+        .timeout(const Duration(seconds: 2));
     final old = prefs.getString(_key);
     if (old != null) {
-      if (!await hasAccessToken()) await persistSession(old);
+      if (_current == null) await persistSession(old);
       await prefs.remove(_key);
     }
   }
 
   @override
-  Future<String?> accessToken() => _storage.read(key: _key);
+  Future<String?> accessToken() async => _current;
   @override
-  Future<bool> hasAccessToken() => _storage.containsKey(key: _key);
+  Future<bool> hasAccessToken() async => _current?.isNotEmpty == true;
   @override
-  Future<void> removePersistedSession() => _storage.delete(key: _key);
+  Future<void> removePersistedSession() async {
+    _current = null;
+    await _storage.delete(key: _key);
+  }
+
   @override
-  Future<void> persistSession(String value) =>
-      _storage.write(key: _key, value: value);
+  Future<void> persistSession(String value) async {
+    await _storage.write(key: _key, value: value);
+    _current = value;
+  }
 }
 
 /// HTTPS-only client for the same reviewed transitions used by the dashboard.

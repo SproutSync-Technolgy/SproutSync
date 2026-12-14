@@ -1,6 +1,7 @@
 """Build an Android preview and publish its verified download metadata."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -28,11 +29,24 @@ if not url or not anon:
     raise SystemExit(
         "Configure the public Supabase URL and anon key in .env before building."
     )
+# Only the public project key may be compiled into a downloadable APK.
+if not anon.startswith("sb_publishable_"):
+    try:
+        payload = anon.split(".")[1]
+        role = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["role"]
+    except (ValueError, IndexError, KeyError, TypeError):
+        raise SystemExit("A Supabase publishable or anon key is required.") from None
+    if role != "anon":
+        raise SystemExit("Refusing to package a privileged Supabase key.")
 parser = argparse.ArgumentParser()
 parser.add_argument("--usb", action="store_true", help="Pin a local checkout certificate for Android USB testing")
 options = parser.parse_args()
 pin = ""
-api = settings.get("SPROUTSYNC_API_URL", "").strip().rstrip("/")
+# Use the same HTTPS deployment as the web dashboard on a phone away from a PC.
+deployment = json.loads((root / "frontend/dashboard/vercel.json").read_text(encoding="utf-8"))
+endpoint = next(rule["destination"] for rule in deployment["rewrites"] if rule["source"] == "/api/:path*")
+default_api = endpoint.removesuffix("/api/:path*")
+api = (settings.get("SPROUTSYNC_API_URL") or default_api).strip().rstrip("/")
 if options.usb:
     from mobile_usb import ORIGIN, public_certificate
     api, pin = ORIGIN, public_certificate()
@@ -72,12 +86,16 @@ with tempfile.TemporaryDirectory(
         "--release",
         "--no-tree-shake-icons",
         "--target-platform",
-        "android-arm64",
+        "android-arm64" if pin else "android-arm,android-arm64,android-x64",
         "--dart-define-from-file=" + str(config),
     ]
     subprocess.run(command, cwd=root / "mobile", env=environment, check=True)
 apk = root / "mobile/build/app/outputs/flutter-apk/app-release.apk"
-target = root / "frontend/dashboard/public/downloads"
+# Machine-specific USB packages and alternate environments never overwrite
+# the checked-in deployment artifact.
+target = (tool_root / "usb-downloads" if pin else
+          tool_root / "custom-downloads" if api != default_api else
+          root / "frontend/dashboard/public/downloads")
 target.mkdir(parents=True, exist_ok=True)
 destination = target / "sproutsync-preview.apk"
 shutil.copyfile(apk, destination)
@@ -85,7 +103,7 @@ metadata = {
     "available": True,
     "version": version_match[1],
     "build_number": int(version_match[2]),
-    "platform": "Android 7.0+ (ARM64)",
+    "platform": "Android 7.0+ (ARM64)" if pin else "Android 7.0+ (ARM and x86-64)",
     "filename": destination.name,
     "url": "/downloads/" + destination.name,
     "size_bytes": destination.stat().st_size,
@@ -95,5 +113,5 @@ metadata = {
 (target / "mobile-release.json").write_text(
     json.dumps(metadata, indent=2), encoding="utf-8"
 )
-print("Downloadable Android preview published:", destination.name)
+print("Android package:", destination.relative_to(root))
 print("Size:", metadata["size_bytes"], "bytes; SHA-256:", metadata["sha256"])

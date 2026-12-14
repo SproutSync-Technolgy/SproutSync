@@ -24,7 +24,9 @@ coverage/
 test-results/
 playwright-report/
 frontend/dashboard/public/downloads/*.apk
-frontend/dashboard/public/downloads/mobile-release.json
+# Distribute the same tested Android package with every dashboard build.
+!frontend/dashboard/public/downloads/sproutsync-preview.apk
+!frontend/dashboard/public/downloads/mobile-release.json
 .coverage
 supabase/.temp/
 Thumbs.db

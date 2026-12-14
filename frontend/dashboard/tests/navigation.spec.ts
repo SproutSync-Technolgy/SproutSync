@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import {test,expect} from "@playwright/test";
 import {mock} from "./fixtures/workspace";
 test("public layout and every primary destination",async({page})=>{
@@ -64,15 +66,15 @@ const release = {
 };
 
 test("one download action starts one APK download and never opens a browser app", async ({page}) => {
+  test.setTimeout(120000);
   await mock(page);
   let files = 0;
   page.on("download", () => files++);
-  await page.route("**/downloads/mobile-release.json", r => r.fulfill({json:release}));
-  await page.route("**/downloads/SproutSync.apk", route => {
-    const head = route.request().method() === "HEAD";
-    return route.fulfill({status: 200, contentType:"application/vnd.android.package-archive",
-      headers:{"content-length":"4"}, body:head ? "" : "test"});
-  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const response = await page.request.get("/downloads/mobile-release.json");
+  expect(response.ok()).toBe(true);
+  const manifest = await response.json();
+  expect(manifest.channel).toBe("Internal Android build");
   await page.goto("/");
   await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in|No signal|Cycle not reported/)).toHaveCount(0);
   const action = page.getByRole("button", {name:"Download mobile app",exact:true});
@@ -83,6 +85,11 @@ test("one download action starts one APK download and never opens a browser app"
   ]);
   expect(download.suggestedFilename()).toBe("SproutSync.apk");
   expect(await download.failure()).toBeNull();
+  const hash = createHash("sha256");
+  const stream = createReadStream(await download.path());
+  for await (const chunk of stream) hash.update(chunk);
+  expect(stream.bytesRead).toBe(manifest.size_bytes);
+  expect(hash.digest("hex")).toBe(manifest.sha256);
   await expect(page).toHaveURL(/\/download$/);
   await expect(page.getByRole("link",{name:"Download again"})).toBeVisible();
   await page.reload();
@@ -112,4 +119,23 @@ test("old app bookmarks show the download page and recover from missing files", 
   await page.getByRole("button",{name:"Workspace",exact:true}).click();
   await expect(page).toHaveURL(/\/workspace\/overview$/);
   await expect(page.getByRole("heading").first()).toBeVisible();
+});
+
+test("Android downloads work on hosts without HEAD but reject a web-page fallback", async ({ page }) => {
+  await mock(page);
+  let fallback = true;
+  await page.route("**/downloads/mobile-release.json", r => r.fulfill({ json: release }));
+  await page.route("**/downloads/SproutSync.apk", async route => {
+    if (route.request().method() === "HEAD") return route.fulfill({status: 405});
+    expect(route.request().headers().range).toBe("bytes=0-3");
+    if (fallback) return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+    await route.fulfill({status: 206, headers: {"content-range":"bytes 0-3/4"},
+      body: Buffer.from([0x50, 0x4b, 3, 4])});
+  });
+  await page.goto("/download");
+  await expect(page.getByRole("alert")).toContainText("package is missing");
+  await expect(page.getByRole("link", {name:"Download Android app"})).toHaveCount(0);
+  fallback = false;
+  await page.getByRole("button", {name:"Try again"}).click();
+  await expect(page.getByRole("link", {name:"Download Android app"})).toBeVisible();
 });

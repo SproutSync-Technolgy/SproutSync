@@ -23,22 +23,47 @@ function validRelease(value: unknown): value is Release {
     typeof file.channel === "string" && typeof file.platform === "string" && typeof file.version === "string";
 }
 
+class MissingPackage extends Error {}
+
 async function getRelease(signal: AbortSignal) {
   const options = { signal, cache: "no-store", redirect: "error" } as const;
   const metadata = await fetch("/downloads/mobile-release.json", options);
+  if (metadata.status === 404 || metadata.headers.get("content-type")?.includes("text/html")) throw new MissingPackage();
   if (!metadata.ok) throw new Error();
   const file: unknown = await metadata.json();
-  if (!validRelease(file)) throw new Error();
+  if (!validRelease(file)) throw new MissingPackage();
+
+  // Some hosts do not implement HEAD. Request only the ZIP signature in
+  // that case, and cancel the stream if the server ignores the range.
   const check = await fetch(file.url, { ...options, method: "HEAD" });
-  const size = check.headers.get("content-length");
-  if (!check.ok || check.headers.get("content-type")?.includes("text/html") ||
-      (size !== null && Number(size) !== file.size_bytes)) throw new Error();
+  if ([403, 405, 501].includes(check.status)) {
+    const probe = await fetch(file.url, { ...options, headers: { Range: "bytes=0-3" } });
+    try {
+      if (!probe.ok || probe.headers.get("content-type")?.includes("text/html")) throw new MissingPackage();
+      const size = probe.status === 206
+        ? probe.headers.get("content-range")?.split("/")[1]
+        : probe.headers.get("content-length");
+      if (size && Number(size) !== file.size_bytes) throw new MissingPackage();
+      if (probe.status === 206) {
+        const bytes = new Uint8Array(await probe.arrayBuffer());
+        if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 3 || bytes[3] !== 4) throw new MissingPackage();
+      }
+    } finally {
+      if (!probe.bodyUsed) await probe.body?.cancel();
+    }
+  } else {
+    const size = check.headers.get("content-length");
+    if (check.status === 404 || check.headers.get("content-type")?.includes("text/html") ||
+        (check.ok && size !== null && Number(size) !== file.size_bytes)) throw new MissingPackage();
+    if (!check.ok) throw new Error();
+  }
   return file;
 }
 
 export function MobileDownload() {
   const [release, setRelease] = useState<Release | null>(null);
   const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [requested, setRequested] = useState(false);
   const link = useRef<HTMLAnchorElement>(null);
@@ -50,7 +75,7 @@ export function MobileDownload() {
     setLoading(true);
     getRelease(controller.signal)
       .then(file => { if (active) setRelease(file); })
-      .catch(() => { if (active) setRelease(null); })
+      .catch(error => { if (active) { setRelease(null); setMissing(error instanceof MissingPackage); } })
       .finally(() => {
         clearTimeout(timer);
         if (active) setLoading(false);
@@ -81,6 +106,7 @@ export function MobileDownload() {
             <div className="mt-6 rounded-2xl bg-canvas p-4 text-sm text-forest-900">
               <p className="flex items-center gap-2 font-semibold"><Smartphone size={18} aria-hidden/>{release.platform}</p>
               <p className="mt-2 text-xs text-stone-600">Version {release.version} · {(release.size_bytes / 1024 / 1024).toFixed(1)} MB</p>
+              {release.channel === "Internal Android build" && <p className="mt-3">Test build · Use an internet connection to sign in and sync records.</p>}
               {release.channel === "Internal USB build" && <p className="mt-3">This test build needs a USB connection to the SproutSync computer to save staff updates.</p>}
               {release.channel.includes("unavailable") && <p className="mt-3">This build can display records but cannot save staff updates.</p>}
             </div>
@@ -98,7 +124,7 @@ export function MobileDownload() {
           </>
         ) : (
           <div className="mt-6 space-y-4">
-            <p role="alert" className="text-sm text-stone-700">The Android download is unavailable. Check your connection or try again later.</p>
+            <p role="alert" className="text-sm text-stone-700">{missing ? "The Android download is unavailable on this site. The app package is missing or out of date." : "Couldn’t reach the download server. Check your connection and try again."}</p>
             <Button block onClick={() => setAttempt(n => n + 1)}>Try again</Button>
           </div>
         )}

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens.dart';
 import 'market.dart';
+import 'startup.dart';
 import 'workflow_api.dart';
 import 'onboarding.dart';
 import 'auth_redirect.dart';
@@ -14,18 +15,38 @@ const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 /// Public client key; database policies enforce account access.
 const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-/// Initializes Supabase and launches the mobile app.
-Future<void> main() async {
+/// Mount the native UI before reading any platform storage or session.
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  if (supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty) {
-    await Supabase.initialize(
-        url: supabaseUrl,
-        publishableKey: supabaseKey,
-        authOptions: FlutterAuthClientOptions(
-            localStorage: SecureSessionStore(supabaseUrl)));
-  }
   runApp(SproutSyncMobileApp(
       configured: supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty));
+}
+
+Future<void> _connect(bool temporary) async {
+  final LocalStorage store =
+      temporary ? const EmptyLocalStorage() : SecureSessionStore(supabaseUrl);
+  // Check the key store before constructing Supabase's process-wide client.
+  // If Android cannot unlock it, the user can explicitly choose a transient
+  // session. No saved token is erased or copied to unencrypted storage.
+  if (!temporary) {
+    try {
+      await store.initialize().timeout(const Duration(seconds: 8));
+    } catch (_) {
+      throw const SessionStorageUnavailable();
+    }
+  }
+  try {
+    await Supabase.initialize(
+      url: supabaseUrl,
+      publishableKey: supabaseKey,
+      authOptions: FlutterAuthClientOptions(localStorage: store),
+    );
+  } catch (_) {
+    // Initialization can fail after the SDK has assigned its singleton.
+    // Retrying must not reuse a partially initialized client.
+    await Supabase.instance.dispose();
+    rethrow;
+  }
 }
 
 /// Configures the shared mobile theme and authenticated entry.
@@ -42,7 +63,7 @@ class SproutSyncMobileApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: fieldTheme(),
       home: configured
-          ? const SessionGate()
+          ? const StartupGate(initialize: _connect, child: SessionGate())
           : const Scaffold(
               body: SafeArea(
                   child: Center(
@@ -107,32 +128,41 @@ class _SessionGateState extends State<SessionGate> {
       } else if (next != null && state.event == AuthChangeEvent.signedIn) {
         unawaited(loadProfile());
       }
+    }, onError: (Object failure) {
+      if (!mounted || userId == null) return;
+      setState(() {
+        version++;
+        profile = null;
+        error =
+            'Could not refresh your session. Check your connection and try again.';
+      });
     });
   }
 
   Future<void> loadProfile() async {
     final expected = userId;
     final ticket = ++version;
-    final level = client.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (level.nextLevel == AuthenticatorAssuranceLevels.aal2 &&
-        level.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+    try {
+      final level = client.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (level.nextLevel == AuthenticatorAssuranceLevels.aal2 &&
+          level.currentLevel != AuthenticatorAssuranceLevels.aal2) {
+        if (mounted) {
+          setState(() {
+            needsFactor = true;
+            profile = null;
+          });
+        }
+        return;
+      }
       if (mounted) {
         setState(() {
-          needsFactor = true;
-          profile = null;
+          needsFactor = false;
+          error = null;
         });
       }
-      return;
-    }
-    if (mounted) {
-      setState(() {
-        needsFactor = false;
-        error = null;
-      });
-    }
-    try {
-      final result =
-          Map<String, dynamic>.from(await client.rpc('ensure_profile'));
+      final result = Map<String, dynamic>.from(await client
+          .rpc('ensure_profile')
+          .timeout(const Duration(seconds: 15)));
       if (mounted && version == ticket && userId == expected) {
         setState(() => profile = result);
       }

@@ -53,7 +53,8 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
 
   Future<void> checkFirstLaunch() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(seconds: 3));
       if (!mounted) return;
       final first = prefs.getBool('welcomeSeen') != true;
       setState(() => showTour = first);
@@ -79,59 +80,153 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
     final slide = _slides[step];
     final last = step == _slides.length - 1;
     final duration = Duration(
-        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180);
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 320);
     return Scaffold(
-        body: SafeArea(
-            child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                children: [
-          Row(children: [
-            Image.asset('assets/logo.png', height: 36),
-            const SizedBox(width: 8),
-            const Expanded(
-                child: Text('SproutSync',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w800, fontSize: 19))),
-            if (!last) TextButton(onPressed: finish, child: const Text('Skip')),
-          ]),
-          const SizedBox(height: 12),
-          ClipRRect(
-              borderRadius: BorderRadius.circular(28),
-              child: SizedBox(
-                  height: (MediaQuery.sizeOf(context).height * .39)
-                      .clamp(180.0, 420.0),
-                  child: AnimatedSwitcher(
-                      duration: duration,
-                      layoutBuilder: (current, previous) => Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                ...previous,
-                                if (current != null) current
-                              ]),
-                      child: Image.asset('assets/${_photos[slide.$1]}',
-                          key: ValueKey(step),
-                          fit: BoxFit.cover,
-                          excludeFromSemantics: true)))),
-          const SizedBox(height: 22),
-          Text('${step + 1} of ${_slides.length}   ·   ${slide.$2}',
-              style: const TextStyle(
-                  fontWeight: FontWeight.w700, color: FieldColors.forest)),
-          const SizedBox(height: 8),
-          Semantics(
-              liveRegion: true,
-              header: true,
-              child: Text(slide.$3,
-                  style: Theme.of(context).textTheme.headlineMedium)),
-          const SizedBox(height: 10),
-          Text(slide.$4,
-              style: const TextStyle(fontSize: 16, color: FieldColors.muted)),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-              onPressed: last ? finish : () => setState(() => step++),
-              icon: const Icon(Icons.arrow_forward),
-              iconAlignment: IconAlignment.end,
-              label: Text(last ? 'Get started' : 'Next')),
-        ])));
+      body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
+        final photoHeight = (constraints.maxWidth * 1.075)
+            .clamp(160.0, (constraints.maxHeight * .51).clamp(160.0, 480.0));
+        return SingleChildScrollView(
+            child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          child: ClipRRect(
+                              borderRadius: BorderRadius.circular(32),
+                              child: SizedBox(
+                                  height: photoHeight,
+                                  child: Stack(fit: StackFit.expand, children: [
+                                    AnimatedSwitcher(
+                                        duration: duration,
+                                        layoutBuilder: (current, previous) =>
+                                            Stack(
+                                                fit: StackFit.expand,
+                                                children: [
+                                                  ...previous,
+                                                  if (current != null) current
+                                                ]),
+                                        transitionBuilder: (child, animation) =>
+                                            FadeTransition(
+                                                opacity: animation,
+                                                child: ScaleTransition(
+                                                    scale: Tween<double>(
+                                                            begin: 1.04, end: 1)
+                                                        .animate(animation),
+                                                    child: child)),
+                                        child: Image.asset(
+                                            'assets/${_photos[slide.$1]}',
+                                            key: ValueKey(step),
+                                            fit: BoxFit.cover,
+                                            excludeFromSemantics: true)),
+                                    const DecoratedBox(
+                                        decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                                begin: Alignment.topCenter,
+                                                end: Alignment.bottomCenter,
+                                                colors: [
+                                          Colors.transparent,
+                                          Colors.transparent,
+                                          Color(0xb30e2a20)
+                                        ]))),
+                                    if (!last)
+                                      Positioned(
+                                          top: 12,
+                                          right: 12,
+                                          child: TextButton(
+                                              onPressed: finish,
+                                              style: TextButton.styleFrom(
+                                                  backgroundColor: Colors.white,
+                                                  foregroundColor:
+                                                      FieldColors.ink),
+                                              child: const Text('Skip'))),
+                                    Positioned(
+                                        left: 16,
+                                        bottom: 16,
+                                        right: 16,
+                                        child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                    color: FieldColors.lime,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            30)),
+                                                child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 7),
+                                                    child: Text(
+                                                        '${step + 1} · ${slide.$2}',
+                                                        style: const TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            fontSize: 13,
+                                                            color: FieldColors
+                                                                .ink)))))),
+                                  ])))),
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                          child: Semantics(
+                              liveRegion: true,
+                              header: true,
+                              child: Text(slide.$3,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineMedium
+                                      ?.copyWith(
+                                          height: 1.08,
+                                          fontSize: 30,
+                                          fontWeight: FontWeight.w600)))),
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                          child: Text(slide.$4,
+                              style: const TextStyle(
+                                  height: 1.5,
+                                  fontSize: 16,
+                                  color: FieldColors.muted))),
+                    ]),
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Semantics(
+                              label: 'Step ${step + 1} of ${_slides.length}',
+                              child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    for (var i = 0; i < _slides.length; i++)
+                                      AnimatedContainer(
+                                          duration: duration,
+                                          height: 8,
+                                          width: i == step ? 28 : 8,
+                                          margin: const EdgeInsets.symmetric(
+                                              horizontal: 3),
+                                          decoration: BoxDecoration(
+                                              color: i == step
+                                                  ? FieldColors.ink
+                                                  : const Color(0xffc3cdc5),
+                                              borderRadius:
+                                                  BorderRadius.circular(8))),
+                                  ])),
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                              onPressed:
+                                  last ? finish : () => setState(() => step++),
+                              icon: const Icon(Icons.arrow_forward),
+                              iconAlignment: IconAlignment.end,
+                              label: Text(last ? 'Get started' : 'Next')),
+                        ])),
+              ]),
+        ));
+      })),
+    );
   }
 }
 
