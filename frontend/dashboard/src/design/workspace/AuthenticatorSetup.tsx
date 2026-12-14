@@ -5,7 +5,7 @@ import { Button, Callout, Field, Input, Modal, useToast } from "../components/ki
 
 type Setup = { id: string; qr: string; secret: string };
 
-export function AuthenticatorSetup() {
+export function AuthenticatorSetup({ onVerified }: { onVerified?: () => void } = {}) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [code, setCode] = useState("");
@@ -66,6 +66,7 @@ export function AuthenticatorSetup() {
       setError("");
       setEnabled(true);
       toast({title:"Authenticator verified",description:"Use your authenticator when you sign in."});
+      onVerified?.();
     } catch {
       setError("Could not verify this code. Check your connection and use a fresh six-digit code.");
     } finally {

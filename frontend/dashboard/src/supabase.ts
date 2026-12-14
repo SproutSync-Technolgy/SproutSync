@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 
 import { supabaseUrl, supabaseAnonKey, apiUrl } from './config';
 
+const authStorageKey = (import.meta.env.VITE_AUTH_STORAGE_KEY ?? '').trim() || undefined;
+
 /** Shared Supabase Auth client for browser sessions and OAuth callbacks. */
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
@@ -9,6 +11,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    ...(authStorageKey ? { storageKey: authStorageKey } : {}),
   },
 });
 

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from "@supabase/supabase-js";
 import { apiFetch, supabase } from "../../supabase";
 import { directoryRequest, useDirectory, type PublicStore, type StoreListing } from "../../data/directory";
-import { emptyWorkspace, errorMessage, fetchAccounts, loadWorkspace, saveProfile, type Profile, type WorkspaceData } from "../../data/workspace";
+import { emptyWorkspace, errorMessage, fetchAccounts, fetchAdminBootstrap, fetchAdminRoster, loadWorkspace, saveProfile, type AdminProfile, type Profile, type WorkspaceData } from "../../data/workspace";
 import { useLiveTelemetry } from "../../data/liveTelemetry";
 import type { DB, Listing, Role, User, Stage, Tray } from "./core";
 import { useRoute } from "./hooks";
@@ -27,11 +27,15 @@ export async function request<T>(url: string, method = "GET", body?: unknown): P
 }
 
 const roleOf = (role: string): Role => role === "superadmin" || role === "admin" ? "admin" : role === "evaluator" ? "evaluator" : "operator";
-const userOf = (profile: Profile): User => ({
-  id: String(profile.id), serialId: `SS-${profile.id}`, role: roleOf(profile.role), name: profile.display_name || `${profile.first_name} ${profile.last_name}`.trim(),
-  email: profile.email, phone: profile.phone, org: profile.organization, organization: profile.organization, city: "", status: "active", passwordHash: "",
-  joinedAt: "", emailVerified: Boolean(profile.onboarding_email_verified_at), googleLinked: profile.registration_provider === "google", prefs: { inApp: true, harvest: true, email: false },
-});
+const userOf = (profile: Profile, providers?: string[], passwordSetFlag?: boolean): User => {
+  const hasGoogle = providers ? providers.includes("google") : profile.registration_provider === "google";
+  const hasPassword = Boolean(passwordSetFlag) || (providers ? providers.includes("email") : profile.registration_provider !== "google");
+  return {
+    id: String(profile.id), serialId: `SS-${profile.id}`, role: roleOf(profile.role), name: profile.display_name || `${profile.first_name} ${profile.last_name}`.trim(),
+    email: profile.email, phone: profile.phone, org: profile.organization, organization: profile.organization, city: "", status: "active", passwordHash: "",
+    joinedAt: "", emailVerified: Boolean(profile.onboarding_email_verified_at), phoneVerified: Boolean(profile.phone_verified_at), googleLinked: hasGoogle, hasPassword, prefs: { inApp: true, harvest: true, email: false },
+  };
+};
 const listingOf = (s: PublicStore | StoreListing, owner: string): Listing => ({
   operatorId: owner, storeName: s.store_name, city: s.city, pickup: s.pickup, hours: s.hours, pricePerKg: s.price_per_kg, minOrderKg: s.min_order_kg,
   availability: s.availability, nextHarvest: s.next_harvest_at ?? "", phone: s.contact_phone, channel: "SMS / Call", email: s.contact_email,
@@ -75,7 +79,7 @@ async function workflowSnapshot(signal: AbortSignal) {
   return result;
 }
 
-function useStoreValue() {
+function useStoreValue(adminMode = false) {
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
   // A new token must finish verification before any private request starts.
@@ -83,6 +87,9 @@ function useStoreValue() {
   const mfaChecking = Boolean(session && verifiedToken !== session.access_token);
   const [mfaRequired,setMfaRequired] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [adminBootstrap, setAdminBootstrap] = useState<AdminProfile | null>(null);
+  const [adminDenied, setAdminDenied] = useState(false);
+  const [adminRoster, setAdminRoster] = useState<AdminProfile[]>([]);
   const [raw, setRaw] = useState<WorkspaceData>(emptyWorkspace);
   const [accounts, setAccounts] = useState<User[]>([]);
   const [privateStores, setPrivateStores] = useState<StoreListing[]>([]);
@@ -109,7 +116,7 @@ function useStoreValue() {
     supabase.auth.getSession().then(({ data, error: failure }) => { if (active) { sessionIdentity.current=data.session?.user.id;setSession(data.session); setChecking(false); if (failure) setError(failure.message); } });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next); setChecking(false);
-      if (!next || next.user.id !== sessionIdentity.current) { setProfile(null); setPrefs({inApp:true,harvest:true,email:false});setRaw(emptyWorkspace); setAccounts([]); setPrivateStores([]); setWorkflows(emptyWorkflows);setWorkflowReady(false);setVerifiedToken(null);setMfaRequired(false);setError(""); }
+      if (!next || next.user.id !== sessionIdentity.current) { setProfile(null); setAdminBootstrap(null); setAdminDenied(false); setAdminRoster([]); setPrefs({inApp:true,harvest:true,email:false});setRaw(emptyWorkspace); setAccounts([]); setPrivateStores([]); setWorkflows(emptyWorkflows);setWorkflowReady(false);setVerifiedToken(null);setMfaRequired(false);setError(""); }
       sessionIdentity.current=next?.user.id;
     });
     return () => { active = false; subscription.unsubscribe(); };
@@ -117,6 +124,13 @@ function useStoreValue() {
   useEffect(() => {
     const token = session?.access_token;
     if (!token) return;
+    // Authenticator MFA applies exclusively to Administrators (adminMode).
+    // Growers and Evaluators never use TOTP authenticator apps.
+    if (!adminMode) {
+      setMfaRequired(false);
+      setVerifiedToken(token);
+      return;
+    }
     let active = true;
     async function checkAssurance(bearer: string) {
       try {
@@ -134,18 +148,55 @@ function useStoreValue() {
     }
     void checkAssurance(token);
     return () => { active = false; };
-  }, [session?.access_token]);
+  }, [adminMode, session?.access_token]);
   useEffect(() => {
-    if (!session || mfaRequired || mfaChecking) return;
+    if (!session || mfaChecking) return;
+    if (!adminMode && mfaRequired) return;
     let active = true;
     setLoading(true); setError("");
+    if (adminMode) {
+      setAdminDenied(false);
+      fetchAdminBootstrap()
+        .then((adm) => {
+          if (!active) return;
+          setAdminBootstrap(adm);
+          if (adm.mfa_enrolled && adm.aal === "aal2") {
+            setProfile({
+              id: adm.id,
+              email: adm.email,
+              role: adm.admin_level,
+              display_name: adm.display_name || adm.email,
+              first_name: adm.first_name,
+              last_name: adm.last_name,
+              organization: adm.organization,
+              phone: adm.phone,
+              profile_complete: true,
+              avatar_url: adm.avatar_url,
+              registration_provider: "email",
+              onboarding_email_verified_at: adm.created_at,
+            });
+          } else {
+            setProfile(null);
+          }
+          setLoading(false);
+        })
+        .catch((failure: Error & { status?: number }) => {
+          if (!active) return;
+          setAdminBootstrap(null);
+          setProfile(null);
+          if (failure.status === 403) setAdminDenied(true);
+          else setError(failure.message);
+          setLoading(false);
+        });
+      return () => { active = false; };
+    }
     supabase.rpc("ensure_profile").then(({ data, error: failure }) => {
       if (!active) return;
       if (failure) {setProfile(null);setError(failure.message);} else setProfile(data as Profile);
       setLoading(false);
     });
     return () => { active = false; };
-  }, [session?.access_token, attempt, mfaRequired, mfaChecking]);
+  }, [adminMode, session?.access_token, attempt, mfaRequired, mfaChecking]);
   useEffect(() => {
     if (!profile || mfaRequired || mfaChecking) return;
     const controller = new AbortController();
@@ -156,7 +207,7 @@ function useStoreValue() {
       if (running || controller.signal.aborted || (!initial && document.hidden)) return;
       running = true;
       try {
-        if (!initial) {
+        if (!initial && !adminMode) {
           const {data, error: failure} = await supabase.rpc("ensure_profile");
           if (controller.signal.aborted) return;
           if (failure || data?.is_active === false) {
@@ -194,7 +245,8 @@ function useStoreValue() {
     window.addEventListener("online",sync);
     if (["admin", "superadmin"].includes(profile.role)) {
       setAccountsLoading(true);setPrivateLoading(true);
-      fetchAccounts().then((rows) => { if (!controller.signal.aborted) setAccounts(rows.map((row) => ({ ...userOf({ ...row, profile_complete: true, registration_provider: "", onboarding_email_verified_at: null }), status: row.role==='pending'?'pending':row.is_active&&['operator','evaluator','admin','superadmin'].includes(row.role)?'active':'deactivated', joinedAt: row.created_at ?? "" }))); }).catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); }).finally(()=>{if(!controller.signal.aborted)setAccountsLoading(false);});
+      fetchAccounts().then((rows) => { if (!controller.signal.aborted) setAccounts(rows.map((row) => ({ ...userOf({ ...row, profile_complete: true, registration_provider: "", onboarding_email_verified_at: row.email_verified ? "verified" : null, phone_verified_at: row.phone_verified ? "verified" : null }), status: row.role==='pending'?'pending':row.is_active&&['operator','evaluator','admin','superadmin'].includes(row.role)?'active':'deactivated', joinedAt: row.created_at ?? "" }))); }).catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); }).finally(()=>{if(!controller.signal.aborted)setAccountsLoading(false);});
+      fetchAdminRoster().then((rows) => { if (!controller.signal.aborted) setAdminRoster(rows); }).catch(() => {});
       loadAdminStores(controller.signal).then((rows) => { if (!controller.signal.aborted) setPrivateStores(rows); }).catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); }).finally(()=>{if(!controller.signal.aborted)setPrivateLoading(false);});
     } else if (profile.role === "operator") {
       setPrivateLoading(true);setAccountsLoading(false);
@@ -215,7 +267,9 @@ function useStoreValue() {
   const db = useMemo<DB>(() => {
     const actual=Object.fromEntries(Object.entries(raw).map(([key,rows])=>[key,rows.filter(row=>!(row as {is_demo?:boolean}).is_demo)])) as WorkspaceData;
     const users = [...accounts];
-    if (profile) { const index = users.findIndex((u) => u.id === String(profile.id)); const me = { ...userOf(profile), prefs }; if (index >= 0) users[index] = { ...users[index], ...me }; else users.push(me); }
+    const authProviders = Array.isArray(session?.user?.app_metadata?.providers) ? (session.user.app_metadata.providers as string[]) : undefined;
+    const passwordSetFlag = Boolean(session?.user?.user_metadata?.password_set);
+    if (profile) { const index = users.findIndex((u) => u.id === String(profile.id)); const me = { ...userOf(profile, authProviders, passwordSetFlag), prefs }; if (index >= 0) users[index] = { ...users[index], ...me }; else users.push(me); }
     for(const account of users){const app=workflows.applications.find(a=>a.userId===account.id);if(account.status==='pending'&&app){account.role=app.role;if(app.status==='rejected')account.status='rejected';}const state=workflows.accountStates?.find(s=>s.userId===account.id);if(state&&account.status==='deactivated'&&['suspended','archived','deactivated'].includes(state.status)){account.status=state.status;account.statusNote=state.statusNote;}}
     // Public contacts remain separate from real staff accounts and the admin account list.
     const publicDirectory = directory.stores.map((store) => ({ ...listingOf(store, `store:${store.id}`), operator: { id: `store:${store.id}`, serialId: store.id, name: store.store_name, org: store.store_name, email: store.contact_email, phone: store.contact_phone, city: store.city, role: "operator" as const, status: "active" as const, passwordHash: "", emailVerified: false, joinedAt: "", prefs: { inApp: false, harvest: false, email: false } }, rating: { avg: store.rating_average, count: store.rating_count } }));
@@ -229,13 +283,13 @@ function useStoreValue() {
       batches: actual.batches.map((b) => {const detail = workflows.batchDetails.find(d=>d.batchId === String(b.id));const tray=actual.trays.find(t=>t.id===b.tray_id);const quality=workflows.evaluations.find(e=>e.batchId===String(b.id));return { id: String(b.id), code: b.code, chamberId: detail?.chamberId ?? (tray ? String(tray.device_id):String(actual.devices.find((d) => d.owner_id === b.owner_id)?.id ?? "")), operatorId: String(b.owner_id), tray: (detail?.tray ?? tray?.position ?? 0) as Tray, seedLot: detail?.seedLot ?? "Not recorded", seedKg: b.seed_weight_grams != null ? b.seed_weight_grams/1000 : detail?.seedKg ?? null, profileId: detail?.profileId ?? "", stage: (detail?.stopped ? "cancelled" : b.status === "archived" ? "closed" : b.stage === "rinsing" ? "growing" : b.stage) as Stage, startAt: b.started_at, notes: b.notes ?? "", photo: b.stage === "harvested" ? "harvest" : b.stage === "soaking" ? "early" : "growing", harvest:detail?.harvest,sanitation:detail?.sanitation,operatorNotes:detail?.operatorNotes,readyAt:detail?.readyAt,closedReason:detail?.closedReason,evaluation:quality?.status === "pending" ? "requested" : quality?.status };}),
       alerts: actual.alerts.map((a) => alertResponses({ id: String(a.id), key: String(a.id), chamberId: String(a.device_id ?? actual.devices.find((d) => d.owner_id === a.owner_id)?.id ?? ""), severity: a.severity === "critical" ? "critical" : a.severity === "info" ? "info" : "warning", title: a.title, source: a.category, reading: a.message, threshold: "See recorded alert", recommendation: a.recommended_action, firstAt: a.created_at, lastAt: a.created_at, state: a.status === "resolved" ? "resolved" : a.status === "acknowledged" ? "acknowledged" : "active" },workflows.alertResponses)),
       evaluations: [...workflows.evaluations,...actual.evaluations.filter(e=>!workflows.evaluations.some(w=>w.batchId===String(e.batch_id)&&w.status==="completed"&&w.rating===e.rating)).map((e) => ({ id: String(e.id), batchId: String(e.batch_id), operatorId: String(actual.batches.find((b) => b.id === e.batch_id)?.owner_id ?? ""), requestedBy: "", requestedAt: e.created_at, notes: e.comments, status: "completed" as const, rating: e.rating, observations: e.comments, completedAt: e.created_at }))],
-      listings: privateStores.length ? privateStores.map((s) => ({...listingOf(s, String(s.owner_id)), ...workflows.reports.some(r=>r.operatorId===String(s.owner_id)&&r.action==='Warning issued to operator'&&!r.reinstated) ? {moderation:'warned' as const}: {}})) : profile?.role === "operator" ? [{operatorId: String(profile.id),storeName: profile.organization || "",city:"",pickup:"",hours:"",pricePerKg:0,minOrderKg:0.5,availability:"sold_out",nextHarvest:"",phone:profile.phone,channel:"Phone",email:"",visible:false,moderation:"ok",photo:"harvest",description:"",updatedAt:""}] : [],
+      listings: privateStores.length ? privateStores.map((s) => ({...listingOf(s, String(s.owner_id)), ...workflows.reports.some(r=>r.operatorId===String(s.owner_id)&&r.action==='Warning issued to operator'&&!r.reinstated) ? {moderation:'warned' as const}: {}})) : profile?.role === "operator" ? [{operatorId: String(profile.id),storeName: profile.organization || "",city:"Caloocan City North",pickup:"",hours:"",pricePerKg:0,minOrderKg:0.5,availability:"sold_out",nextHarvest:"",phone:profile.phone,channel:"Phone",email:"",visible:false,moderation:"ok",photo:"harvest",description:"",updatedAt:""}] : [],
       cycles: actual.watering.map((w) => ({ id: String(w.id), chamberId: String(w.device_id), at: w.occurred_at, source: "schedule", state: "completed", trays: [{ tray: 0 as Tray, batchId: w.batch_id ? String(w.batch_id) : undefined, deliveredL: w.volume_ml / 1000, durationS: w.duration_seconds, drainage: "skipped" }] })),
       maintenance: [...workflows.maintenance,...actual.maintenance.map((m) => ({ id: String(m.id), chamberId: String(m.device_id), componentId: "", kind: "record" as const, issue: m.notes, priority: "medium" as const, status: "closed" as const, by: "Recorded operator", at: m.performed_at }))],
       logs: actual.activity.map((a) => ({ id: String(a.id), at: a.created_at, kind: profile && ["admin", "superadmin"].includes(profile.role) ? "audit" : "operational", actor: users.find(u=>u.id===String(a.actor_id))?.name ?? "Recorded actor", role: users.find(u=>u.id===String(a.actor_id))?.role ?? "", action: a.action, target: a.resource, outcome: "info", chamberId: primary ? String(primary.id) : undefined })),
       settings: { sessionTimeoutMin: 30, timezone: "Asia/Manila" }, session: profile ? { userId: String(profile.id), role: roleOf(profile.role), startedAt: session?.user.last_sign_in_at??"", method: profile.registration_provider === "google" ? "google" : "password" } : null,
     };
-  }, [profile, prefs, raw, accounts, directory.stores, privateStores,workflows,session?.user.last_sign_in_at]);
+  }, [profile, prefs, raw, accounts, directory.stores, privateStores,workflows,session?.user.last_sign_in_at,session?.user?.app_metadata,session?.user?.user_metadata]);
 
   const actions = useMemo(() => {
     const run = async (name: string, args: any[]): Promise<Result> => {
@@ -246,7 +300,28 @@ function useStoreValue() {
         const p = current.current.profile;
         
         switch (name) {
-          case "signOut": { const { error } = await supabase.auth.signOut({ scope: "local" }); if (error) throw error; break; }
+          case "signOut": {
+            const globalSignOut = await supabase.auth.signOut();
+            if (globalSignOut.error) {
+              await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+            }
+            sessionIdentity.current = undefined;
+            setSession(null);
+            setProfile(null);
+            setAdminBootstrap(null);
+            setAdminDenied(false);
+            setAdminRoster([]);
+            setRaw(emptyWorkspace);
+            setAccounts([]);
+            setPrivateStores([]);
+            setWorkflows(emptyWorkflows);
+            setWorkflowReady(false);
+            setVerifiedToken(null);
+            setMfaRequired(false);
+            setError("");
+            setWorkflowError("");
+            return { ok: true };
+          }
           case "markNotice": case "markAllNotices": {
             if (!p) throw new Error("Sign in first.");
             const {raw,workflows} = current.current;
@@ -271,6 +346,15 @@ function useStoreValue() {
             break;
           }
           case "changeEmail": { const { error } = await supabase.auth.updateUser({ email: args[0] }, { emailRedirectTo: `${location.origin}/workspace/profile` }); if (error) throw error; return { ok: true, message: "Check the confirmation link sent by Supabase. Your current email stays active until verification completes." }; }
+          case "setPassword": {
+            if (!p) throw new Error("Sign in first.");
+            const { data: updated, error } = await supabase.auth.updateUser({ password: args[0], data: { password_set: true } });
+            if (error) throw error;
+            const refreshed = await supabase.auth.refreshSession().catch(() => null);
+            if (refreshed?.data?.session) setSession(refreshed.data.session);
+            else if (updated.user) setSession((prev) => (prev ? { ...prev, user: updated.user } : prev));
+            return { ok: true, message: "Password set. You can now sign in with either email & password or Google." };
+          }
           case "changePassword": { if (!p) throw new Error("Sign in first."); const check = await supabase.auth.signInWithPassword({ email: p.email, password: args[0] }); if (check.error) throw check.error; const { error } = await supabase.auth.updateUser({ password: args[1] }); if (error) throw error; return { ok: true, message: "Password updated." }; }
           case "updateListing": {
             const f = args[0];
@@ -288,9 +372,9 @@ function useStoreValue() {
     return new Proxy({} as Actions, { get: (_, name: string) => (...args: any[]) => run(name, args) });
   }, []);
   const me = profile ? db.users.find((u) => u.id === String(profile.id)) ?? null : null;
-  return { db, me, role: me?.role, actions, session, profile, checking:checking||mfaChecking, mfaRequired,loading:loading||accountsLoading||privateLoading||(!workflowReady&&!workflowError&&Boolean(profile)), error, workflowError,workflowReady,refresh,updateDevice, raw, live, directory, setProfile };
+  return { db, me, role: me?.role, actions, session, profile, adminBootstrap, adminDenied, adminRoster, checking:checking||mfaChecking, mfaRequired,loading:loading||accountsLoading||privateLoading||(!workflowReady&&!workflowError&&Boolean(profile)), error, workflowError,workflowReady,refresh,updateDevice, raw, live, directory, setProfile };
 }
 
 const StoreCtx = createContext<ReturnType<typeof useStoreValue> | null>(null);
-export function StoreProvider({ children }: { children: ReactNode }) { const value = useStoreValue(); return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>; }
+export function StoreProvider({ children, adminMode = false }: { children: ReactNode; adminMode?: boolean }) { const value = useStoreValue(adminMode); return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>; }
 export function useStore() { const value = useContext(StoreCtx); if (!value) throw new Error("StoreProvider is required"); return value; }

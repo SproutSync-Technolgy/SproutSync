@@ -5,6 +5,7 @@ import { navigate, useNow, useSearchParam } from "../../lib/hooks";
 import { approvedProfile, chamberFor, operatorRating, publicListings, useStore, userById } from "../../lib/store";
 import { useTelemetry } from "../../lib/telemetry";
 import { Avatar, Badge, Button, Callout, Card, CardHeader, Chips, Disclosure, Drawer, EmptyState, Field, InfoTip, Input, KV, ListRow, Metric, Modal, PHOTOS, PageHeader, Pipeline, Rows, SearchInput, SectionTitle, Select, SproutRating, StatusDot, Table, Tabs, Textarea, ToneIcon, cn, levelTone, toneDot, useConfirm, useToast, type Tone, } from "../../components/kit";
+import { inviteAdministrator } from "../../../data/workspace";
 import { Ecosystem } from "../../public/Ecosystem";
 import { useWorkspace } from "../Workspace";
 import { TICKET_STATE } from "../parts";
@@ -74,7 +75,9 @@ function checksFor(db: DB, a: Application): CheckItem[] {
     const domain = u.email.split("@")[1] ?? "";
     const institutional = /\.(edu|gov)(\.ph)?$/i.test(domain);
     return [
-        { label: "Email confirmed", ok: u.emailVerified, detail: u.emailVerified ? "Code entered" : "Not yet", help: "They typed the 6-digit code we emailed, so the address is real." },
+        op
+            ? { label: "Mobile verified (SMS)", ok: Boolean(u.phoneVerified), detail: u.phoneVerified ? "SMS OTP confirmed" : "Not yet", help: "Growers confirm their Philippine mobile number with a 6-digit TextBee SMS code." }
+            : { label: "Email confirmed (OTP)", ok: u.emailVerified, detail: u.emailVerified ? "Code entered" : "Not yet", help: "Evaluators confirm their institutional email with a 6-digit email verification code." },
         { label: op ? "Serial looks right" : "ID looks right", ok: formatOk, detail: a.proof, help: op ? "Matches the pattern printed on the chamber's controller board." : "Matches the pattern used for accreditation and faculty IDs." },
         op
             ? { label: "Serial not taken", ok: unique, detail: unique ? "No duplicates" : "Already registered", help: "One chamber can belong to one grower only." }
@@ -122,7 +125,10 @@ function ApprovalsPage({ role }: {
     const count = (s: Application["status"]) => apps.filter((a) => a.status === s).length;
     const list = apps.filter((a) => a.status === tab).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
     const openApp = apps.find((a) => a.id === openId) ?? null;
-    const verified = apps.filter((a) => userById(db, a.userId)?.emailVerified).length;
+    const verified = apps.filter((a) => {
+        const u = userById(db, a.userId);
+        return role === "operator" ? Boolean(u?.phoneVerified) : Boolean(u?.emailVerified);
+    }).length;
     const checked = apps.filter((a) => checksFor(db, a).every((c) => c.ok)).length;
     const approvedIds = apps.filter((a) => a.status === "approved").map((a) => a.userId);
     const last = role === "operator"
@@ -146,7 +152,7 @@ function ApprovalsPage({ role }: {
       <PageHeader guide={guide} title={copy.title} description={copy.description} actions={<Button variant="outline" icon={copy.other.icon} onClick={() => go(copy.other.page)}>{copy.other.label}{otherPending ? ` (${otherPending})` : ""}</Button>}/>
       <Pipeline steps={[
             { label: "Applied", value: apps.length, hint: "Sent the sign-up form", icon: UserPlus, tone: "gray" },
-            { label: "Email confirmed", value: verified, hint: "Typed the emailed code", icon: Mail, tone: "blue" },
+            { label: role === "operator" ? "SMS verified" : "Email confirmed", value: verified, hint: role === "operator" ? "Confirmed PH mobile" : "Typed the emailed code", icon: Mail, tone: "blue" },
             { label: copy.proof, value: checked, hint: copy.proofHint, icon: ShieldCheck, tone: "amber", onClick: () => setTab("pending") },
             { label: "Approved", value: count("approved"), hint: "ID issued · can sign in", icon: BadgeCheck, tone: "green", onClick: () => setTab("approved") },
             { label: last.label, value: last.value, hint: last.hint, icon: last.icon, tone: "violet" },
@@ -277,33 +283,51 @@ function RejectModal({ app, onClose, onSubmit }: {
 /* ================================================================== */
 export function AccountsPage() {
     const { guide } = useWorkspace();
-    const { db, me, actions } = useStore();
+    const { db, me, actions, adminRoster, refresh } = useStore();
     const toast = useToast();
     const focus = useSearchParam("id");
     const [q, setQ] = useState("");
     const [role, setRole] = useState<"all" | Role>("all");
     const [status, setStatus] = useState<"all" | AccountStatus>("all");
     const [open, setOpen] = useState<string | null>(focus);
+    const [inviteOpen, setInviteOpen] = useState(false);
     useEffect(() => {
         if (focus)
             setOpen(focus);
     }, [focus]);
     const list = db.users
+        .filter((u) => u.role !== "admin")
         .filter((u) => role === "all" || u.role === role)
         .filter((u) => status === "all" || u.status === status)
         .filter((u) => `${u.name} ${u.email} ${u.serialId} ${u.org}`.toLowerCase().includes(q.toLowerCase()));
     const names = db.nameRequests.filter((n) => n.status === "pending");
-    const ofRole = (r: Role) => db.users.filter((u) => u.role === r);
+    const ofRole = (r: Role) => r === "admin" ? [] : db.users.filter((u) => u.role === r);
+    const activeAdmins = adminRoster.filter((a) => a.is_active).length;
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Accounts" description="Everyone with a SproutSync login. Open an account to change its role or access — records are never deleted, only deactivated or archived." actions={<Button size="sm" icon={UserPlus} onClick={async()=>{try{await navigator.clipboard.writeText(location.origin+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:location.origin+"/register",tone:"error"});}}}>Copy registration link</Button>}/>
+      <PageHeader guide={guide} title="Accounts" description="Administrators live in the dedicated admins table; growers and evaluators live in users. Records are never deleted, only deactivated or archived." actions={<div className="flex flex-wrap gap-2"><Button size="sm" icon={ShieldCheck} onClick={() => setInviteOpen(true)}>Invite administrator</Button><Button size="sm" variant="outline" icon={UserPlus} onClick={async()=>{const base=(import.meta.env.VITE_PUBLIC_WEB_URL??"http://localhost:5173").replace(/\/$/,"");try{await navigator.clipboard.writeText(base+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:base+"/register",tone:"error"});}}}>Copy staff sign-up link</Button></div>}/>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {(["operator", "evaluator", "admin"] as Role[]).map((r) => {
+        {(["operator", "evaluator"] as Role[]).map((r) => {
             const all = ofRole(r);
             const active = all.filter((u) => u.status === "active").length;
             return <Metric key={r} label={ROLE_PLURAL[r]} value={active} hint={`active · ${all.length} total`} icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} onClick={() => setRole(r)}/>;
         })}
+        <Metric label="Administrators" value={activeAdmins} hint={`active · ${adminRoster.length} in admins table`} icon={ShieldCheck} tone="amber"/>
         <Metric label="Name corrections" value={names.length} icon={KeyRound} tone="violet" hint={names.length ? "Waiting for your decision" : "Nothing waiting"}/>
       </div>
+      {adminRoster.length > 0 && (<Card className="overflow-hidden p-0">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+            <div><p className="text-sm font-bold text-forest-900">Administrators (dedicated admins table)</p><p className="text-xs text-stone-500">Invite-only accounts with mandatory authenticator (TOTP) protection.</p></div>
+            <Badge tone="amber" icon={ShieldCheck}>{activeAdmins} active</Badge>
+          </div>
+          <Table head={["Administrator", "Level", "MFA status", "Status"]} minWidth={640}>
+            {adminRoster.map((a) => (<tr key={a.id}>
+                <td className="px-4 py-3"><span className="flex items-center gap-3"><Avatar name={a.display_name || a.email} size={32}/><span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{a.display_name || a.email}</span><span className="block text-[11px] text-stone-500">{a.email}</span></span></span></td>
+                <td className="px-4 py-3"><Badge tone="amber">{a.admin_level}</Badge></td>
+                <td className="px-4 py-3"><Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "TOTP enrolled" : "Pending setup"}</Badge></td>
+                <td className="px-4 py-3"><Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge></td>
+              </tr>))}
+          </Table>
+        </Card>)}
       {names.length > 0 && (<Card className="border-violet-200 bg-violet-50/40">
           <CardHeader icon={KeyRound} tone="violet" title="Name corrections waiting" description="Names are locked after sign-up so records stay trustworthy. Approve only when they've shown a matching ID or document."/>
           <ul className="space-y-2">
@@ -354,7 +378,44 @@ export function AccountsPage() {
           </Table>) : <EmptyState compact icon={Users} title="No accounts match" description="Try another role, status or search."/>}
       </Card>
       <AccountDrawer userId={open} onClose={() => setOpen(null)}/>
+      <InviteAdminModal open={inviteOpen} onClose={() => setInviteOpen(false)} onInvited={() => { setInviteOpen(false); refresh(); }}/>
     </div>);
+}
+function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose: () => void; onInvited: () => void }) {
+    const toast = useToast();
+    const [firstName, setFirstName] = useState("");
+    const [lastName, setLastName] = useState("");
+    const [email, setEmail] = useState("");
+    const [level, setLevel] = useState<"admin" | "superadmin">("admin");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    useEffect(() => { if (open) { setFirstName(""); setLastName(""); setEmail(""); setLevel("admin"); setErr(""); } }, [open]);
+    const submit = async () => {
+        setErr("");
+        if (v.minLen(firstName, 1, "First name")) return setErr("First name is required.");
+        if (v.email(email)) return setErr(v.email(email));
+        setBusy(true);
+        try {
+            const created = await inviteAdministrator({ email: email.trim(), first_name: firstName.trim(), last_name: lastName.trim(), admin_level: level });
+            toast({ title: "Administrator invited", description: `Invite link sent to ${created.email}. They will set a password and enroll TOTP on first login.` });
+            onInvited();
+        } catch (failure) {
+            setErr(failure instanceof Error ? failure.message : "Could not send invite.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (<Modal open={open} onClose={onClose} icon={ShieldCheck} title="Invite a new administrator" description="Creates a record in public.admins and sends a single-use invite link for the Admin Console." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" loading={busy} onClick={submit}>Send invite</Button></>}>
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="First name" htmlFor="inv-fn" required><Input id="inv-fn" value={firstName} onChange={(e) => setFirstName(e.target.value)}/></Field>
+          <Field label="Last name" htmlFor="inv-ln"><Input id="inv-ln" value={lastName} onChange={(e) => setLastName(e.target.value)}/></Field>
+        </div>
+        <Field label="Email address" htmlFor="inv-em" required><Input id="inv-em" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@sproutsync.ph"/></Field>
+        <Field label="Admin level" htmlFor="inv-lv"><Select id="inv-lv" value={level} onChange={(e) => setLevel(e.target.value as "admin" | "superadmin")}><option value="admin">Administrator</option><option value="superadmin">Superadmin</option></Select></Field>
+        {err && <Callout tone="red">{err}</Callout>}
+      </div>
+    </Modal>);
 }
 function AccountDrawer({ userId, onClose }: {
     userId: string | null;
@@ -411,8 +472,8 @@ function AccountDrawer({ userId, onClose }: {
           <section className="rounded-3xl bg-white p-4 ring-1 ring-line">
             <p className="flex items-center gap-1.5 text-sm font-bold text-forest-900">Role<InfoTip>Roles decide which pages someone sees. Only administrators change roles, and nobody can change their own.</InfoTip></p>
             <p className="mt-0.5 text-xs text-stone-500">{self ? "You can't change your own role." : "Takes effect the next time they sign in."}</p>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {(["operator", "evaluator", "admin"] as Role[]).map((r) => {
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(["operator", "evaluator"] as Role[]).map((r) => {
                 const I = ROLE_ICON[r];
                 const on = u.role === r;
                 return (<button key={r} type="button" disabled={self} onClick={() => changeRole(r)} aria-pressed={on} className={cn("flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-xs font-semibold transition disabled:cursor-not-allowed", on ? "border-forest-900 bg-forest-900 text-white" : "border-line text-forest-800 hover:border-emerald-300 disabled:opacity-50")}>

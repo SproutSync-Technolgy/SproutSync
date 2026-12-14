@@ -8,6 +8,7 @@ import { useTelemetry, LIVE_CHAMBER } from "../../lib/telemetry";
 import { Avatar, Badge, Button, Callout, Card, CardHeader, CheckTile, Drawer, EmptyState, Field, Input, Metric, Modal, PHOTOS, PageHeader, Rows, SearchInput, Select, SproutIcon, SproutRating, StatusDot, Stepper, Switch, Tabs, Textarea, cn, useToast, } from "../../components/kit";
 import { ProducerCard } from "../../public/Products";
 import { ShareBar, storeUrl } from "../../public/Storefront";
+import { DEFAULT_CITY, citiesForProvince, enabledProvinces, isSinglePilotLocation, provinceForCity } from "../../lib/phLocations";
 import { useWorkspace } from "../Workspace";
 import { HarvestModal, ReplyBox, SanitationModal, StageBadge, StartBatchModal, TicketThread, TrayStrip } from "../parts";
 import { EvaluationScores } from "./Quality";
@@ -98,14 +99,28 @@ export function ListingPage() {
     const { db, me, actions } = useStore();
     const toast = useToast();
     const listing = db.listings.find((l) => l.operatorId === me?.id);
-    const [f, setF] = useState<Listing | undefined>(listing);
+    const [f, setF] = useState<Listing | undefined>(listing ? { ...listing, city: listing.city || DEFAULT_CITY } : undefined);
+    const [province, setProvince] = useState(() => provinceForCity(listing?.city || DEFAULT_CITY));
     const [touched, setTouched] = useState(false);
     const [busy, setBusy] = useState(false);
     const [appealing, setAppealing] = useState<BuyerReport | null>(null);
-    useEffect(() => { setF(listing); }, [listing?.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        if (!listing) return setF(undefined);
+        const resolvedCity = listing.city || DEFAULT_CITY;
+        setF({ ...listing, city: resolvedCity });
+        setProvince(provinceForCity(resolvedCity));
+    }, [listing?.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!listing || !f || !me)
         return <EmptyState icon={Store} title="No store yet" description="Your store page is created when the administrator approves your account."/>;
     const set = <K extends keyof Listing>(k: K, val: Listing[K]) => setF({ ...f, [k]: val });
+    const provinces = enabledProvinces();
+    const provinceCities = citiesForProvince(province);
+    const locationLocked = isSinglePilotLocation();
+    const changeProvince = (nextProvince: string) => {
+        const nextCities = citiesForProvince(nextProvince);
+        setProvince(nextProvince);
+        set("city", nextCities.includes(f.city) ? f.city : nextCities[0] ?? DEFAULT_CITY);
+    };
     const e = { storeName: v.minLen(f.storeName, 3, "Store name"), pricePerKg: v.range(f.pricePerKg, 1, 1000, "Price per kg"), minOrderKg: v.range(f.minOrderKg, 0.5, 50, "Minimum order"), phone: v.phone(f.phone), email: v.email(f.email), pickup: v.minLen(f.pickup, 4, "Pickup point"), hours: v.minLen(f.hours, 4, "Pickup hours"), description: v.minLen(f.description, 20, "Description") };
     const dirty = JSON.stringify(f) !== JSON.stringify(listing);
     const rating = operatorRating(db, me.id);
@@ -160,7 +175,9 @@ export function ListingPage() {
           <Card>
             <CardHeader icon={Hand} title="Pickup & contact"/>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="City" htmlFor="ls-city" required><Input id="ls-city" value={f.city} maxLength={80} onChange={(x)=>set("city",x.target.value)}/></Field><Field label="Pickup point" htmlFor="ls-pick" required error={touched ? e.pickup : ""}><Input id="ls-pick" value={f.pickup} onChange={(x) => set("pickup", x.target.value)} error={touched ? e.pickup : ""}/></Field>
+              <Field label="Province" htmlFor="ls-province" required><Select id="ls-province" value={province} disabled={locationLocked} onChange={(x) => changeProvince(x.target.value)}>{provinces.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</Select></Field>
+              <Field label="City / Area" htmlFor="ls-city" required><Select id="ls-city" value={provinceCities.includes(f.city) ? f.city : provinceCities[0] ?? DEFAULT_CITY} disabled={locationLocked} onChange={(x) => set("city", x.target.value)}>{provinceCities.map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
+              <Field label="Pickup point" htmlFor="ls-pick" required error={touched ? e.pickup : ""}><Input id="ls-pick" value={f.pickup} onChange={(x) => set("pickup", x.target.value)} error={touched ? e.pickup : ""}/></Field>
               <Field label="Pickup hours" htmlFor="ls-hours" required error={touched ? e.hours : ""}><Input id="ls-hours" value={f.hours} onChange={(x) => set("hours", x.target.value)} error={touched ? e.hours : ""}/></Field>
               <Field label="Mobile number" htmlFor="ls-phone" required error={touched ? e.phone : ""}><Input id="ls-phone" value={f.phone} onChange={(x) => set("phone", x.target.value)} error={touched ? e.phone : ""}/></Field>
               <Field label="Best way to message you" htmlFor="ls-ch"><Select id="ls-ch" value="SMS / Call" disabled>{["SMS / Call"].map((c) => <option key={c}>{c}</option>)}</Select></Field>

@@ -22,14 +22,22 @@ class Settings(BaseSettings):
     """Runtime settings for database, Supabase Auth, and the frontend."""
 
     database_url: str = "sqlite+pysqlite:///:memory:"
+    app_env: str = "production"
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
     frontend_url: str = "http://localhost:5173"
+    admin_frontend_url: str = "http://localhost:5174"
+    allowed_origins: str = ""
     google_smtp_email: str = ""
     google_app_password: str = ""
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
+    sms_provider: str = "disabled"
+    textbee_api_key: str = ""
+    textbee_device_id: str = ""
+    textbee_sim_slot: int | None = None
+    iprogsms_api_token: str = ""
     mqtt_enabled: bool = True
     mqtt_broker_url: str = "wss://k11f016c.ala.asia-southeast1.emqxsl.com:8084/mqtt"
     mqtt_username: str = ""
@@ -48,6 +56,34 @@ class Settings(BaseSettings):
     def clean_google_app_password(self) -> str:
         """Strip internal spaces and whitespace from the 16-character Google App Password."""
         return self.google_app_password.replace(" ", "").strip()
+
+    def cors_allowed_origins(self) -> list[str]:
+        """Return explicit CORS origins without wildcard subdomains."""
+        candidates: list[str] = []
+        for raw in self.allowed_origins.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned and cleaned != "*":
+                candidates.append(cleaned)
+        for fallback in (self.frontend_url, self.admin_frontend_url):
+            cleaned = fallback.strip().rstrip("/")
+            if cleaned and cleaned != "*":
+                candidates.append(cleaned)
+        if self.app_env.strip().lower() == "development":
+            candidates.extend(
+                [
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                    "http://localhost:5174",
+                    "http://127.0.0.1:5174",
+                ]
+            )
+        seen: set[str] = set()
+        origins: list[str] = []
+        for origin in candidates:
+            if origin not in seen:
+                seen.add(origin)
+                origins.append(origin)
+        return origins
 
 
 settings = Settings()

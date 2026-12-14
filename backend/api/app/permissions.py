@@ -2,8 +2,7 @@
 
 from fastapi import Depends, HTTPException
 
-from app.auth import get_current_user
-from app.models import User
+from app.auth import Principal, get_current_user
 
 PERMISSIONS: dict[str, frozenset[str]] = {
     "admin": frozenset({
@@ -26,13 +25,13 @@ def canonical_role(role: str) -> str | None:
     return role if role in PERMISSIONS else None
 
 
-def allowed(user: User, permission: str) -> bool:
+def allowed(user: Principal, permission: str) -> bool:
     role = canonical_role(user.role)
     return bool(user.is_active and role and permission in PERMISSIONS[role])
 
 
 def require_permission(permission: str):
-    def authorized(user: User = Depends(get_current_user)) -> User:
+    def authorized(user: Principal = Depends(get_current_user)) -> Principal:
         if not allowed(user, permission):
             raise HTTPException(403, "Your role does not permit this action")
         return user

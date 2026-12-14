@@ -110,10 +110,10 @@ export function ProfilePage() {
         <div className="space-y-5">
           <Card>
             <CardHeader icon={ShieldCheck} title="Sign-in & security"/>
-            <AuthenticatorSetup/>
-            <Rows rows={[["Signed in with", method], ["Since", session ? fmtDateTime(session.startedAt) : "—"], ["Auto sign-out", `After ${db.settings.sessionTimeoutMin} min of no activity`], ["Google sign-in", me.googleLinked ? "Linked" : "Not linked"]]}/>
+            {role === "admin" && <AuthenticatorSetup/>}
+            <Rows rows={[["Signed in with", method], ["Since", session ? fmtDateTime(session.startedAt) : "—"], ["Auto sign-out", `After ${db.settings.sessionTimeoutMin} min of no activity`], ["Google sign-in", me.googleLinked ? "Linked" : "Not linked"], ["Email & password", me.hasPassword ? "Enabled" : "Not set yet"]]}/>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" icon={KeyRound} onClick={() => setModal("password")}>Change password</Button>
+              <Button variant="outline" size="sm" icon={KeyRound} onClick={() => setModal("password")}>{me.hasPassword ? "Change password" : "Set password for email sign-in"}</Button>
             </div>
           </Card>
           <Card>
@@ -173,9 +173,10 @@ function PasswordModal({ open, onClose }: {
     open: boolean;
     onClose: () => void;
 }) {
-    const { actions } = useStore();
+    const { me, actions } = useStore();
     const toast = useToast();
     const confirm = useConfirm();
+    const hasPassword = Boolean(me?.hasPassword);
     const [f, setF] = useState({ current: "", next: "", again: "" });
     const [touched, setTouched] = useState(false);
     const [err, setErr] = useState("");
@@ -184,24 +185,29 @@ function PasswordModal({ open, onClose }: {
         setTouched(false);
         setErr("");
     } }, [open]);
-    const e = { current: f.current ? "" : "Type your current password.", next: v.password(f.next), again: f.again === f.next && f.again ? "" : "The two passwords don't match." };
+    const e = { current: !hasPassword || f.current ? "" : "Type your current password.", next: v.password(f.next), again: f.again === f.next && f.again ? "" : "The two passwords don't match." };
     const s = passwordStrength(f.next);
     const submit = async () => {
         setTouched(true);
         setErr("");
         if (Object.values(e).some(Boolean))
             return;
-        if (!(await confirm({ title: "Change your password?", description: "Use the new password next time you sign in.", confirmLabel: "Change password" })))
+        if (!(await confirm({
+            title: hasPassword ? "Change your password?" : "Set a password for this account?",
+            description: hasPassword ? "Use the new password next time you sign in." : "You'll be able to sign in with either your email & password or Google.",
+            confirmLabel: hasPassword ? "Change password" : "Set password",
+        })))
             return;
-        const r = await actions.changePassword(f.current, f.next);
+        const r = hasPassword ? await actions.changePassword(f.current, f.next) : await actions.setPassword(f.next);
         if (!r.ok)
             return setErr(r.error);
-        toast({ title: "Password changed" });
+        toast({ title: hasPassword ? "Password changed" : "Password set", description: r.message });
         onClose();
     };
-    return (<Modal open={open} onClose={onClose} icon={KeyRound} title="Change password" footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={submit}>Change password</Button></>}>
+    return (<Modal open={open} onClose={onClose} icon={KeyRound} title={hasPassword ? "Change password" : "Set password for email sign-in"} footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" onClick={submit}>{hasPassword ? "Change password" : "Set password"}</Button></>}>
       <div className="space-y-4">
-        <Field label="Current password" htmlFor="pw-c" required error={touched ? e.current : ""}><PasswordInput id="pw-c" value={f.current} onChange={(x) => setF({ ...f, current: x.target.value })} autoComplete="current-password" error={touched ? e.current : ""}/></Field>
+        {!hasPassword && <Callout tone="blue">Your account currently signs in with Google. Setting a password lets you sign in with your email and password after signing out.</Callout>}
+        {hasPassword && <Field label="Current password" htmlFor="pw-c" required error={touched ? e.current : ""}><PasswordInput id="pw-c" value={f.current} onChange={(x) => setF({ ...f, current: x.target.value })} autoComplete="current-password" error={touched ? e.current : ""}/></Field>}
         <Field label="New password" htmlFor="pw-n" required error={touched ? e.next : ""} hint="8+ characters with upper and lower case letters and a number.">
           <PasswordInput id="pw-n" value={f.next} onChange={(x) => setF({ ...f, next: x.target.value })} autoComplete="new-password" error={touched ? e.next : ""}/>
         </Field>

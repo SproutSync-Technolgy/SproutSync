@@ -15,6 +15,7 @@
     "test:setup:browser": "node scripts/smoke-setup-browser.mjs",
     "predev": "npm run check:setup",
     "dev": "npm run dev -w @sproutsync/dashboard",
+    "dev:admin": "npm run dev -w @sproutsync/admin",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }

@@ -31,7 +31,9 @@ export interface User {
   esp32Serial?: string;
   credential?: string;
   googleLinked?: boolean;
+  hasPassword?: boolean;
   emailVerified: boolean;
+  phoneVerified?: boolean;
   organization?: string;
   statusNote?: string;
   prefs: { inApp: boolean; harvest: boolean; email: boolean };

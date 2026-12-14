@@ -11,7 +11,7 @@ from app.db import Base
 
 
 class User(Base):
-    """An operator or administrator authenticated through Google."""
+    """A non-admin user (grower, evaluator, or pending applicant)."""
 
     __tablename__ = "users"
 
@@ -23,6 +23,8 @@ class User(Base):
     last_name: Mapped[str] = mapped_column(String(80), default="", server_default="")
     organization: Mapped[str] = mapped_column(String(160), default="", server_default="")
     phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    phone_e164: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(1000))
     role: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -34,9 +36,69 @@ class User(Base):
     verification_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     verification_last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verification_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sms_verification_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sms_verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sms_verification_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    sms_verification_last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sms_verification_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     sessions: Mapped[list["SessionRecord"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Admin(Base):
+    """A dedicated administrator identity isolated from public.users."""
+
+    __tablename__ = "admins"
+    __table_args__ = (
+        CheckConstraint("admin_level in ('admin', 'superadmin')", name="admins_level_check"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    auth_user_id: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    first_name: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    last_name: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    organization: Mapped[str] = mapped_column(
+        String(160), default="SproutSync Administration", server_default="SproutSync Administration"
+    )
+    phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    avatar_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    admin_level: Mapped[str] = mapped_column(String(32), default="admin", server_default="admin")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    mfa_enrolled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    invited_by: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    @property
+    def role(self) -> str:
+        return self.admin_level
+
+    @property
+    def google_subject(self) -> str:
+        return self.auth_user_id
+
+    @property
+    def profile_complete(self) -> bool:
+        return True
+
+    @property
+    def registration_provider(self) -> str:
+        return "email"
+
+    @property
+    def onboarding_email_verified_at(self) -> datetime | None:
+        return self.created_at
+
+    @property
+    def phone_e164(self) -> str | None:
+        return None
+
+    @property
+    def phone_verified_at(self) -> datetime | None:
+        return None
 
 
 class StoreListing(Base):
@@ -75,7 +137,8 @@ class StoreModeration(Base):
     __tablename__ = "store_moderation"
     id: Mapped[int] = mapped_column(primary_key=True)
     store_id: Mapped[str] = mapped_column(ForeignKey("store_listings.id", ondelete="RESTRICT"), index=True)
-    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    actor_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="RESTRICT"), nullable=True)
     moderation: Mapped[str] = mapped_column(String(16))
     reason: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -136,6 +199,7 @@ class Device(Base):
     firmware_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    granted_by_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="SET NULL"), nullable=True)
     granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     owner: Mapped[User] = relationship(foreign_keys=[owner_id])
@@ -250,6 +314,7 @@ class EvaluatorAccess(Base):
     evaluator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
     evaluator_email: Mapped[str] = mapped_column(String(320), index=True)
     granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    granted_by_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="SET NULL"), nullable=True)
     granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -273,8 +338,9 @@ class ActivityLog(Base):
     __tablename__ = "activity_logs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="SET NULL"), nullable=True)
     action: Mapped[str] = mapped_column(String(64), index=True)
     resource: Mapped[str] = mapped_column(String(255))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -296,7 +362,8 @@ class WorkflowRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     kind: Mapped[str] = mapped_column(String(20), index=True)
     record_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True)
+    owner_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="RESTRICT"), nullable=True, index=True)
     batch_id: Mapped[int | None] = mapped_column(ForeignKey("batches.id", ondelete="RESTRICT"), nullable=True, index=True)
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     status: Mapped[str] = mapped_column(String(24), index=True)
@@ -309,7 +376,8 @@ class WorkflowRecord(Base):
 class WorkspaceNotice(Base):
     __tablename__ = "workspace_notices"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    recipient_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    recipient_admin_id: Mapped[int | None] = mapped_column(ForeignKey("admins.id", ondelete="CASCADE"), nullable=True)
     kind: Mapped[str] = mapped_column(String(20))
     title: Mapped[str] = mapped_column(String(120))
     body: Mapped[str] = mapped_column(String(300))
@@ -321,6 +389,13 @@ class WorkspaceNotice(Base):
 class AlertReceipt(Base):
     __tablename__ = "alert_receipts"
     recipient_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True)
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AdminAlertReceipt(Base):
+    __tablename__ = "admin_alert_receipts"
+    recipient_admin_id: Mapped[int] = mapped_column(ForeignKey("admins.id", ondelete="CASCADE"), primary_key=True)
     alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", ondelete="CASCADE"), primary_key=True)
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -16,9 +16,24 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user
+from app.auth import Principal, audit_actor_kwargs, get_current_user, grant_actor_kwargs, is_admin_record
 from app.db import get_db
-from app.models import ActivityLog, Alert, AlertReceipt, ReportAttempt, WorkspaceNotice, Batch, Device, EvaluatorAccess, StoreListing, StoreModeration, User, WorkflowRecord
+from app.models import (
+    ActivityLog,
+    Admin,
+    AdminAlertReceipt,
+    Alert,
+    AlertReceipt,
+    Batch,
+    Device,
+    EvaluatorAccess,
+    ReportAttempt,
+    StoreListing,
+    StoreModeration,
+    User,
+    WorkflowRecord,
+    WorkspaceNotice,
+)
 from app.permissions import canonical_role
 
 router = APIRouter(prefix="/api/v1/workflow", tags=["workspace"])
@@ -85,11 +100,16 @@ def revoke(db, reviewer, owner_id=None):
 
 def notify(db, recipients, kind, title, body, page):
     for recipient in set(recipients):
-        db.add(WorkspaceNotice(recipient_id=recipient, kind=kind, title=title, body=body, page=page))
+        if isinstance(recipient, tuple) and len(recipient) == 2 and recipient[0] == "admin":
+            db.add(WorkspaceNotice(recipient_admin_id=recipient[1], kind=kind, title=title, body=body, page=page))
+        else:
+            db.add(WorkspaceNotice(recipient_id=recipient, kind=kind, title=title, body=body, page=page))
 
 
 def administrators(db):
-    return db.scalars(select(User.id).where(User.is_active.is_(True), User.role.in_(["admin", "superadmin"])))
+    admin_recipients = [("admin", aid) for aid in db.scalars(select(Admin.id).where(Admin.is_active.is_(True)))]
+    legacy_user_admins = list(db.scalars(select(User.id).where(User.is_active.is_(True), User.role.in_(["admin", "superadmin"]))))
+    return admin_recipients + legacy_user_admins
 
 
 def reviewers(db, owner):
@@ -104,16 +124,27 @@ def mark_read(db, user, ids):
         raise HTTPException(422, "Invalid notification list")
     alerts = [integer([i[6:]], 0) for i in ids if i.startswith("alert:")]
     if alerts:
-        db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+        if is_admin_record(user):
+            db.scalar(select(Admin.id).where(Admin.id == user.id).with_for_update())
+        else:
+            db.scalar(select(User.id).where(User.id == user.id).with_for_update())
         permitted = select(Alert.id).where(Alert.id.in_(alerts))
         scope = owners(db, user)
         if scope is not None:
             permitted = permitted.where(Alert.owner_id.in_(scope))
         for alert in db.scalars(permitted):
-            if not db.get(AlertReceipt, (user.id, alert)):
+            if is_admin_record(user):
+                if not db.get(AdminAlertReceipt, (user.id, alert)):
+                    db.add(AdminAlertReceipt(recipient_admin_id=user.id, alert_id=alert))
+            elif not db.get(AlertReceipt, (user.id, alert)):
                 db.add(AlertReceipt(recipient_id=user.id, alert_id=alert))
+    recipient_filter = (
+        WorkspaceNotice.recipient_admin_id == user.id
+        if is_admin_record(user)
+        else WorkspaceNotice.recipient_id == user.id
+    )
     for notice in db.scalars(select(WorkspaceNotice).where(
-        WorkspaceNotice.recipient_id == user.id, WorkspaceNotice.id.in_(ids),
+        recipient_filter, WorkspaceNotice.id.in_(ids),
         WorkspaceNotice.read_at.is_(None)).with_for_update()):
         notice.read_at = now()
 
@@ -134,7 +165,8 @@ def own_batch(db, user, batch_id):
 
 
 def audit(db, user, action, target, owner_id=None):
-    db.add(ActivityLog(owner_id=owner_id or user.id, actor_id=user.id, action=action[:64], resource=str(target)[:255]))
+    resolved_owner = owner_id if owner_id is not None else (None if is_admin_record(user) else user.id)
+    db.add(ActivityLog(owner_id=resolved_owner, action=action[:64], resource=str(target)[:255], **audit_actor_kwargs(user)))
 
 
 class Form(BaseModel):
@@ -214,7 +246,8 @@ def parse(model, value):
 
 
 def add(db, kind, user, status, payload, **values):
-    row = WorkflowRecord(kind=kind, owner_id=user.id, status=status, payload=payload, **values)
+    owner_cols = {"owner_admin_id": user.id, "owner_id": None} if is_admin_record(user) else {"owner_id": user.id, "owner_admin_id": None}
+    row = WorkflowRecord(kind=kind, status=status, payload=payload, **owner_cols, **values)
     db.add(row)
     db.flush()
     return row
@@ -245,7 +278,7 @@ def reinstate_after_review(db, listing, actor, report_id=None):
 
 
 @router.get("/state")
-def state(user: User = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None, before: str | None = None):
+def state(user: Principal = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None, before: str | None = None):
     """Read private workflow records for the verified active session.
 
     Administrators govern all records. Growers receive their own records and
@@ -276,14 +309,23 @@ def state(user: User = Depends(get_current_user), db: Session = Depends(get_db),
     output = {"batchDetails": [], "evaluations": [], "applications": [], "nameRequests": [], "tickets": [], "reports": [], "maintenance": [], "profiles": [], "people": [], "accountStates": [], "alertResponses": []}
     output["nextCursor"] = rows[499].id if len(rows) > 500 else None
     if before is None:
+        notice_filter = (
+            WorkspaceNotice.recipient_admin_id == user.id
+            if is_admin_record(user)
+            else WorkspaceNotice.recipient_id == user.id
+        )
         output["notices"] = [
             {"id": n.id, "to": str(user.id), "kind": n.kind, "title": n.title, "body": n.body,
              "at": iso(n.created_at), "readBy": [str(user.id)] if n.read_at else [], "page": n.page}
-            for n in db.scalars(select(WorkspaceNotice).where(WorkspaceNotice.recipient_id == user.id)
+            for n in db.scalars(select(WorkspaceNotice).where(notice_filter)
                                 .order_by(WorkspaceNotice.created_at.desc(), WorkspaceNotice.id.desc()).limit(100))
         ]
-        output["readAlerts"] = [f"alert:{i}" for i in db.scalars(select(AlertReceipt.alert_id).where(
-            AlertReceipt.recipient_id == user.id).order_by(AlertReceipt.read_at.desc()).limit(500))]
+        if is_admin_record(user):
+            output["readAlerts"] = [f"alert:{i}" for i in db.scalars(select(AdminAlertReceipt.alert_id).where(
+                AdminAlertReceipt.recipient_admin_id == user.id).order_by(AdminAlertReceipt.read_at.desc()).limit(500))]
+        else:
+            output["readAlerts"] = [f"alert:{i}" for i in db.scalars(select(AlertReceipt.alert_id).where(
+                AlertReceipt.recipient_id == user.id).order_by(AlertReceipt.read_at.desc()).limit(500))]
     for row in rows[:500]:
         data = {key: value for key, value in row.payload.items() if not key.startswith("_")}
         data["id"] = row.id
@@ -328,12 +370,23 @@ def state(user: User = Depends(get_current_user), db: Session = Depends(get_db),
         people = db.scalars(select(User).where(User.is_active.is_(True), User.role == "evaluator", or_(User.id.in_(ids), func.lower(User.email).in_(emails))).limit(500))
     else:
         people = []
-    output["people"] = [{"id": str(p.id), "name": p.display_name, "org": p.organization, "role": p.role, "status": "active"} for p in people]
+    output["people"] = [
+        {
+            "id": str(p.id),
+            "name": p.display_name,
+            "org": p.organization,
+            "role": p.role,
+            "status": "active",
+            "emailVerified": bool(p.onboarding_email_verified_at),
+            "phoneVerified": bool(p.phone_verified_at),
+        }
+        for p in people
+    ]
     return output
 
 
 @router.post("/actions/{action}")
-def perform(action: str, body: ActionInput, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def perform(action: str, body: ActionInput, user: Principal = Depends(get_current_user), db: Session = Depends(get_db)):
     """Save a role-authorized workflow transition and its attributable audit event.
 
     Supported actions cover production traceability, independent quality checks,
@@ -480,18 +533,19 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
             require(user, "admin")
             # Serialize administrator changes, then recheck the actor after any wait.
             # Two administrators must not be able to demote each other concurrently.
+            db.scalars(select(Admin).where(Admin.is_active.is_(True)).order_by(Admin.id).with_for_update()).all()
             db.scalars(select(User).where(User.role.in_(["admin", "superadmin"]), User.is_active.is_(True)).order_by(User.id).with_for_update()).all()
             db.refresh(user)
             require(user, "admin")
             target_user = db.scalar(select(User).where(User.id == integer(args, 0)).with_for_update())
             if not target_user:
                 raise HTTPException(404, "Account not found")
-            if target_user.id == user.id:
+            if not is_admin_record(user) and target_user.id == user.id:
                 raise HTTPException(409, "Ask another administrator to change your own account access")
             if action == "setUserRole":
                 new_role = string(args, 1)
-                if new_role not in {"operator", "evaluator", "admin"}:
-                    raise HTTPException(422, "Choose a supported staff role")
+                if new_role not in {"operator", "evaluator"}:
+                    raise HTTPException(422, "Administrators are managed in the dedicated admins table; choose operator or evaluator")
                 if target_user.role == "pending":
                     raise HTTPException(409, "Review the pending application before assigning a staff role")
                 if target_user.role == "evaluator" and new_role != "evaluator":
@@ -542,7 +596,7 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                     if assigned and assigned.owner_id != applicant.id:
                         raise HTTPException(409, "This controller is already assigned to another grower")
                     if not assigned:
-                        db.add(Device(owner_id=applicant.id, name=f"{applicant.organization or applicant.display_name} chamber", serial_number=serial, status="offline", granted_by=user.id, granted_at=now(), requires_serial_number=True))
+                        db.add(Device(owner_id=applicant.id, name=f"{applicant.organization or applicant.display_name} chamber", serial_number=serial, status="offline", granted_at=now(), requires_serial_number=True, **grant_actor_kwargs(user)))
                 applicant.role = data["role"]
             row.status = decision
             data.update(reviewedBy=user.display_name, reviewedAt=iso(now()), reason=reason)
@@ -610,7 +664,7 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                     listing = db.scalar(select(StoreListing).where(StoreListing.owner_id == row.owner_id).with_for_update())
                     if listing:
                         reinstate_after_review(db, listing, user, data.get("reportId"))
-                        db.add(StoreModeration(store_id=listing.id, actor_id=user.id, moderation="visible", reason=message[:500]))
+                        db.add(StoreModeration(store_id=listing.id, moderation="visible", reason=message[:500], **audit_actor_kwargs(user)))
                 data["outcome"] = "reinstated" if decision == "reinstate" else "upheld"
             row.payload = data
             target = row.id
@@ -645,7 +699,7 @@ def perform(action: str, body: ActionInput, user: User = Depends(get_current_use
                 reinstate_after_review(db, listing, user)
                 target = listing.id
             listing.updated_at = now()
-            db.add(StoreModeration(store_id=listing.id, actor_id=user.id, moderation=listing.moderation, reason=f"Administrative {action}: {target}"[:500]))
+            db.add(StoreModeration(store_id=listing.id, moderation=listing.moderation, reason=f"Administrative {action}: {target}"[:500], **audit_actor_kwargs(user)))
         elif action in {"ackAlert", "resolveAlert"}:
             require(user, "operator")
             alert = db.scalar(select(Alert).where(Alert.id == integer(args, 0), Alert.owner_id == user.id).with_for_update())

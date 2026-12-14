@@ -9,8 +9,9 @@ from sqlalchemy import bindparam, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import Principal, audit_actor_kwargs
 from app.db import get_db
-from app.models import ActivityLog, StoreListing, User, WorkflowRecord
+from app.models import ActivityLog, StoreListing, StoreModeration, User, WorkflowRecord
 from app.permissions import require_permission
 
 router = APIRouter(prefix="/api/v1", tags=["marketplace"])
@@ -213,7 +214,7 @@ def admin_stores(user: User = Depends(require_permission("listings.moderate")), 
 
 
 @router.patch("/admin/stores/{store_id}/moderation", response_model=PrivateListingResponse)
-def moderate_store(store_id: str, payload: ModerationInput, user: User = Depends(require_permission("listings.moderate")), db: Session = Depends(get_db)):
+def moderate_store(store_id: str, payload: ModerationInput, user: Principal = Depends(require_permission("listings.moderate")), db: Session = Depends(get_db)):
     """Hide or restore a store's directory eligibility with an audited reason.
 
     Only active administrators can moderate. Restoring eligibility does not
@@ -225,10 +226,10 @@ def moderate_store(store_id: str, payload: ModerationInput, user: User = Depends
         raise HTTPException(404, "Store not found")
     listing.moderation = payload.moderation
     listing.updated_at = datetime.now(timezone.utc)
-    db.add(ActivityLog(owner_id=listing.owner_id, actor_id=user.id, action="store_moderated", resource=f"store:{listing.id}:{payload.moderation}"))
+    actor_cols = audit_actor_kwargs(user)
+    db.add(ActivityLog(owner_id=listing.owner_id, action="store_moderated", resource=f"store:{listing.id}:{payload.moderation}", **actor_cols))
     # Retain reason privately, never in the public listing projection.
-    from app.models import StoreModeration
-    db.add(StoreModeration(store_id=listing.id, actor_id=user.id, moderation=payload.moderation, reason=payload.reason))
+    db.add(StoreModeration(store_id=listing.id, moderation=payload.moderation, reason=payload.reason, **actor_cols))
     db.commit()
     db.refresh(listing)
     return listing

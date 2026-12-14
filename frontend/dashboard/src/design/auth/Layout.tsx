@@ -120,7 +120,7 @@ function ChooseAside() {
         LucideIcon,
         string,
         string
-    ][] = [[Sprout, "Growers", "Run a chamber, harvest and sell"], [ClipboardCheck, "Quality checkers", "Rate batches fairly, from 1 to 5"], [ShieldCheck, "Administrator", "Approves people, keeps listings honest"], [ShoppingBasket, "Buyers", "Browse without an account"]];
+    ][] = [[Sprout, "Growers", "Run a chamber, harvest and sell"], [ClipboardCheck, "Quality checkers", "Rate batches fairly, from 1 to 5"], [ShoppingBasket, "Buyers", "Browse without an account"]];
     return (<AsideShell eyebrow="Welcome back" title="One app," accent="a place for every role.">
       <ul className="grid max-w-md gap-3">
         {roles.map(([Icon, t, d]) => (<li key={t} className="flex items-center gap-3.5 rounded-2xl bg-white/[0.06] p-3.5 ring-1 ring-white/10">
@@ -149,14 +149,6 @@ export function SignInRoleStep() {
               <ArrowRight className="h-5 w-5 shrink-0 text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-emerald-600"/>
             </button></li>);
         })}
-        <li><button type="button" onClick={() => navigate("/admin")} className="group flex w-full items-center gap-4 rounded-[24px] bg-forest-900 p-4 text-left text-white transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-20px_rgba(8,27,20,0.8)]">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/10 text-sprout-300"><Lock className="h-6 w-6"/></span>
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-2"><span className="text-base font-bold">Administrator</span><span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-sprout-300">Secure console</span></span>
-            <span className="mt-0.5 block text-sm text-forest-200">Opens the separate administrator sign-in.</span>
-          </span>
-          <ArrowRight className="h-5 w-5 shrink-0 text-sprout-300 transition group-hover:translate-x-0.5"/>
-        </button></li>
       </ul>
       <p className="mt-6 text-center text-sm text-stone-500">New to SproutSync? <button type="button" onClick={() => navigate("/register")} className="font-semibold text-emerald-700 hover:underline">Create an account</button></p>
       <Callout tone="gray" icon={ShoppingBasket} className="mt-4">Buying sprouts? You don't need an account — <button type="button" className="font-semibold text-emerald-700 underline" onClick={() => navigate("/products")}>browse fresh sprouts</button>.</Callout>

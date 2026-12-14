@@ -9,6 +9,8 @@ export type Profile = {
   last_name: string;
   organization: string;
   phone: string;
+  phone_e164?: string | null;
+  phone_verified_at?: string | null;
   profile_complete: boolean;
   avatar_url: string | null;
   registration_provider: string;
@@ -166,6 +168,9 @@ export type UserAccount = {
   avatar_url: string | null;
   role: string;
   is_active: boolean;
+  phone_e164?: string | null;
+  phone_verified?: boolean;
+  email_verified?: boolean;
   granted_serial_count: number;
   evaluator_grant_count: number;
   serial_numbers?: string[];
@@ -474,4 +479,66 @@ export async function requestOperatorAccess(
   const {data,error} = await supabase.rpc("request_operator_access",{operator_email});
   if (error) throw error;
   return data as AccessRequest;
+}
+
+export type AdminProfile = {
+  id: number;
+  email: string;
+  display_name: string;
+  first_name: string;
+  last_name: string;
+  organization: string;
+  phone: string;
+  avatar_url: string | null;
+  admin_level: "admin" | "superadmin";
+  role: string;
+  is_active: boolean;
+  mfa_enrolled: boolean;
+  aal: string;
+  mfa_enrolled_at: string | null;
+  invited_by: number | null;
+  created_at: string | null;
+};
+
+export async function fetchAdminBootstrap(): Promise<AdminProfile> {
+  const res = await apiFetch("/api/v1/admin/me", { signal: AbortSignal.timeout(15000) });
+  const body = await res.json().catch(() => null);
+  if (res.status === 403) {
+    const err = new Error(typeof body?.detail === "string" ? body.detail : "Administrator access required.");
+    (err as Error & { status?: number }).status = 403;
+    throw err;
+  }
+  if (!res.ok) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not verify administrator session.");
+  }
+  return body as AdminProfile;
+}
+
+export async function fetchAdminRoster(): Promise<AdminProfile[]> {
+  const res = await apiFetch("/api/v1/admin/admins", { signal: AbortSignal.timeout(15000) });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not load administrator roster.");
+  }
+  return body as AdminProfile[];
+}
+
+export async function inviteAdministrator(payload: {
+  email: string;
+  first_name: string;
+  last_name: string;
+  organization?: string;
+  admin_level: "admin" | "superadmin";
+}): Promise<AdminProfile> {
+  const res = await apiFetch("/api/v1/admin/invite", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not invite administrator.");
+  }
+  return body as AdminProfile;
 }

@@ -68,7 +68,7 @@ export function PublicFooter() {
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-forest-200">Grow mung bean sprouts across three trays, review harvest quality and connect with local buyers on web and mobile.</p>
         </div>
         <FooterCol title="Explore" links={home ? [["How it works", goHow], ["Fresh sprouts", "/products"]] : [["How it works", goHow], ["Android download", "/download"]]}/>
-        <FooterCol title="Account" links={home || session ? [["Administrator console", "/admin"]] : [["Create account", "/register"], ["Administrator console", "/admin"]]}/>
+        <FooterCol title="Account" links={session ? [["Open workspace", "/workspace/overview"]] : [["Sign in", "/login"], ["Create account", "/register"]]}/>
       </div>
       <div className="border-t border-white/10 py-5 text-center text-[11px] text-forest-300">© 2026 SproutSync · No online payments are processed</div>
     </footer>);

@@ -16,12 +16,23 @@ from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
-from app.auth import get_current_user, sync_supabase_user_email
+from app.auth import (
+    Principal,
+    audit_actor_kwargs,
+    get_admin_bootstrap,
+    get_current_admin,
+    get_current_user,
+    grant_actor_kwargs,
+    invite_supabase_admin,
+    is_admin_record,
+    sync_supabase_user_email,
+)
 from app.config import settings
 from app.db import get_db
-from app.models import AccessRequest, ActivityLog, Batch, Device, EvaluatorAccess, TelemetryReading, User
+from app.models import AccessRequest, ActivityLog, Admin, Batch, Device, EvaluatorAccess, TelemetryReading, User
 from app.devices import router as device_router
 from app.marketplace import router as marketplace_router
+from app.registration import router as registration_router
 from app.workflows import router as workflow_router
 from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
@@ -58,18 +69,18 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"https://.*\.vercel\.app|http://localhost:\d+|http://127\.0\.0\.1:\d+",
-    allow_origins=[settings.frontend_url] if settings.frontend_url else ["*"],
+    allow_origins=settings.cors_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 app.include_router(device_router)
 app.include_router(marketplace_router)
+app.include_router(registration_router)
 app.include_router(workflow_router)
 
 
-def require_operator(user: User = Depends(get_current_user)) -> User:
+def require_operator(user: Principal = Depends(get_current_user)) -> Principal:
     """Enforce operational access even when the HTTP API bypasses browser RLS."""
     if user.role not in ("operator", "admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Operator access required")
@@ -80,7 +91,7 @@ require_grower = require_permission("batches.manage")
 
 
 @app.get("/api/v1/auth/capabilities", tags=["auth"])
-def auth_capabilities(user: User = Depends(get_current_user)):
+def auth_capabilities(user: Principal = Depends(get_current_user)):
     """Return canonical application capabilities for the verified active session.
 
     Legacy superadmin accounts map to administrator permissions. Unknown and
@@ -95,7 +106,7 @@ def auth_capabilities(user: User = Depends(get_current_user)):
     }
 
 
-def require_superadmin(user: User = Depends(get_current_user)) -> User:
+def require_superadmin(user: Principal = Depends(get_current_user)) -> Principal:
     """Enforce Superadmin or Admin authorization."""
     if user.role not in ("superadmin", "admin"):
         raise HTTPException(
@@ -163,11 +174,100 @@ class UserResponse(BaseModel):
     last_name: str = ""
     organization: str = ""
     phone: str = ""
+    phone_e164: str | None = None
+    phone_verified: bool = False
+    email_verified: bool = False
+    has_password: bool = False
+    providers: list[str] = Field(default_factory=list)
     avatar_url: str | None = None
     role: str
     registration_provider: str = "email"
     profile_complete: bool = False
     onboarding_email_verified_at: datetime | None = None
+
+
+class AdminProfileResponse(BaseModel):
+    """Safe representation of an administrator identity stored in public.admins."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    display_name: str
+    first_name: str = ""
+    last_name: str = ""
+    organization: str = "SproutSync Administration"
+    phone: str = ""
+    avatar_url: str | None = None
+    admin_level: str
+    role: str
+    is_active: bool = True
+    mfa_enrolled: bool = False
+    aal: str = "aal1"
+    mfa_enrolled_at: datetime | None = None
+    invited_by: int | None = None
+    created_at: datetime | None = None
+
+
+class AdminInviteRequest(BaseModel):
+    """Payload to invite a new administrator into the dedicated public.admins table."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(min_length=5, max_length=320)
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(default="", max_length=80)
+    organization: str = Field(default="SproutSync Administration", max_length=160)
+    admin_level: str = Field(default="admin", pattern="^(admin|superadmin)$")
+
+
+def _serialize_user_response(principal: Principal) -> UserResponse:
+    providers = list(getattr(principal, "_auth_providers", None) or [])
+    has_password = bool(getattr(principal, "_auth_has_password", False))
+    if not providers and principal.registration_provider:
+        providers = [principal.registration_provider]
+        if principal.registration_provider == "email":
+            has_password = True
+    return UserResponse(
+        id=principal.id,
+        email=principal.email,
+        display_name=principal.display_name,
+        first_name=principal.first_name,
+        last_name=principal.last_name,
+        organization=principal.organization,
+        phone=principal.phone,
+        phone_e164=principal.phone_e164,
+        phone_verified=bool(principal.phone_verified_at),
+        email_verified=bool(principal.onboarding_email_verified_at),
+        has_password=has_password,
+        providers=providers,
+        avatar_url=principal.avatar_url,
+        role=principal.role,
+        registration_provider=principal.registration_provider,
+        profile_complete=principal.profile_complete,
+        onboarding_email_verified_at=principal.onboarding_email_verified_at,
+    )
+
+
+def _serialize_admin_response(admin: Admin) -> AdminProfileResponse:
+    return AdminProfileResponse(
+        id=admin.id,
+        email=admin.email,
+        display_name=admin.display_name,
+        first_name=admin.first_name,
+        last_name=admin.last_name,
+        organization=admin.organization,
+        phone=admin.phone,
+        avatar_url=admin.avatar_url,
+        admin_level=admin.admin_level,
+        role=admin.admin_level,
+        is_active=admin.is_active,
+        mfa_enrolled=bool(getattr(admin, "_auth_mfa_enrolled", admin.mfa_enrolled_at is not None)),
+        aal=str(getattr(admin, "_auth_aal", "aal2" if admin.mfa_enrolled_at else "aal1")),
+        mfa_enrolled_at=admin.mfa_enrolled_at,
+        invited_by=admin.invited_by,
+        created_at=admin.created_at,
+    )
 
 
 class ProfileUpdateRequest(BaseModel):
@@ -431,7 +531,7 @@ def archive_batch(
 
 
 @app.get("/api/v1/auth/me", response_model=UserResponse, tags=["auth"])
-def auth_me(user: User = Depends(get_current_user)) -> UserResponse:
+def auth_me(user: Principal = Depends(get_current_user)) -> UserResponse:
     """Check the signed-in Supabase identity and assigned application role.
 
     Requires an access token for a verified-email, active account. The backend
@@ -441,13 +541,106 @@ def auth_me(user: User = Depends(get_current_user)) -> UserResponse:
     403 means account requirements failed, 503 means Auth configuration/service
     unavailable. No database/service-role/MQTT key should be supplied as a token.
     """
-    return UserResponse.model_validate(user)
+    return _serialize_user_response(user)
+
+
+@app.get("/api/v1/admin/me", response_model=AdminProfileResponse, tags=["superadmin"])
+def admin_me(admin: Admin = Depends(get_admin_bootstrap)) -> AdminProfileResponse:
+    """Check the signed-in administrator profile and MFA assurance state (admins table only).
+
+    Resolves the Supabase bearer token strictly against the dedicated public.admins
+    table without touching public.users. Returns mfa_enrolled and current aal so the
+    separated Admin Console can enforce mandatory TOTP enrollment or verification
+    before unlocking operational pages. Non-administrators always receive 403.
+    """
+    return _serialize_admin_response(admin)
+
+
+@app.get("/api/v1/admin/admins", response_model=list[AdminProfileResponse], tags=["superadmin"])
+def list_admins(
+    _admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> list[AdminProfileResponse]:
+    """List administrator accounts from the dedicated public.admins table (aal2 admin only).
+
+    Requires an active administrator authenticated with a verified TOTP second factor.
+    Returns administrator roster metadata including active status, admin level and
+    MFA enrollment timestamps. Regular grower, evaluator and pending accounts are
+    never listed here and always receive 403.
+    """
+    rows = db.scalars(select(Admin).order_by(Admin.id.asc())).all()
+    return [_serialize_admin_response(row) for row in rows]
+
+
+@app.post(
+    "/api/v1/admin/invite",
+    response_model=AdminProfileResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["superadmin"],
+    responses={
+        409: {"description": "An administrator or Supabase identity with this email already exists."},
+        422: {"description": "Invalid email address or administrator fields."},
+    },
+)
+async def invite_admin(
+    payload: AdminInviteRequest,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProfileResponse:
+    """Invite a new administrator into the dedicated public.admins table (aal2 admin only).
+
+    Requires an active administrator with verified TOTP aal2 assurance and the
+    server-only Supabase service-role key. Sends a single-use Supabase Auth invite
+    redirecting to the separated Admin Console (/accept-invite), creates the linked
+    public.admins record attributed to invited_by, and writes an immutable audit log.
+    """
+    clean_email = payload.email.lower().strip()
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Enter a valid administrator email address.")
+    if db.scalar(select(Admin).where(func.lower(Admin.email) == clean_email)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An administrator with this email already exists.",
+        )
+
+    full_name = f"{payload.first_name.strip()} {payload.last_name.strip()}".strip()
+    redirect_to = f"{settings.admin_frontend_url.rstrip('/')}/accept-invite"
+    invited = await invite_supabase_admin(
+        email=clean_email,
+        redirect_to=redirect_to,
+        user_metadata={"full_name": full_name, "invited_as": payload.admin_level},
+    )
+
+    new_admin = Admin(
+        auth_user_id=str(invited["id"]),
+        email=clean_email,
+        display_name=full_name,
+        first_name=payload.first_name.strip(),
+        last_name=payload.last_name.strip(),
+        organization=payload.organization.strip() or "SproutSync Administration",
+        admin_level=payload.admin_level,
+        is_active=True,
+        invited_by=current_admin.id,
+    )
+    db.add(new_admin)
+    db.flush()
+    db.add(
+        ActivityLog(
+            owner_id=None,
+            action="admin_invited",
+            resource=f"admins:{new_admin.id}:{new_admin.admin_level}:{new_admin.email}",
+            **audit_actor_kwargs(current_admin),
+        )
+    )
+    db.commit()
+    db.refresh(new_admin)
+    return _serialize_admin_response(new_admin)
 
 
 @app.post("/api/v1/auth/profile", response_model=UserResponse, tags=["auth"])
 def update_profile(
     payload: ProfileUpdateRequest,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserResponse:
     """Save the current user's profile (any active signed-in user).
@@ -461,12 +654,13 @@ def update_profile(
     user.display_name = f"{user.first_name} {user.last_name}".strip()
     user.organization = payload.organization.strip()
     user.phone = payload.phone.strip()
-    user.profile_complete = True
-    if user.onboarding_email_verified_at is None:
-        user.onboarding_email_verified_at = datetime.now(timezone.utc)
+    if not is_admin_record(user):
+        user.profile_complete = True
+        if user.onboarding_email_verified_at is None and user.phone_verified_at is None:
+            user.onboarding_email_verified_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(user)
-    return UserResponse.model_validate(user)
+    return _serialize_user_response(user)
 
 
 @app.post(
@@ -661,6 +855,9 @@ class AccountResponse(BaseModel):
     avatar_url: str | None = None
     role: str
     is_active: bool
+    phone_e164: str | None = None
+    phone_verified: bool = False
+    email_verified: bool = False
     granted_serial_count: int = 0
     evaluator_grant_count: int = 0
     serial_numbers: list[str] = Field(default_factory=list)
@@ -819,6 +1016,9 @@ def list_accounts(
                 avatar_url=u.avatar_url,
                 role=u.role,
                 is_active=u.is_active,
+                phone_e164=u.phone_e164,
+                phone_verified=bool(u.phone_verified_at),
+                email_verified=bool(u.onboarding_email_verified_at),
                 granted_serial_count=len(serial_numbers),
                 evaluator_grant_count=len(linked_evaluators),
                 serial_numbers=serial_numbers,
@@ -862,7 +1062,7 @@ async def update_account(
             status_code=status.HTTP_404_NOT_FOUND, detail="User account not found"
         )
 
-    if target.id == admin.id and target.role != payload.role:
+    if not is_admin_record(admin) and target.id == admin.id and target.role != payload.role:
         raise HTTPException(400, "Cannot demote the last superadmin or change your own role")
     if target.role != payload.role:
         raise HTTPException(409, "Use the reviewed account workflow to change roles")
@@ -884,9 +1084,9 @@ async def update_account(
 
     audit = ActivityLog(
         owner_id=target.id,
-        actor_id=admin.id,
         action="superadmin_account_update",
         resource=f"users:{target.id}:{payload.role}",
+        **audit_actor_kwargs(admin),
     )
     db.add(audit)
     db.commit()
@@ -910,6 +1110,9 @@ async def update_account(
         avatar_url=target.avatar_url,
         role=target.role,
         is_active=target.is_active,
+        phone_e164=target.phone_e164,
+        phone_verified=bool(target.phone_verified_at),
+        email_verified=bool(target.onboarding_email_verified_at),
         granted_serial_count=len(serial_numbers),
         evaluator_grant_count=len(grants),
         serial_numbers=serial_numbers,
@@ -948,7 +1151,7 @@ def delete_account(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
-    if target.id == admin.id:
+    if not is_admin_record(admin) and target.id == admin.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot delete your own active superadmin account",
@@ -990,10 +1193,10 @@ def delete_account(
 
     # Audit log
     audit = ActivityLog(
-        owner_id=admin.id,
-        actor_id=admin.id,
+        owner_id=None if is_admin_record(admin) else admin.id,
         action="superadmin_account_delete",
         resource=f"users:{target.id}:{target.role}:{target.email}",
+        **audit_actor_kwargs(admin),
     )
     db.add(audit)
 
@@ -1054,14 +1257,15 @@ def grant_device_serial(
     now = datetime.now(timezone.utc)
 
     device = db.scalar(select(Device).where(Device.serial_number == clean_serial))
+    grant_cols = grant_actor_kwargs(admin)
     if device is None:
         device = Device(
             owner_id=operator.id,
             serial_number=clean_serial,
             name=clean_name,
             status="pending",
-            granted_by=admin.id,
             granted_at=now,
+            **grant_cols,
         )
         db.add(device)
     else:
@@ -1076,14 +1280,15 @@ def grant_device_serial(
             device.status = "pending"
         device.owner_id = operator.id
         device.name = clean_name
-        device.granted_by = admin.id
+        device.granted_by = grant_cols["granted_by"]
+        device.granted_by_admin_id = grant_cols["granted_by_admin_id"]
         device.granted_at = now
 
     audit = ActivityLog(
         owner_id=operator.id,
-        actor_id=admin.id,
         action="grant_serial_id",
         resource=f"devices:{clean_serial}->user:{operator.id}",
+        **audit_actor_kwargs(admin),
     )
     db.add(audit)
     db.commit()
@@ -1134,26 +1339,28 @@ def assign_evaluator(
         or_(EvaluatorAccess.evaluator_id == evaluator.id,
             func.lower(EvaluatorAccess.evaluator_email) == evaluator.email.lower()),
     ))
+    grant_cols = grant_actor_kwargs(admin)
     if grant is None:
         grant = EvaluatorAccess(
             owner_id=operator.id,
             evaluator_id=evaluator.id,
             evaluator_email=evaluator.email,
-            granted_by=admin.id,
             granted_at=now,
+            **grant_cols,
         )
         db.add(grant)
     else:
         grant.evaluator_id = evaluator.id
         grant.evaluator_email = evaluator.email
-        grant.granted_by = admin.id
+        grant.granted_by = grant_cols["granted_by"]
+        grant.granted_by_admin_id = grant_cols["granted_by_admin_id"]
         grant.granted_at = now
 
     audit = ActivityLog(
         owner_id=operator.id,
-        actor_id=admin.id,
         action="superadmin_assign_evaluator",
         resource=f"evaluator:{evaluator.id}->operator:{operator.id}",
+        **audit_actor_kwargs(admin),
     )
     db.add(audit)
     db.commit()

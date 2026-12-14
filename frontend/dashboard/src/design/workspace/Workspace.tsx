@@ -2,23 +2,19 @@ import { AccessManagement } from "./AccessManagement";
 import { RecordedEvidence } from "./RecordedEvidence";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, Boxes, CheckCheck, ChevronDown, ChevronRight, CloudOff, Cpu, HardDrive, LifeBuoy, Lock, LogOut, Menu, RefreshCw, Search, Settings, ShieldCheck, Timer, Users, Wifi, X, type LucideIcon, } from "lucide-react";
-import { NAV, PAGE_GUIDES, ROLE_INFO, ROLE_LABEL, ROLE_TONE, can, navItems, pageAllowed, pageLabel, timeAgo, type PageGuide, type Role } from "../lib/core";
+import { Bell, Boxes, CheckCheck, ChevronDown, ChevronRight, CloudOff, Cpu, HardDrive, KeyRound, LifeBuoy, Lock, LogOut, Menu, RefreshCw, Search, Settings, ShieldCheck, Timer, Users, Wifi, X, type LucideIcon, } from "lucide-react";
+import { NAV, PAGE_GUIDES, ROLE_INFO, ROLE_LABEL, ROLE_TONE, can, navItems, pageAllowed, pageLabel, passwordStrength, timeAgo, v, type PageGuide, type Role } from "../lib/core";
 import { navigate, useHotkey, useIdleTimer, useNow, useOutside } from "../lib/hooks";
 import { chamberFor, isRead, noticesFor, scopeBatches, useStore, userById } from "../lib/store";
 import { LIVE_CHAMBER, useTelemetry } from "../lib/telemetry";
-import { Avatar, Badge, Button, Callout, EmptyState, IconButton, Kbd, Logo, Modal, PageSkeleton, Progress, StatusDot, Switch, ToneIcon, cn, useConfirm, useToast } from "../components/kit";
-import { AdminOverview, EvaluatorOverview, OperatorOverview } from "./pages/Overview";
+import { Avatar, Badge, Button, Callout, EmptyState, Field, IconButton, Kbd, Logo, Modal, PageSkeleton, PasswordInput, Progress, StatusDot, Switch, ToneIcon, cn, useConfirm, useToast } from "../components/kit";
+import { EvaluatorOverview, OperatorOverview } from "./pages/Overview";
 import { AlertsPage, DevicesPage, IrrigationPage, ReadingsPage } from "./pages/Monitoring";
 import { BatchesPage, EvaluationsPage, ListingPage, ProducersPage } from "./pages/Production";
-import { AuditPage, EvidencePage, LogsPage, ReportsPage } from "./pages/Records";
-import { AccountsPage, AccreditationPage, ChambersPage, ModerationPage, RolesPage, VerificationPage } from "./pages/Admin";
-import { ServicesPage } from "./pages/Services";
-import { ConfigPage } from "./pages/Configuration";
+import { EvidencePage, LogsPage, ReportsPage } from "./pages/Records";
 import { HelpPage, ProfilePage } from "./pages/Account";
 import { BatchDetailPage } from "./pages/BatchDetail";
 import { MyEvaluationsPage } from "./pages/Quality";
-import { SupportPage } from "./pages/Support";
 /* ---------------- Workspace context ---------------- */
 interface WorkspaceValue {
     role: Role;
@@ -29,7 +25,7 @@ interface WorkspaceValue {
     }) => void;
     guide?: PageGuide;
 }
-const WorkspaceCtx = createContext<WorkspaceValue | null>(null);
+export const WorkspaceCtx = createContext<WorkspaceValue | null>(null);
 export const useWorkspace = () => {
     const v = useContext(WorkspaceCtx);
     if (!v)
@@ -39,7 +35,7 @@ export const useWorkspace = () => {
 export const WORKSPACE_NAME: Record<Role, string> = { operator: "Grower workspace", evaluator: "Evaluator workspace", admin: "Admin console" };
 function renderPage(role: Role, page: string, sub?: string) {
     switch (page) {
-        case "overview": return role === "operator" ? <OperatorOverview /> : role === "evaluator" ? <EvaluatorOverview /> : <AdminOverview />;
+        case "overview": return role === "operator" ? <OperatorOverview /> : <EvaluatorOverview />;
         case "readings": return <ReadingsPage />;
         case "batches": return sub ? <BatchDetailPage id={sub}/> : <BatchesPage />;
         case "irrigation": return <IrrigationPage />;
@@ -51,16 +47,6 @@ function renderPage(role: Role, page: string, sub?: string) {
         case "evaluations": return role === "operator" ? <MyEvaluationsPage /> : <EvaluationsPage />;
         case "producers": return <ProducersPage />;
         case "evidence": return <div className="space-y-6"><EvidencePage /><RecordedEvidence/></div>;
-        case "verification": return <VerificationPage />;
-        case "accreditation": return <AccreditationPage />;
-        case "accounts": return <AccountsPage />;
-        case "roles": return <div className="space-y-6"><RolesPage /><AccessManagement /></div>;
-        case "moderation": return <ModerationPage />;
-        case "support": return <SupportPage />;
-        case "chambers": return <ChambersPage />;
-        case "config": return <ConfigPage />;
-        case "services": return <ServicesPage />;
-        case "audit": return <AuditPage />;
         case "profile": return <div className="space-y-6"><ProfilePage />{role === "operator" && <AccessManagement />}</div>;
         case "help": return <HelpPage />;
         default: return null;
@@ -76,9 +62,10 @@ export function AccessDenied({ onBack }: {
       <Button className="mt-5" onClick={onBack}>Back to home</Button>
     </div>);
 }
-export function Workspace({ page, sub }: {
+export function Workspace({ page, sub, renderCustomPage }: {
     page: string;
     sub?: string;
+    renderCustomPage?: (role: Role, page: string, sub?: string) => ReactNode;
 }) {
     const { me, db, actions,loading:dataLoading } = useStore();
     const toast = useToast();
@@ -93,17 +80,17 @@ export function Workspace({ page, sub }: {
         timeoutMs: db.settings.sessionTimeoutMin * 60000,
         warnMs: 60000,
         enabled: true,
-        onTimeout: async () => { await actions.signOut("idle"); navigate(role === "admin" ? "/admin" : "/"); },
+        onTimeout: async () => { await actions.signOut("idle"); navigate(role === "admin" ? "/" : "/"); },
     });
     const value = useMemo(() => ({ role, page, sub, go, guide: sub ? undefined : PAGE_GUIDES[role]?.[page] }), [role, page, sub, go]);
     const allowed = pageAllowed(role, page);
     return (<WorkspaceCtx.Provider value={value}>
       <Shell>
         {dataLoading ? <PageSkeleton /> : (<motion.div key={`${page}/${sub ?? ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
-            {allowed ? renderPage(role, page, sub) : <AccessDenied onBack={() => go("overview")}/>}
+            {allowed ? (renderCustomPage ? renderCustomPage(role, page, sub) : renderPage(role, page, sub)) : <AccessDenied onBack={() => go("overview")}/>}
           </motion.div>)}
       </Shell>
-      <Modal open={idle.warning} onClose={idle.stay} size="sm" icon={Timer} iconTone="amber" title="Are you still there?" footer={<><Button variant="outline" size="sm" onClick={async () => { await actions.signOut("user"); navigate(role === "admin" ? "/admin" : "/"); }}>Sign out now</Button><Button size="sm" onClick={() => { idle.stay(); toast({ title: "You're still signed in", tone: "info" }); }}>Keep me signed in</Button></>}>
+      <Modal open={idle.warning} onClose={idle.stay} size="sm" icon={Timer} iconTone="amber" title="Are you still there?" footer={<><Button variant="outline" size="sm" onClick={async () => { await actions.signOut("user"); navigate("/"); }}>Sign out now</Button><Button size="sm" onClick={() => { idle.stay(); toast({ title: "You're still signed in", tone: "info" }); }}>Keep me signed in</Button></>}>
         <p className="text-sm text-stone-600">To protect your account, we'll sign you out in <span className="font-bold text-forest-900">{idle.secondsLeft} seconds</span> because nothing has happened for a while.</p>
         <Progress value={(idle.secondsLeft / 60) * 100} tone="amber" className="mt-4"/>
       </Modal>
@@ -150,15 +137,88 @@ function Shell({ children }: {
             </div>
             <GlobalSearch />
             <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-              <SyncStatus />
+              {role === "operator" && <SyncStatus />}
               <Notifications />
               <AccountMenu />
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8"><GooglePasswordPrompt />{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
       </div>
     </div>);
+}
+function GooglePasswordPrompt() {
+    const { me, actions } = useStore();
+    const toast = useToast();
+    const storageKey = me ? `sproutsync:pw-prompt-dismissed:${me.id}` : "";
+    const [open, setOpen] = useState(false);
+    const [next, setNext] = useState("");
+    const [again, setAgain] = useState("");
+    const [err, setErr] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        if (!me || me.role === "admin" || me.hasPassword) {
+            setOpen(false);
+            return;
+        }
+        try {
+            if (sessionStorage.getItem(storageKey) === "1") return;
+        } catch { /* ignore storage errors */ }
+        setOpen(true);
+    }, [me?.id, me?.role, me?.hasPassword, storageKey]);
+
+    if (!me || me.role === "admin" || me.hasPassword) return null;
+
+    const dismiss = () => {
+        try {
+            if (storageKey) sessionStorage.setItem(storageKey, "1");
+        } catch { /* ignore storage errors */ }
+        setOpen(false);
+    };
+
+    const strength = passwordStrength(next);
+    const save = async () => {
+        setErr("");
+        const passErr = v.password(next);
+        if (passErr) return setErr(passErr);
+        if (next !== again) return setErr("The two passwords don't match.");
+        setBusy(true);
+        const res = await actions.setPassword(next);
+        setBusy(false);
+        if (!res.ok) return setErr(res.error);
+        toast({ title: "Password saved", description: "You can now sign in with either your email & password or Google." });
+        setOpen(false);
+        setNext("");
+        setAgain("");
+    };
+
+    return (
+      <Modal
+        open={open}
+        onClose={dismiss}
+        icon={KeyRound}
+        title="Create a SproutSync password"
+        description="You’re signed in with Google. Add a password now so you can also sign in with your email and password after signing out."
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={dismiss} disabled={busy}>Skip for now</Button>
+            <Button size="sm" loading={busy} onClick={save}>Save password</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="New password" htmlFor="gp-next" required hint="8+ characters with upper and lower case letters and a number.">
+            <PasswordInput id="gp-next" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password"/>
+          </Field>
+          {next && <div className="flex items-center gap-3"><Progress value={(strength.score / 4) * 100} size="sm" tone={strength.score >= 3 ? "green" : strength.score === 2 ? "amber" : "red"}/><span className="shrink-0 text-xs font-semibold text-stone-600">{strength.label}</span></div>}
+          <Field label="Confirm password" htmlFor="gp-again" required>
+            <PasswordInput id="gp-again" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password"/>
+          </Field>
+          {err && <Callout tone="red">{err}</Callout>}
+        </div>
+      </Modal>
+    );
 }
 function SidebarNav({ onClose }: {
     onClose: () => void;
@@ -286,7 +346,6 @@ function GlobalSearch() {
 }
 /* ---------------- Connection status ---------------- */
 function SyncStatus() {
-    const { role } = useWorkspace();
     const tel = useTelemetry();
     const now = useNow(1000);
     const [open, setOpen] = useState(false);
@@ -313,7 +372,6 @@ function SyncStatus() {
           <p className="mt-0.5 text-xs text-stone-500">Check the most recent controller update before relying on these readings.</p>
           <ul className="mt-3 space-y-2.5 text-xs text-stone-600">{rows.map(([I, k, val]) => <li key={k} className="flex items-center justify-between gap-3"><span className="flex items-center gap-2"><I className="h-3.5 w-3.5 text-stone-500"/>{k}</span><span className="shrink-0 font-semibold text-forest-900">{val}</span></li>)}</ul>
           {tel.link === "offline" && <p className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-[11px] text-red-700"><CloudOff className="mr-1 inline h-3.5 w-3.5"/>Current conditions are unavailable until a fresh reading arrives.</p>}
-          {(role === "operator" || role === "admin") && <div className="mt-4 border-t border-line pt-3"><></></div>}
         </div>)}
     </div>);
 }
