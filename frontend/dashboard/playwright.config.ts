@@ -9,12 +9,14 @@ export default defineConfig({
     channel: process.platform === "win32" ? "msedge" : undefined,
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: process.env.SPROUTSYNC_TEST_BUILD === "1"
-      ? "node ../../node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort"
-      : "node ../../node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4173 --strictPort",
-    url: "http://127.0.0.1:4173",
+  webServer: [
+    { cwd: ".", port: 4173 },
+    { cwd: "../admin", port: 4175 },
+  ].map(({cwd, port}) => ({
+    cwd,
+    command: `node ../../node_modules/vite/bin/vite.js ${process.env.SPROUTSYNC_TEST_BUILD === "1" ? "preview" : ""} --host 127.0.0.1 --port ${port} --strictPort`,
+    url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
-    timeout: 30000,
-  },
+    timeout: 90000,
+  })),
 });

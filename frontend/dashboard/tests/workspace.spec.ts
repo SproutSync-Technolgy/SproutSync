@@ -1,5 +1,5 @@
 import {test,expect,type Page} from "@playwright/test";
-import {mock,host,store,user} from "./fixtures/workspace";
+import {adminOrigin,mock,host,store,user} from "./fixtures/workspace";
 for(const mobile of [false,true])test(`${mobile?"phone":"desktop"} sanitation sends the actual checklist and preserves it after failure`,async({page})=>{
  await mock(page,"operator");await page.route(`https://${host}/rest/v1/batches*`,r=>r.fulfill({json:[{id:1,owner_id:1,code:"MB-001",stage:"harvested",status:"active",started_at:new Date(Date.now()-432000000).toISOString(),notes:"Actual recorded batch"}]}));await page.route("**/api/v1/workflow/state",r=>r.fulfill({json:{batchDetails:[{batchId:"1",tray:1,chamberId:"1"}],evaluations:[],applications:[],nameRequests:[],tickets:[],reports:[],maintenance:[],profiles:[],people:[]}}));
  const checklist=["Tray washed and rinsed","Spray nozzles flushed","Drain line cleared","Approved sanitizing cycle finished","Looked clean and smelled fresh"];let calls=0;await page.route("**/api/v1/workflow/actions/recordSanitation",async r=>{calls++;expect(r.request().postDataJSON().args).toEqual(["1",checklist]);await r.fulfill({status:503,json:{detail:"Cleaning record unavailable"}});});
@@ -28,7 +28,7 @@ test("averaged history stays distinct from live values and chamber CSV is scoped
  await mock(page,"admin");const current=await telemetry(page);const devices=[{id:1,owner_id:1,name:"Chamber A",serial_number:"A",status:"online"},{id:2,owner_id:2,name:"Chamber B",serial_number:"B",status:"online"}];
  const rows=[{...current,id:1,aggregation:"five_min",temperature_c:24.12,recorded_at:new Date(Date.now()-300000).toISOString()},{...current,id:2,device_id:2,aggregation:"five_min",temperature_c:19,light_lux:0,recorded_at:new Date(Date.now()-300000).toISOString()}];
  await page.route(`https://${host}/rest/v1/devices*`,r=>r.fulfill({json:devices}));await page.route(`https://${host}/rest/v1/telemetry_readings*`,r=>r.fulfill({json:rows}));await page.route("**/api/v1/devices/live*",r=>r.fulfill({json:{devices,readings:rows,latest_readings:[current],minute_previews:[],stale_seconds:30,mqtt:null}}));
- await page.goto("/admin/readings");await expect(page.getByRole("button",{name:/^Air warmth: 27.12/})).toBeVisible();await expect(page.getByRole("row").filter({hasText:"5-min average"})).toContainText("24.12");
+ await page.goto(adminOrigin + "/admin/readings");await expect(page.getByRole("button",{name:/^Air warmth: 27.12/})).toBeVisible();await expect(page.getByRole("row").filter({hasText:"5-min average"})).toContainText("24.12");
  await page.getByLabel("Chamber",{exact:true}).selectOption("2");const download=page.waitForEvent("download");await page.getByRole("button",{name:"Spreadsheet",exact:true}).click();const file=await download;const stream=await file.createReadStream();let csv="";for await(const chunk of stream!)csv+=chunk.toString();expect(csv).toContain('B,5-min average,19');expect(csv).toContain(',0,12,');expect(csv).not.toContain("24.12");
 });
 test("new batch validates, keeps failed input, and submits one real tray assignment",async({page})=>{
@@ -39,7 +39,11 @@ test("private store retry preserves explicit contact and publication choice",asy
  await mock(page,"operator");let calls=0;await page.route(`https://${host}/rest/v1/rpc/save_store_listing`,async r=>{calls++;expect(r.request().postDataJSON().listing).toMatchObject({store_name:"Updated farm",published:false,contact_email:store.contact_email});await r.fulfill({status:503,json:{message:"Store save unavailable"}});});await page.goto("/workspace/listing");await page.getByLabel("Store or farm name").fill("Updated farm");await page.getByRole("button",{name:"Save",exact:true}).click();await expect(page.getByText("The store service is unavailable. Try again later or contact the administrator.",{exact:true}).first()).toBeVisible();await expect(page.getByLabel("Store or farm name")).toHaveValue("Updated farm");expect(calls).toBe(1);
 });
 test("evaluator cannot open grower actions or administrator records",async({page})=>{
- await mock(page,"evaluator");await page.goto("/workspace/listing");await expect(page.getByRole("heading",{name:/isn.t part of your role/i})).toBeVisible();await expect(page.getByLabel("Store or farm name")).toHaveCount(0);await page.goto("/admin/accounts");await expect(page.getByRole("heading",{name:/administrator access/i})).toBeVisible();
+ await mock(page,"evaluator");await page.goto("/workspace/listing");await expect(page.getByRole("heading",{name:/isn.t part of your role/i})).toBeVisible();await expect(page.getByLabel("Store or farm name")).toHaveCount(0);await page.goto("/admin/accounts");
+ await expect(page.getByRole("heading", {name: /This page doesn.t exist/})).toBeVisible();
+ await page.goto(adminOrigin + "/admin/accounts");
+ await expect(page.getByRole("heading", {name: "Administrator sign-in"})).toBeVisible();
+ await expect(page.getByRole("complementary", {name:"Workspace navigation"})).toHaveCount(0);
 });
 test("Wi-Fi registration remains pending until a fresh controller packet arrives",async({page})=>{
  await mock(page,"operator");await page.route("**/api/v1/devices/discover",r=>r.fulfill({json:{devices:[{...nearbyIdentity,transport:"wifi",discovery_id:"local-scan-token",addresses:["192.168.1.42"],available:true}]}}));await page.route("**/api/v1/devices/nearby",r=>r.fulfill({status:202,json:{id:3,owner_id:1,serial_number:nearbyIdentity.serial_number,name:"My ESP32",connection_requested_at:new Date().toISOString(),status:"pending",last_seen_at:null}}));
@@ -122,11 +126,16 @@ test("unsupported Bluetooth gives guidance while keeping Wi-Fi search available"
   await expect(dialog.getByRole("button", { name: "Search Wi-Fi", exact: true })).toBeEnabled();
 });
 
-test("enrolled accounts stay outside the workspace until the second factor succeeds", async ({ page }) => {
-  await mock(page, "operator");
+test("enrolled administrators stay outside the console until the second factor succeeds", async ({ page }) => {
+  await mock(page, "admin", "aal1");
   const factor = { id: "22e335d4-23ce-48e3-af76-2d172f42ea07", factor_type: "totp", status: "verified" };
   await page.route(`https://${host}/auth/v1/user`, route => route.fulfill({ json: { ...user, factors: [factor] } }));
   let profileRequests = 0;
+  let workflowRequests = 0;
+  await page.route("**/api/v1/workflow/state", route => {
+    workflowRequests++;
+    return route.fallback();
+  });
   await page.route("**/rpc/ensure_profile", route => {
     profileRequests++;
     return route.fallback();
@@ -135,18 +144,19 @@ test("enrolled accounts stay outside the workspace until the second factor succe
   await page.route("**/auth/v1/factors/*/verify", route => route.fulfill({
     status: 422, json: { message: "Code expired", code: "mfa_verification_failed" },
   }));
-  await page.goto("/workspace/overview");
-  const code = page.getByLabel("Authenticator code");
+  await page.goto(adminOrigin + "/admin/overview");
+  const code = page.getByRole("group", {name: "One-time verification code"});
   await expect(code).toBeVisible();
-  await code.fill("12");
-  const verify = page.getByRole("button", { name: "Verify and continue" });
+  await code.getByLabel("Digit 1").pressSequentially("12");
+  const verify = page.getByRole("button", { name: "Verify and open console" });
   await expect(verify).toBeDisabled();
-  await code.fill("123456");
+  await code.getByLabel("Digit 3").pressSequentially("3456");
   await verify.click();
   await expect(page.getByText("Code expired")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Workspace navigation" })).toHaveCount(0);
   expect(profileRequests).toBe(0);
-  await page.getByRole("button", { name: "Use another account" }).click();
-  await expect(page).toHaveURL(/\/login$/);
+  expect(workflowRequests).toBe(0);
+  await page.getByRole("button", { name: "Switch account" }).click();
+  await expect(page.getByRole("heading", {name:"Administrator sign-in"})).toBeVisible();
   await expect(code).toHaveCount(0);
 });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {test,expect} from "@playwright/test";
-import {mock} from "./fixtures/workspace";
+import {adminOrigin, mock} from "./fixtures/workspace";
 test("public layout and every primary destination",async({page})=>{
   await mock(page); const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/");await expect(page.getByRole("heading",{name:"Fresh sprouts, grown on schedule."})).toBeVisible();
@@ -42,12 +42,19 @@ test("Get started and header Sign up open registration, Sign in opens login", as
 for(const [role,base,pages] of [
   ["operator","/workspace",["overview","batches","irrigation","readings","alerts","devices","evaluations","listing","reports","logs","profile","help"]],
   ["evaluator","/workspace",["overview","evaluations","producers","batches","readings","reports","evidence","profile","help"]],
-  ["admin","/admin",["overview","verification","accreditation","accounts","roles","moderation","support","chambers","batches","readings","alerts","config","services","audit","reports","evidence","profile","help"]],
+  ["admin",adminOrigin + "/admin",["overview","verification","accreditation","accounts","roles","moderation","support","chambers","batches","readings","alerts","config","services","audit","reports","evidence","profile","help"]],
 ] as const) {
  test(`${role}: all workspace pages render with scoped records and no runtime errors`,async({page})=>{
    test.setTimeout(120000);
    await mock(page,role);const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
-   for(const destination of pages){await page.goto(`${base}/${destination}`);await expect(page.getByRole("main")).toBeVisible();await expect(page.getByRole("heading").first()).toBeVisible();await expect(page.getByText("SproutSync could not load")).toHaveCount(0);}
+   for (const destination of pages) {
+     await page.goto(`${base}/${destination}`);
+     await expect(page.getByRole("main")).toBeVisible();
+     await expect(page.getByRole("heading").first()).toBeVisible();
+     await expect(page.getByRole("complementary", {name: "Workspace navigation"})).toBeVisible();
+     await expect(page.getByText("SproutSync could not load")).toHaveCount(0);
+     await expect(page.getByRole("heading", {name: /This page doesn.t exist/})).toHaveCount(0);
+   }
    expect(errors).toEqual([]);await page.goto(`${base}/overview`);await expect(page.getByRole("heading").first()).toBeVisible();await page.screenshot({path:`../../.tools/design-${role}-desktop.png`,fullPage:true});
  });
 }
