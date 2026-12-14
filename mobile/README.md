@@ -72,14 +72,15 @@ backend/api/.venv/Scripts/python.exe scripts/build_mobile.py
 ```
 
 The helper reads only the public Supabase values into a temporary build definition,
-builds the ARM64 APK, and places it in
+builds the Android package using the dashboard’s HTTPS API, and places it in
 `frontend/dashboard/public/downloads/sproutsync-preview.apk` with a release manifest
 and SHA-256 checksum. The web app's **Download mobile app** button opens the
-download page and automatically starts this APK download. The binary is ignored
-by Git; rerun the build helper before deploying the web bundle on another machine.
+download page and automatically starts this APK download. Commit the release APK and manifest together.
+The dashboard build checks the packaged file against the manifest. USB-only
+builds go into `.tools/usb-downloads`, separate from the deployable files.
 
 This is a development preview using Android's development signing certificate,
-not a Play Store release. It targets Android 7.0+ on ARM64 phones. The build keeps
+not a Play Store release. It targets Android 7.0+ on ARM, ARM64 and x86-64 devices. The build keeps
 the full icon font because Windows application control blocks the local Flutter
 font-subset optimizer. Store distribution needs a production signing key. iOS
 distribution requires macOS/Xcode and an Apple signing identity.

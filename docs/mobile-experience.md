@@ -1,6 +1,6 @@
 # SproutSync Field: mobile purpose and delivery
 
-Updated 14 December 2026.
+Updated 15 December 2026.
 
 ## Getting started
 
@@ -8,7 +8,7 @@ On the website, select **Download mobile app** to request the Android package.
 The [download page](http://localhost:5173/download) also offers a manual download.
 Older links to `/app` and `/mobile` open that page without downloading a file.
 The regular website still works at a phone-sized viewport. See the
-[field release guide](field-release.md) for USB requirements and signing.
+[field release guide](field-release.md) for hosted downloads, optional USB testing and signing.
 
 The first launch shows two short introduction screens. **Skip** and **Get started**
 open the same sign-in screen. The app remembers the first visit on this device
@@ -118,7 +118,13 @@ added for this redesign.
 
 ## Review and release
 
-Android 0.3.1+6 keeps workspace search in the app bar on each staff tab.
+The 0.3.2+7 APK was installed on a clean Android 11 x86-64 emulator.
+The first visit showed both introduction screens. After a cold restart the
+app returned directly to sign-in. Guest browsing, saved growers and empty
+registration form validation were checked without creating accounts.
+Verify camera access, sign-in and upgrades on the target handset before field use.
+
+Workspace search is in the app bar on each staff tab.
 It searches permitted records through the same row-level security function as
 the web dashboard. The search in the tray list only filters that list.
 See [search, references and verification](workspace-search-and-design.md).

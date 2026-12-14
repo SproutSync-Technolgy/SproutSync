@@ -54,7 +54,28 @@ foreground staff app refresh roughly every 30 seconds. Delivery is in-app.
 If the network fails, check the last update and refresh before resending a
 mutation that did not receive confirmation.
 
-## Android for a supervised local session
+## Android download and deployment
+
+The main download includes both the APK and its matching release manifest
+under `frontend/dashboard/public/downloads/`. The regular build uses the
+HTTPS API in the dashboard deployment configuration. No USB connection is
+needed. The dashboard build checks the file signature prefix, size and SHA-256.
+After publishing, verify the deployed files against the local build with
+`node scripts/verify-mobile-download.mjs https://your-dashboard-host`.
+
+The package supports ARM, ARM64 and x86-64 Android. This is a development-signed
+test build. Production distribution needs a managed release signing key.
+Rebuild from the repository root with `backend/api/.venv/Scripts/python.exe scripts/build_mobile.py`.
+Commit the APK and metadata together. A custom HTTPS origin supplied in
+`SPROUTSYNC_API_URL` writes to `.tools/custom-downloads/` when it differs from
+the deployed API. Only public Supabase settings belong in the app.
+
+At startup the app shows its branding before reading the Android key store.
+If saved credentials are unavailable, retry after unlocking the device or
+choose a memory-only sign-in. This choice does not grant access or delete
+saved credentials. Android discards the temporary sign-in when the app process exits.
+
+## Optional Android USB testing
 
 The internal ARM64 package uses the existing Android debug signing key. Only
 the matching computer holds its USB server's private key. This is suitable for
@@ -78,7 +99,7 @@ authorized by the owner, map only the local workflow port.
 .tools/android-sdk/platform-tools/adb.exe reverse tcp:8443 tcp:8443
 ```
 
-Use the freshly built download under the dashboard's Android page. Check the
+Use the local ARM64 APK from `.tools/usb-downloads/`. Check the
 SHA-256 against the generated mobile-release.json. Open the directory and test
 a staff sign-in. Use dedicated test accounts. After the session, remove this
 one mapping with `adb reverse --remove tcp:8443` and stop the USB server.
@@ -87,22 +108,21 @@ certificate is local to .tools/mobile-tls, valid for 180 days. Keep the key
 private and rebuild after certificate rotation. No database credentials,
 service keys or local private keys belong in the APK.
 
-For a remotely connected build, set SPROUTSYNC_API_URL to the trusted,
-externally reachable HTTPS origin of the normal API, without an API path.
-Run scripts/build_mobile.py without --usb. With neither setting the build
-has read-only operational records. Use separate production signing before
-release. Never point staff credentials at a URL received from a QR code.
+Keep test credentials on approved devices and never select the API origin
+from a scanned code. USB builds are excluded from the dashboard release.
 
 ## Verifying the web build
 
-From the dashboard folder, run the browser suite against the compiled files.
-It uses local fixtures and intercepts account, store and controller calls.
+From the repository root, build both the dashboard and the admin console.
+The browser suite runs them on separate ports. It downloads the packaged APK
+through the landing page and verifies the file size and SHA-256. It uses
+local fixtures for account, store and controller calls.
 It does not send live commands, create provider accounts or replace field testing.
 
 ```powershell
 npm.cmd run build
 $env:SPROUTSYNC_TEST_BUILD = '1'
-npm.cmd run test:browser
+npm.cmd run test:browser -w @sproutsync/dashboard
 Remove-Item Env:SPROUTSYNC_TEST_BUILD
 ```
 
