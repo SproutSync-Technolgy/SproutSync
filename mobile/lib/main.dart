@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens.dart';
 import 'market.dart';
+import 'entry_views.dart';
 import 'startup.dart';
 import 'workflow_api.dart';
 import 'onboarding.dart';
@@ -187,8 +188,10 @@ class _SessionGateState extends State<SessionGate> {
           onRecovered: () => setState(() => recovery = false));
     }
     if (userId == null) {
-      if (returning) return const MobileAuth();
-      return const WelcomeFlow(child: MobileAuth());
+      return WelcomeFlow(
+          skipIntro: returning,
+          builder: (first) =>
+              MobileAuth(initialStep: first ? "welcome" : "login"));
     }
     if (needsFactor) return _SecondFactor(onDone: loadProfile);
     if (error != null) {
@@ -291,6 +294,7 @@ class _MobileAuthState extends State<MobileAuth> {
       code = TextEditingController();
   late String step;
   bool busy = false, showPassword = false, browsing = false;
+  String? entryRole;
   String? error;
   int cooldown = 0;
   Timer? timer;
@@ -337,6 +341,7 @@ class _MobileAuthState extends State<MobileAuth> {
             .signInWithPassword(email: address, password: password.text);
       } else if (step == 'register') {
         await client.auth.signUp(
+            data: entryRole == null ? null : {"requested_role": entryRole},
             email: address,
             password: password.text,
             emailRedirectTo: authCallbackUrl());
@@ -413,11 +418,62 @@ class _MobileAuthState extends State<MobileAuth> {
     }
   }
 
+  void enter(String next) {
+    if (busy) return;
+    final address = email.text;
+    form.currentState?.reset();
+    email.text = address;
+    password.clear();
+    confirmation.clear();
+    code.clear();
+    setState(() {
+      error = null;
+      showPassword = false;
+      browsing = next == 'buyer';
+      if (browsing) return;
+      if (next == 'operator' || next == 'evaluator') {
+        entryRole = next;
+        step = 'login';
+      } else {
+        if (next == 'roles' || next == 'welcome') {
+          entryRole = null;
+        }
+        step = next;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (browsing) {
-      return BuyerDirectory(onExit: () => setState(() => browsing = false));
+      return BuyerDirectory(
+          onExit: () => setState(() => browsing = false),
+          onSignIn: () => enter('roles'));
     }
+    final choices = step == 'welcome' || step == 'roles';
+    final canGoBack = !busy &&
+        step != 'password' &&
+        step != 'welcome' &&
+        !(step == 'login' && entryRole == null);
+    void back() => enter(step == 'roles'
+        ? 'welcome'
+        : step == 'login'
+            ? 'roles'
+            : 'login');
+    return PopScope(
+        canPop: !canGoBack && !busy,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && canGoBack) back();
+        },
+        child: choices
+            ? EntryChoices(
+                roles: step == 'roles',
+                onBack: back,
+                onSelect: (next) => enter(next == 'staff' ? 'roles' : next))
+            : credentials(context, canGoBack ? back : null));
+  }
+
+  Widget credentials(BuildContext context, VoidCallback? back) {
     final verify = step == 'verify' || step == 'recovery';
     final title = {
       'login': 'Welcome back',
@@ -429,57 +485,112 @@ class _MobileAuthState extends State<MobileAuth> {
     }[step]!;
     return Scaffold(
         body: SafeArea(
-            child: Center(
+            child: Align(
+                alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 460),
                     child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(28),
+                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                         child: Form(
                             key: form,
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Image.asset('assets/logo.png', height: 60),
-                                  const SizedBox(height: 16),
-                                  Text(title,
-                                      style: const TextStyle(
-                                          fontFamily: 'Fraunces',
-                                          fontSize: 30,
-                                          fontWeight: FontWeight.bold)),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                      verify
-                                          ? 'Open the link sent to ${email.text}. If the email contains a code, enter it here.'
-                                          : switch (step) {
-                                              'login' =>
-                                                'Sign in for work or browse without an account.',
-                                              'register' =>
-                                                'Use your email to request workspace access.',
-                                              'reset' =>
-                                                'Enter your email to reset your password.',
-                                              _ =>
-                                                'Choose a new password for your account.',
-                                            },
-                                      style: const TextStyle(
-                                          color: Colors.black54)),
-                                  if (step == 'login') ...[
-                                    const SizedBox(height: 16),
+                                  if (back != null)
+                                    Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: IconButton.filledTonal(
+                                            style: IconButton.styleFrom(
+                                                backgroundColor: Colors.white),
+                                            onPressed: back,
+                                            tooltip: 'Back',
+                                            icon: const Icon(Icons.arrow_back,
+                                                size: 20)))
+                                  else
+                                    Row(children: [
+                                      Image.asset('assets/logo.png',
+                                          width: 42, height: 42),
+                                      const SizedBox(width: 8),
+                                      const Expanded(
+                                          child: Text('SproutSync',
+                                              style: TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight:
+                                                      FontWeight.w800))),
+                                      if (step == 'login')
+                                        TextButton(
+                                            onPressed: busy
+                                                ? null
+                                                : () =>
+                                                    WelcomeFlow.replay(context),
+                                            child: const Text('View tour')),
+                                    ]),
+                                  const SizedBox(height: 18),
+                                  if (entryRole != null && step == 'login')
+                                    const Padding(
+                                        padding: EdgeInsets.only(bottom: 6),
+                                        child: Text('STEP 2 OF 2 · SIGN IN',
+                                            style: entryLabel)),
+                                  Text(title, style: entryTitle),
+                                  const SizedBox(height: 14),
+                                  if (entryRole != null && step == 'login')
+                                    Container(
+                                        decoration: BoxDecoration(
+                                            color: Colors.white,
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                                color:
+                                                    const Color(0xffdce5df))),
+                                        padding: const EdgeInsets.only(
+                                            left: 10, top: 4, bottom: 4),
+                                        child: Row(children: [
+                                          CircleAvatar(
+                                              radius: 18,
+                                              backgroundColor: FieldColors.ink,
+                                              child: Icon(
+                                                  entryRole == 'operator'
+                                                      ? Icons.spa_outlined
+                                                      : Icons
+                                                          .assignment_turned_in_outlined,
+                                                  color: FieldColors.lime,
+                                                  size: 17)),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                              child: Text(
+                                                  entryRole == 'operator'
+                                                      ? 'Signing in as a grower'
+                                                      : 'Signing in as a quality checker',
+                                                  style: const TextStyle(
+                                                      fontSize: 13))),
+                                          TextButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => enter('roles'),
+                                              child: const Text('Change'))
+                                        ]))
+                                  else if (step == 'login')
                                     OutlinedButton.icon(
-                                      onPressed: busy
-                                          ? null
-                                          : () {
-                                              password.clear();
-                                              setState(() {
-                                                error = null;
-                                                browsing = true;
-                                              });
-                                            },
-                                      icon: const Icon(
-                                          Icons.shopping_basket_outlined),
-                                      label: const Text(
-                                          'Browse growers as a guest'),
-                                    ),
-                                  ],
+                                        onPressed:
+                                            busy ? null : () => enter('buyer'),
+                                        icon: const Icon(
+                                            Icons.shopping_basket_outlined),
+                                        label: const Text(
+                                            'Browse growers as a guest'))
+                                  else
+                                    Text(
+                                        verify
+                                            ? 'Open the link sent to ${email.text}. If the email contains a code, enter it here.'
+                                            : switch (step) {
+                                                'register' =>
+                                                  'Use your email to request workspace access.',
+                                                'reset' =>
+                                                  'Enter your email to reset your password.',
+                                                _ =>
+                                                  'Choose a new password for your account.'
+                                              },
+                                        style: const TextStyle(
+                                            color: FieldColors.muted)),
                                   const SizedBox(height: 24),
                                   if (!verify && step != 'password')
                                     TextFormField(
@@ -550,7 +661,7 @@ class _MobileAuthState extends State<MobileAuth> {
                                   ],
                                   if (step == 'login')
                                     Align(
-                                        alignment: Alignment.centerRight,
+                                        alignment: Alignment.centerLeft,
                                         child: TextButton(
                                             onPressed: busy
                                                 ? null

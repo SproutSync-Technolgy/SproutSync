@@ -286,8 +286,9 @@ void main() {
     expect(find.text('0 active batches'), findsNothing);
     source.gate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Hello, Pat.'), findsOneWidget);
-    expect(find.text('1 active batch'), findsOneWidget);
+    expect(find.textContaining(', Pat'), findsOneWidget);
+    expect(find.text('Your chamber today'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
     expect(find.text('Sample records included'), findsNothing);
     expect(tester.takeException(), isNull);
     await _screenshot(tester, 'today');
@@ -362,6 +363,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'grower tabs show recorded history, tray assignments and rinse plans',
+      (tester) async {
+    final source = _MemoryFieldSource();
+    source.records['batches']!.first['details'] = {'tray': 1};
+    await _launch(tester, source);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('MB-012'), findsOneWidget);
+    expect(find.text('MB-011'), findsNothing);
+    await tester.tap(find.text('Trays').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Tray 2'), findsOneWidget);
+    expect(find.text('Empty'), findsNWidgets(2));
+    await tester.tap(find.text('Quality checks'));
+    await tester.pumpAndSettle();
+    expect(find.text('MB-011'), findsOneWidget);
+    await tester.tap(find.text('Watering').first);
+    await tester.pumpAndSettle();
+    expect(find.text('No upcoming plan available.'), findsOneWidget);
+    expect(source.savedTable, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'machine shows real zero readings separately from absent and powered-off sensors',
+      (tester) async {
+    final source = _MemoryFieldSource();
+    source.records['telemetry_readings']!.first['light_lux'] = 0;
+    await _launch(tester, source);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Machine').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Conditions'), 160);
+    expect(find.text('0.0 lx'), findsOneWidget);
+    expect(find.text('No reading'), findsNWidgets(3));
+    source.records['telemetry_readings']!.first['sensor_status'] = 'POWER_OFF';
+    await tester.tap(find.byTooltip('Refresh workspace'));
+    await tester.pumpAndSettle();
+    expect(find.text('0.0 lx'), findsNothing);
+    expect(find.textContaining('No live measurements'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('batch search and archive filters work without scanning',
       (tester) async {
     await _launch(tester, _MemoryFieldSource());
@@ -387,6 +433,8 @@ void main() {
     final source = _MemoryFieldSource()..failWrite = true;
     await _launch(tester, source, role: 'evaluator');
     await tester.pumpAndSettle();
+    expect(find.text('Quality checks'), findsOneWidget);
+    expect(find.text('Next up'), findsOneWidget);
     await tester.tap(find.text('Requests').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('MB-011 · In progress'));
@@ -467,6 +515,8 @@ void main() {
     expect(find.text('25.4°C'), findsOneWidget);
     await _screenshot(tester, 'chamber-unavailable');
     source.failLoad = false;
+    await tester.scrollUntilVisible(find.byTooltip('Refresh workspace'), -250);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh workspace'));
     await tester.pumpAndSettle();
     expect(find.text('Showing last available records'), findsNothing);

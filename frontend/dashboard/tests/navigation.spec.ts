@@ -84,7 +84,7 @@ test("one download action starts one APK download and never opens a browser app"
   expect(manifest.channel).toBe("Internal Android build");
   await page.goto("/");
   await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in|No signal|Cycle not reported/)).toHaveCount(0);
-  const action = page.getByRole("button", {name:"Download mobile app",exact:true});
+  const action = page.getByRole("link", {name:"Download mobile app",exact:true});
   await expect(action).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent("download", {timeout: 30000}),
@@ -97,11 +97,34 @@ test("one download action starts one APK download and never opens a browser app"
   for await (const chunk of stream) hash.update(chunk);
   expect(stream.bytesRead).toBe(manifest.size_bytes);
   expect(hash.digest("hex")).toBe(manifest.sha256);
-  await expect(page).toHaveURL(/\/download$/);
-  await expect(page.getByRole("link",{name:"Download again"})).toBeVisible();
+  await expect(page).toHaveURL("/");
   await page.reload();
-  await expect(page.getByRole("link",{name:"Download Android app"})).toBeVisible();
+  await expect(action).toBeVisible();
   expect(files).toBe(1);
+});
+
+test("mobile menu and public footer download directly without a metadata request", async ({page}) => {
+  await mock(page);
+  await page.setViewportSize({width: 375, height: 812});
+  const metadata: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/mobile-release.json")) metadata.push(request.url());
+  });
+  await page.route("**/downloads/sproutsync-preview.apk", route => route.fulfill({
+    contentType: "application/vnd.android.package-archive", body: "test"
+  }));
+  await page.goto("/products");
+  await page.getByRole("button", {name:"Open menu"}).click();
+  for (const link of [
+    page.getByRole("navigation", {name:"Mobile"}).getByRole("link", {name:"Download mobile app"}),
+    page.getByRole("contentinfo").getByRole("link", {name:"Android download"}),
+  ]) {
+    const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    expect(file.suggestedFilename()).toBe("SproutSync.apk");
+    expect(await file.failure()).toBeNull();
+    await expect(page).toHaveURL(/\/products$/);
+  }
+  expect(metadata).toEqual([]);
 });
 
 test("old app bookmarks show the download page and recover from missing files", async ({ page }) => {

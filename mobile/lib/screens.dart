@@ -901,7 +901,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       padding: const EdgeInsets.only(top: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(title,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         ...children
       ]));
@@ -946,63 +946,256 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     }
   }
 
+  bool history = false;
+  int traySection = 0;
+
+  Widget segments(List<String> names, int index, ValueChanged<int> select,
+          {bool dark = false}) =>
+      Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+              color: dark ? Colors.white12 : const Color(0xffe5eae4),
+              borderRadius: BorderRadius.circular(25)),
+          child: Row(children: [
+            for (var i = 0; i < names.length; i++)
+              Expanded(
+                  child: Semantics(
+                      selected: index == i,
+                      child: TextButton(
+                          onPressed: () => select(i),
+                          style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 2, vertical: 6),
+                              backgroundColor: i == index
+                                  ? (dark ? FieldColors.lime : Colors.white)
+                                  : Colors.transparent,
+                              foregroundColor: dark && i != index
+                                  ? Colors.white
+                                  : FieldColors.ink),
+                          child: Text(names[i],
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w700)))))
+          ]));
+
+  List<Record> get queue {
+    final rows = batches.where((b) {
+      final c = checkFor(b);
+      return c != null &&
+          (c['evaluatorId'] == null ||
+              '${c['evaluatorId']}' == '${widget.profile["id"]}');
+    }).toList();
+    rows.sort((a, b) => '${checkFor(a)?["requestedAt"] ?? ""}'
+        .compareTo('${checkFor(b)?["requestedAt"] ?? ""}'));
+    return rows;
+  }
+
+  String get initials {
+    final words = '${widget.profile["display_name"] ?? firstName}'
+        .split(RegExp(r'\s+'))
+        .where((v) => v.isNotEmpty);
+    return words.isEmpty
+        ? 'S'
+        : words.take(2).map((v) => v.characters.first.toUpperCase()).join();
+  }
+
+  bool rated(Record c) =>
+      c['status'] == 'completed' &&
+      '${c["evaluatorId"]}' == '${widget.profile["id"]}';
+  Widget overviewHeader() {
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 18
+            ? 'Good afternoon'
+            : 'Good evening';
+    final waiting = evaluator ? queue : <Record>[];
+    final fresh =
+        waiting.where((b) => checkFor(b)?['status'] == 'pending').length;
+    return Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+        decoration: const BoxDecoration(
+            color: FieldColors.ink,
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(32))),
+        child: Column(children: [
+          Row(children: [
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text('$greeting, $firstName',
+                      style: const TextStyle(
+                          color: FieldColors.lime,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                  Text(
+                      evaluator
+                          ? 'Quality checks'
+                          : admin
+                              ? 'Chamber fleet'
+                              : 'Your chamber today',
+                      style: const TextStyle(
+                          fontFamily: 'Fraunces',
+                          fontSize: 25,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white))
+                ])),
+            IconButton(
+                tooltip: 'Open alerts',
+                onPressed: () => setState(() => tab = 2),
+                icon: Badge(
+                    isLabelVisible: notificationCount > 0,
+                    label: Text('$notificationCount'),
+                    child: const Icon(Icons.notifications_outlined,
+                        color: Colors.white, size: 21))),
+            IconButton(
+                tooltip: 'Open account',
+                padding: EdgeInsets.zero,
+                onPressed: () => setState(() => tab = 3),
+                icon: CircleAvatar(
+                    backgroundColor: FieldColors.lime,
+                    foregroundColor: FieldColors.ink,
+                    child: Text(initials,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w800))))
+          ]),
+          const SizedBox(height: 14),
+          if (evaluator)
+            Row(children: [
+              for (final value in [
+                (fresh, 'New'),
+                (waiting.length - fresh, 'Checking'),
+                (checks.where(rated).length, 'Rated')
+              ])
+                Expanded(
+                    child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 3),
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                            color: Colors.white12,
+                            borderRadius: BorderRadius.circular(16)),
+                        child: Column(children: [
+                          Text(canWrite ? '${value.$1}' : '—',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 19)),
+                          Text(value.$2,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600))
+                        ])))
+            ])
+          else
+            segments(['Today', 'History'], history ? 1 : 0,
+                (i) => setState(() => history = i == 1),
+                dark: true)
+        ]));
+  }
+
+  List<Widget> checkerHome() {
+    final waiting = queue;
+    final next = waiting.firstOrNull;
+    final complete = batches
+        .where(
+            (b) => checks.any((c) => c['batchId'] == '${b['id']}' && rated(c)))
+        .toList();
+    return [
+      section('Next up', [
+        if (!canWrite)
+          const Text(
+              'The request list is unavailable. Refresh to check for work.')
+        else if (next == null)
+          empty('No requests waiting.')
+        else
+          Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                  onTap: () => showBatch(next),
+                  child: Column(children: [
+                    Container(
+                        alignment: Alignment.bottomLeft,
+                        height: 132,
+                        padding: const EdgeInsets.all(14),
+                        decoration: const BoxDecoration(
+                            image: DecorationImage(
+                                image: AssetImage(
+                                    'assets/sprouts-growing-day3.jpg'),
+                                fit: BoxFit.cover)),
+                        child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            decoration: BoxDecoration(
+                                color: FieldColors.ink,
+                                borderRadius: BorderRadius.circular(16)),
+                            child: Text('Batch ${next['code']}',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800)))),
+                    ListTile(
+                        title: Text('${next['seed_type']}'),
+                        subtitle: Text('${next['stage']}'),
+                        trailing: FieldTag(
+                            checkFor(next)?['status'] == 'pending'
+                                ? 'Review →'
+                                : 'Continue →'))
+                  ])))
+      ]),
+      if (waiting.length > 1)
+        section('Also waiting', batchCards(waiting.skip(1).take(3).toList())),
+      if (complete.isNotEmpty)
+        section('Recently rated', batchCards(complete.take(3).toList())),
+      TextButton(
+          onPressed: () => setState(() => tab = 1),
+          child: const Text('See all requests'))
+    ];
+  }
+
+  List<Record> get plans => data['irrigation_schedules']!
+      .where((item) =>
+          item['enabled'] == true &&
+          (DateTime.tryParse('${item["next_run_at"]}')
+                  ?.isAfter(DateTime.now()) ??
+              false))
+      .toList()
+    ..sort((a, b) => '${a["next_run_at"]}'.compareTo('${b["next_run_at"]}'));
+
   List<Widget> home() {
     final active = batches.where((b) => b['status'] == 'active').toList();
     final openAlerts = alerts.where((a) => a['status'] != 'resolved').toList()
       ..sort((a, b) => (a['severity'] == 'critical' ? 0 : 1)
           .compareTo(b['severity'] == 'critical' ? 0 : 1));
-    final schedules = data['irrigation_schedules']!
-        .where((s) =>
-            s['enabled'] == true &&
-            (DateTime.tryParse('${s['next_run_at']}')
-                    ?.isAfter(DateTime.now()) ??
-                false))
-        .toList()
-      ..sort((a, b) => '${a['next_run_at']}'.compareTo('${b['next_run_at']}'));
+    final schedules = plans;
+    if (history && !evaluator) {
+      final finished = batches.where((b) => b['status'] == 'archived').toList();
+      final repairs = [
+        ...data['maintenance_records']!,
+        ...(data['workflow_maintenance'] ?? <Record>[])
+      ];
+      return [
+        section(
+            'Finished batches',
+            finished.isEmpty
+                ? [empty('No finished batches.')]
+                : batchCards(finished)),
+        section('Maintenance', [
+          if (repairs.isEmpty) empty('No maintenance recorded.'),
+          for (final item in repairs)
+            Card(
+                child: ListTile(
+                    title: Text(
+                        '${item["issue"] ?? item["notes"] ?? "Maintenance"}'),
+                    subtitle:
+                        Text(displayDate(item['at'] ?? item['performed_at']))))
+        ])
+      ];
+    }
     return [
-      Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-              color: FieldColors.ink,
-              borderRadius: BorderRadius.circular(28),
-              image: const DecorationImage(
-                  image: AssetImage('assets/sprouts-growing-day3.jpg'),
-                  fit: BoxFit.cover,
-                  opacity: .16)),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(roleLabel.toUpperCase(),
-                style: const TextStyle(
-                    fontSize: 11,
-                    letterSpacing: 1.4,
-                    color: FieldColors.lime,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            Text('Hello, $firstName.',
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineMedium
-                    ?.copyWith(color: Colors.white)),
-            const SizedBox(height: 8),
-            Text(
-                evaluator
-                    ? 'Review samples from your growers.'
-                    : admin
-                        ? 'Check fleet health and review access.'
-                        : 'Your trays and chamber at a glance.',
-                style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 16),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              FieldTag(
-                  '${active.length} active ${active.length == 1 ? 'batch' : 'batches'}'),
-              FieldTag(
-                  '${openAlerts.length} open ${openAlerts.length == 1 ? 'alert' : 'alerts'}',
-                  color: openAlerts.isEmpty
-                      ? FieldColors.forest
-                      : FieldColors.amber)
-            ])
-          ])),
-      const SizedBox(height: 16),
+      if (evaluator) ...checkerHome(),
       if (notices.any((n) => (n['readBy'] as List).isEmpty))
         section('Updates', [
           for (final n
@@ -1037,58 +1230,71 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => reviewApplication(a)))
         ]),
-      if (openAlerts.isNotEmpty)
-        section('Needs attention',
-            [for (final alert in openAlerts.take(2)) alertCard(alert)]),
-      if (openAlerts.length > 2)
-        TextButton(
-            onPressed: () => setState(() => tab = 2),
-            child: Text('View all ${openAlerts.length} alerts')),
-      section(
-          'Your chambers',
-          data['devices']!.isEmpty
-              ? [
-                  empty(
-                      'No chambers are linked. Ask your administrator to register and assign your equipment.')
-                ]
-              : [
-                  for (final device in data['devices']!)
-                    ChamberCard(
-                        device: device,
-                        reading: readingFor(device),
-                        sourceUnavailable: sensorUnavailable,
-                        onTap: () => showDeviceSnapshot(device))
-                ]),
-      section('Next planned rinse', [
-        if (unavailable.contains('irrigation schedules'))
-          const Text(
-              'Schedules could not be refreshed. Any plan shown below may be outdated.'),
-        if (schedules.isEmpty)
-          const Text('No upcoming plan available.')
-        else
-          Card(
-              child: ListTile(
-                  leading: const Icon(Icons.water_drop_outlined,
-                      color: FieldColors.water),
-                  title: Text(deviceName(schedules.first['device_id'])),
-                  subtitle: Text(
-                      '${displayDate(schedules.first['next_run_at'])} · ${schedules.first['duration_seconds']} seconds${schedules.first['is_demo'] == true ? ' · Sample' : ''}'))),
-        const SizedBox(height: 6),
-        const Text(
-            'Local phone time. A saved plan does not confirm pump execution.',
-            style: TextStyle(fontSize: 12, color: FieldColors.muted)),
-      ]),
-      section(evaluator ? 'Shared batches' : 'On your next round',
-          batchCards(active.take(3).toList())),
-      if (active.length > 3)
-        TextButton(
-            onPressed: () => setState(() => tab = 1),
-            child: const Text('See all batches')),
+      if (!evaluator) ...[
+        if (openAlerts.isNotEmpty)
+          section('Needs attention',
+              [for (final alert in openAlerts.take(2)) alertCard(alert)]),
+        if (openAlerts.length > 2)
+          TextButton(
+              onPressed: () => setState(() => tab = 2),
+              child: Text('View all ${openAlerts.length} alerts')),
+        section(
+            'Your chamber',
+            data['devices']!.isEmpty
+                ? [
+                    empty(
+                        'No chambers are linked. Ask your administrator to register and assign your equipment.')
+                  ]
+                : [
+                    for (final device in data['devices']!)
+                      ChamberCard(
+                          device: device,
+                          reading: readingFor(device),
+                          sourceUnavailable: sensorUnavailable,
+                          onTap: () => showDeviceSnapshot(device))
+                  ]),
+        Text(
+            '${active.length} active ${active.length == 1 ? 'batch' : 'batches'}',
+            style: const TextStyle(fontSize: 12, color: FieldColors.muted)),
+        ...rinsePlans(schedules),
+        section('On your next round', batchCards(active.take(3).toList())),
+        if (active.length > 3)
+          TextButton(
+              onPressed: () => setState(() => tab = 1),
+              child: const Text('See all batches')),
+      ]
     ];
   }
 
+  List<Widget> rinsePlans(List<Record> schedules) => [
+        section('Watering', [
+          if (unavailable.contains('irrigation schedules'))
+            const Text(
+                'Schedules could not be refreshed. Any plan shown below may be outdated.'),
+          if (schedules.isEmpty)
+            const Text('No upcoming plan available.')
+          else
+            Card(
+                child: ListTile(
+                    leading: const Icon(Icons.water_drop_outlined,
+                        color: FieldColors.water),
+                    title: Text(deviceName(schedules.first['device_id'])),
+                    subtitle: Text(
+                        '${displayDate(schedules.first['next_run_at'])} · ${schedules.first['duration_seconds']} seconds${schedules.first['is_demo'] == true ? ' · Sample' : ''}'))),
+          const SizedBox(height: 6),
+          const Text(
+              'Local phone time. A saved plan does not confirm pump execution.',
+              style: TextStyle(fontSize: 12, color: FieldColors.muted)),
+        ]),
+      ];
+
   Widget alertCard(Record alert) => Card(
-          child: ListTile(
+      color: alert['status'] == 'resolved'
+          ? Colors.white
+          : alert['severity'] == 'critical'
+              ? const Color(0xffffefef)
+              : const Color(0xfffffae9),
+      child: ListTile(
         contentPadding: const EdgeInsets.all(16),
         leading: Icon(
             alert['severity'] == 'critical'
@@ -1154,7 +1360,92 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                           ])))))
           .toList();
 
+  Widget trayTile(int tray) {
+    final batch = batches
+        .where((r) =>
+            r['status'] == 'active' && '${r["details"]?["tray"]}' == '$tray')
+        .firstOrNull;
+    final ready = ['ready', 'ready_to_harvest'].contains(batch?['stage']);
+    final start = DateTime.tryParse('${batch?["started_at"]}');
+    final target = DateTime.tryParse('${batch?["target_harvest_at"]}');
+    final active = batch != null;
+    final hasDates = start != null && target != null && target.isAfter(start);
+    final fraction = hasDates
+        ? (DateTime.now().difference(start).inSeconds /
+                target.difference(start).inSeconds)
+            .clamp(0.0, 1.0)
+        : null;
+    final unassigned = batches
+        .any((b) => b['status'] == 'active' && b['details']?['tray'] == null);
+    final stale = unassigned ||
+        !source.workflowEnabled ||
+        unavailable.any((name) =>
+            ['workspace', 'batches', 'workflow history'].contains(name));
+    return Expanded(
+        child: Card(
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            color: ready ? const Color(0xfffffae9) : Colors.white,
+            child: InkWell(
+                borderRadius: BorderRadius.circular(24),
+                onTap: active ? () => showBatch(batch) : null,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 13),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Tray $tray',
+                              style: const TextStyle(
+                                  fontSize: 12, color: FieldColors.muted)),
+                          Text(
+                              active
+                                  ? '${batch["stage"] ?? "Active"}'
+                                  : stale
+                                      ? 'Unavailable'
+                                      : 'Empty',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 13)),
+                          const SizedBox(height: 9),
+                          LinearProgressIndicator(
+                              value: fraction ?? 0,
+                              color: ready ? Colors.orange : FieldColors.forest,
+                              borderRadius: BorderRadius.circular(5)),
+                          const SizedBox(height: 4),
+                          Text(
+                              active && hasDates
+                                  ? 'Day ${DateTime.now().difference(start).inDays.clamp(0, 9999) + 1}'
+                                  : active
+                                      ? 'Active'
+                                      : '—',
+                              style: const TextStyle(fontSize: 11))
+                        ])))));
+  }
+
   List<Widget> batchList() {
+    final sections = segments(['Trays', 'Quality checks', 'Watering'],
+        traySection, (i) => setState(() => traySection = i));
+    if (operator && traySection == 2) return [sections, ...rinsePlans(plans)];
+    if (operator && traySection == 1) {
+      final requested = batches.where((b) => checkFor(b) != null).toList();
+      final remaining = batches
+          .where((b) => b['status'] == 'active' && checkFor(b) == null)
+          .toList();
+      return [
+        sections,
+        section('Quality checks', [
+          if (!canWrite)
+            const Text('Refresh to check the request status.')
+          else if (requested.isEmpty)
+            empty('No checks in progress.')
+          else
+            ...batchCards(requested)
+        ]),
+        if (remaining.isNotEmpty)
+          section('Select a batch to review eligibility', batchCards(remaining))
+      ];
+    }
     final query = batchSearch.trim().toLowerCase();
     final filtered = batches
         .where((batch) =>
@@ -1164,6 +1455,12 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 .any((key) => '${batch[key]}'.toLowerCase().contains(query)))
         .toList();
     return [
+      if (operator) ...[
+        sections,
+        const SizedBox(height: 14),
+        Row(children: [for (int i = 1; i <= 3; i++) trayTile(i)]),
+        const SizedBox(height: 12)
+      ],
       if (operator && source.workflowEnabled)
         Padding(
             padding: const EdgeInsets.only(bottom: 14),
@@ -1192,12 +1489,9 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                       trailing: const Icon(Icons.arrow_forward),
                       onTap: () => showBatch(b)))
         ]),
-      Text(evaluator ? 'Shared batches' : 'Tray history',
-          style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      const Text('Find a batch or scan its label to open the right record.',
-          style: TextStyle(color: FieldColors.muted)),
-      const SizedBox(height: 18),
+      Text(evaluator ? 'Shared batches' : 'Batches',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 10),
       TextField(
           key: const ValueKey('batch-search'),
           decoration: const InputDecoration(
@@ -1229,19 +1523,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 : a['status'] != 'resolved'))
         .toList();
     return [
-      for (final device in data['devices']!)
-        ChamberCard(
-            device: device,
-            reading: readingFor(device),
-            sourceUnavailable: sensorUnavailable,
-            onTap: () => showDeviceSnapshot(device)),
-      const SizedBox(height: 18),
-      Text('Alerts', style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 8),
-      const Text(
-          'Open an alert for context and the recommended next step. These are in-app records, not background push notifications.',
-          style: TextStyle(color: FieldColors.muted)),
-      const SizedBox(height: 12),
+      const Text('Alerts',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       Wrap(spacing: 8, children: [
         for (final filter in ['Open', 'Resolved', 'All'])
           ChoiceChip(
@@ -1254,31 +1537,42 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         empty('No $alertFilter alerts available.')
       else
         ...filtered.map(alertCard),
+      const SizedBox(height: 14),
+      if (data['devices']!.isEmpty)
+        empty('No chamber is linked to this account.'),
+      for (final device in data['devices']!)
+        ChamberCard(
+            showConditions: true,
+            device: device,
+            reading: readingFor(device),
+            sourceUnavailable: sensorUnavailable,
+            onTap: () => showDeviceSnapshot(device)),
     ];
   }
 
   List<Widget> account() => [
         Card(
-            child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const CircleAvatar(
-                          radius: 26,
-                          backgroundColor: FieldColors.mint,
-                          child: Icon(Icons.person_outline,
-                              color: FieldColors.forest)),
-                      const SizedBox(height: 14),
-                      Text('${widget.profile['display_name'] ?? firstName}',
-                          style: Theme.of(context).textTheme.titleLarge),
-                      Text('${widget.profile['email'] ?? ''}'),
-                      const SizedBox(height: 12),
-                      FieldTag(roleLabel),
-                      const SizedBox(height: 14),
-                      Text(rolePurpose,
-                          style: const TextStyle(color: FieldColors.muted)),
-                      TextButton.icon(
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              Container(
+                  color: FieldColors.ink,
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                  child: ListTile(
+                      leading: CircleAvatar(
+                          backgroundColor: FieldColors.lime,
+                          foregroundColor: FieldColors.ink,
+                          child: Text(initials)),
+                      title: Text(
+                          '${widget.profile["display_name"] ?? firstName}',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800)),
+                      subtitle: Text(roleLabel,
+                          style: const TextStyle(color: FieldColors.lime)),
+                      trailing: IconButton(
+                          tooltip: 'Account details',
+                          color: Colors.white,
                           onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(
@@ -1289,9 +1583,22 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                         widget.onProfile(profile);
                                         Navigator.pop(context);
                                       }))),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('Account details')),
-                    ]))),
+                          icon: const Icon(Icons.edit_outlined)))),
+              if (widget.profile["organization"] != null)
+                ListTile(
+                    title: const Text('Organization'),
+                    subtitle: Text('${widget.profile["organization"]}')),
+              ListTile(
+                  leading: const Icon(Icons.email_outlined),
+                  title: const Text('Email'),
+                  subtitle:
+                      Text('${widget.profile["email"] ?? "Unavailable"}')),
+              if (widget.profile["phone"] != null)
+                ListTile(
+                    leading: const Icon(Icons.phone_outlined),
+                    title: const Text('Mobile'),
+                    subtitle: Text('${widget.profile["phone"]}')),
+            ])),
         section('Notification preferences', [
           const Text(
               'Choose which saved alerts contribute to your in-app badge. Phone push delivery is not enabled.'),
@@ -1306,6 +1613,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                   setState(() => notificationPreferences = preferences)),
         ]),
         section('About this app', [
+          Text(rolePurpose),
+          const SizedBox(height: 10),
           const Text(
               'SproutSync Field is your mobile workspace for chamber checks, label scanning, batch updates and independent assessments. It shares authorized records with the web app. Planning, access administration and exports are handled on the web.'),
           const SizedBox(height: 12),
@@ -1319,6 +1628,21 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
             label: const Text('Sign out')),
       ];
 
+  List<Widget> workspaceTools() => [
+        IconButton(
+            tooltip: 'Search workspace',
+            onPressed: searchWorkspace,
+            icon: const Icon(Icons.search)),
+        IconButton(
+            tooltip: 'Scan label',
+            onPressed: loading ? null : scanWorkspace,
+            icon: const Icon(Icons.qr_code_scanner)),
+        IconButton(
+            tooltip: 'Refresh workspace',
+            onPressed: refreshing ? null : refresh,
+            icon: const Icon(Icons.refresh))
+      ];
+
   @override
   Widget build(BuildContext context) {
     final content = switch (tab) {
@@ -1329,49 +1653,41 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     };
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      appBar: AppBar(
-          title:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-                [
-                  'SproutSync',
-                  evaluator
-                      ? 'Requests'
-                      : admin
-                          ? 'Batches'
-                          : 'Trays',
-                  evaluator
-                      ? 'Conditions'
-                      : admin
-                          ? 'Fleet'
-                          : 'Machine',
-                  'Account'
-                ][tab],
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            if (tab == 1 || tab == 2)
-              Text(roleLabel,
-                  style:
-                      const TextStyle(fontSize: 11, color: FieldColors.muted)),
-          ]),
-          actions: [
-            IconButton(
-                tooltip: 'Search workspace',
-                onPressed: searchWorkspace,
-                icon: const Icon(Icons.search)),
-            IconButton(
-                tooltip: 'Scan label',
-                onPressed: loading ? null : scanWorkspace,
-                icon: const Icon(Icons.qr_code_scanner)),
-            IconButton(
-                tooltip: 'Refresh workspace',
-                onPressed: refreshing ? null : refresh,
-                icon: const Icon(Icons.refresh))
-          ]),
+      appBar: tab == 0
+          ? null
+          : AppBar(
+              title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                        [
+                          'SproutSync',
+                          evaluator
+                              ? 'Requests'
+                              : admin
+                                  ? 'Batches'
+                                  : 'Trays',
+                          evaluator
+                              ? 'Conditions'
+                              : admin
+                                  ? 'Fleet'
+                                  : 'Machine',
+                          'Account'
+                        ][tab],
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (tab == 1 || tab == 2)
+                      Text(roleLabel,
+                          style: const TextStyle(
+                              fontSize: 11, color: FieldColors.muted)),
+                  ]),
+              actions: [...workspaceTools()]),
       body: SafeArea(
           child: loading
               ? const FieldLoading()
               : Column(children: [
+                  if (tab == 0 && MediaQuery.sizeOf(context).height >= 510)
+                    overviewHeader(),
                   if (refreshing) const LinearProgressIndicator(minHeight: 2),
                   Expanded(
                       child: AnimatedSwitcher(
@@ -1386,9 +1702,24 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                   key: PageStorageKey('field-tab-$tab'),
                                   physics:
                                       const AlwaysScrollableScrollPhysics(),
-                                  padding:
-                                      const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                                  padding: EdgeInsets.fromLTRB(
+                                      16, tab == 0 ? 0 : 10, 16, 26),
                                   children: [
+                                    if (tab == 0 &&
+                                        MediaQuery.sizeOf(context).height < 510)
+                                      overviewHeader(),
+                                    if (tab == 0)
+                                      Row(children: [
+                                        Expanded(
+                                            child: Text(
+                                                lastSync == null
+                                                    ? 'Sync pending'
+                                                    : 'Updated ${readingAge(lastSync!.toIso8601String(), DateTime.now())}',
+                                                style: const TextStyle(
+                                                    fontSize: 11,
+                                                    color: FieldColors.muted))),
+                                        ...workspaceTools()
+                                      ]),
                                     if (error != null)
                                       FieldNotice(
                                           title: lastSync == null
@@ -1398,7 +1729,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                               '$error ${lastSync == null ? 'Unavailable sources may be empty.' : 'Last complete sync: ${displayDate(lastSync!.toIso8601String())}. Some records may be outdated.'}',
                                           warning: true,
                                           onRetry: refreshing ? null : refresh)
-                                    else
+                                    else if (tab != 0)
                                       Padding(
                                           padding:
                                               const EdgeInsets.only(bottom: 12),

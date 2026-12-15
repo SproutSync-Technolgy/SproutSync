@@ -3,6 +3,17 @@ import { useState, type ReactNode } from "react";
 import { Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
 import { Button, Logo, Modal, cn } from "../components/kit";
+// Keep the native download in the original tap, including on mobile browsers
+// that require an active user gesture to save a file.
+export function AndroidDownloadLink({className, children, onClick}: {
+    className: string;
+    children: ReactNode;
+    onClick?: () => void;
+}) {
+    return <a href="/downloads/sproutsync-preview.apk" download="SproutSync.apk"
+              className={className} onClick={onClick}>{children}</a>;
+}
+
 /** Scrolls to the "How it works" section, from any public page. */
 export function goHow() {
     if (window.location.pathname === "/")
@@ -53,7 +64,7 @@ export function PublicHeader() {
         </div>
         {open && (<nav className="border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
             {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">{l.label}</button>)}
-            <button onClick={() => { setOpen(false); navigate("/download"); }} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</button>
+            <AndroidDownloadLink onClick={() => setOpen(false)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</AndroidDownloadLink>
           </nav>)}
       </header>
     </>);
@@ -82,7 +93,11 @@ function FooterCol({ title, links }: {
 }) {
     return (<div>
       <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-sprout-300">{title}</p>
-      <ul className="mt-4 space-y-2.5">{links.map(([l, to]) => <li key={l}><button onClick={() => (typeof to === "string" ? navigate(to) : to())} className="text-sm text-forest-100 transition hover:text-white">{l}</button></li>)}</ul>
+      <ul className="mt-4 space-y-2.5">{links.map(([l, to]) => <li key={l}>
+        {to === "/download"
+          ? <AndroidDownloadLink className="text-sm text-forest-100 transition hover:text-white">{l}</AndroidDownloadLink>
+          : <button onClick={() => (typeof to === "string" ? navigate(to) : to())} className="text-sm text-forest-100 transition hover:text-white">{l}</button>}
+      </li>)}</ul>
     </div>);
 }
 export function PublicLayout({ children }: {

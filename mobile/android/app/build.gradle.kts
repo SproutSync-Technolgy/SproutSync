@@ -28,6 +28,12 @@ android {
         versionName = flutter.versionName
     }
 
+    // Compress native libraries inside the downloadable universal APK.
+    // Android extracts the matching architecture during installation.
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+
     buildTypes {
         release {
             // Internal APK only. Store releases require separate production signing.

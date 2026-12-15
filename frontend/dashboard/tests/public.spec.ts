@@ -20,7 +20,7 @@ test("public home offers Android download and public entry points with local non
   await directory(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download mobile app", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download mobile app", exact: true })).toBeVisible();
   const footer = page.getByRole("contentinfo");
   await expect(footer.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await expect(footer.getByRole("button", { name: "Create account", exact: true })).toBeVisible();

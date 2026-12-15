@@ -6,7 +6,7 @@ import { useStore, publicListings } from "../lib/store";
 import { FAQ } from "../lib/core";
 import { Badge, Button, CHAMBER_IMG, cn } from "../components/kit";
 import marketPhoto from "../../assets/brand/market-handoff.jpg";
-import { PublicLayout } from "./PublicChrome";
+import { AndroidDownloadLink, PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
 const JOURNEY: {
@@ -104,7 +104,9 @@ export function Landing() {
               Find local growers and check prices without an account. Sign in to scan a batch label, review alerts or record a quality check.
             </p>
             <div className="mt-7">
-              <Button variant="accent" icon={Download} onClick={() => navigate("/download?start=1")}>Download mobile app</Button>
+              <AndroidDownloadLink className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-sprout-300 px-5 py-3 text-sm font-bold text-forest-900 transition hover:bg-sprout-400 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+                <Download size={16} aria-hidden />Download mobile app
+              </AndroidDownloadLink>
             </div>
           </div>
           <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" loading="lazy"
