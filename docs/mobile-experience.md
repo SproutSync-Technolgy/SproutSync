@@ -4,23 +4,25 @@ Updated 15 December 2026.
 
 ## Getting started
 
-On the website, select **Download mobile app** to request the Android package.
-The [download page](http://localhost:5173/download) also offers a manual download.
-Older links to `/app` and `/mobile` open that page without downloading a file.
-The regular website still works at a phone-sized viewport. See the
-[field release guide](field-release.md) for hosted downloads, optional USB testing and signing.
+Select **Download mobile app** on the landing page or mobile menu to start
+the Android download without leaving the page. The browser may prompt before
+saving. The [download page](http://localhost:5173/download) offers a manual
+download and the file checksum. Older links to `/app` and `/mobile` go there.
 
-The first launch shows two short introduction screens. **Skip** and **Get started**
-open the same sign-in screen. The app remembers the first visit on this device
-even when the introduction is interrupted. Returning users see sign-in directly.
-An existing session continues through the required security and profile checks.
+The first launch shows Find, Compare and Connect. **Skip** and **Get started**
+lead to the buyer and staff choices. A signed-out returning user goes to
+sign-in and can select **View tour** to replay the introduction. An existing
+session continues through the required security and profile checks.
 
-- Buyers select **Browse growers as a guest**. Search by grower or city,
-  filter on availability and use the heart to keep a grower in **Saved** on this
-  phone. Back returns to sign-in.
-- Growers, evaluators and administrators sign in once. Their approved role
-  determines their workspace. **Home** puts urgent work ahead of other records.
-  The top bar holds search, scan and refresh. The bottom bar switches sections.
+- Buyers choose **I'm buying sprouts** or **Browse growers as a guest**.
+  **Search** filters by name, city, pickup or ID and stock status. It sorts
+  by rating, price or next harvest. Hearts keep growers in **Saved** on this
+  phone. **Account** holds buying help and a link to staff sign-in.
+- Staff choose Grower or Quality checker. The approval on the authenticated
+  account controls access. The grower home switches between Today and
+  History. The quality checker home prioritizes outstanding assessments.
+  The app uses saved plans and recent measurements. It sends no pump commands.
+- Administrators use the separate web console.
 
 ## Why a separate mobile application?
 
@@ -76,14 +78,15 @@ also removed from the main mobile journey: every promoted action has an outcome.
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| Forest | `#185B42` | Brand, primary actions and selected navigation |
-| Cream | `#F5F7F2` | Calm daylight background |
+| Forest | `#007B5A` | Primary actions |
+| Cream | `#F3F5EF` | Calm daylight background |
 | White | `#FFFFFF` | Reading and task surfaces |
+| Lime | `#D5F579` | Selected navigation and dark header highlights |
 | Mint | `#E7F2EA` | Selected/neutral emphasis |
 | Water blue | `#235F82` | Moisture and informational context |
 | Amber | `#875500` | Warnings and rating controls |
 | Red | `#B3261E` | Critical conditions and errors |
-| Ink / muted | `#1C3028` / `#52665B` | Body and supporting text |
+| Ink / muted | `#0E2A20` / `#52665B` | Body and supporting text |
 
 This palette is a product choice for readable greenhouse use, not a scientific
 claim that one color is universally best. Status also has words and icons.
@@ -118,13 +121,13 @@ added for this redesign.
 
 ## Review and release
 
-The 0.3.2+7 APK was installed on a clean Android 11 x86-64 emulator.
-The first visit showed both introduction screens. After a cold restart the
-app returned directly to sign-in. Guest browsing, saved growers and empty
-registration form validation were checked without creating accounts.
+Test 0.4.0+8 on both a fresh installation and an upgrade from 0.3.2.
+Check that the first visit shows all three photos and that an upgrade
+preserves the sign-in shortcut. Open **View tour**, choose **Skip**, then
+check the buyer and staff choices. Verify guest search, ordering and saved listings.
 Verify camera access, sign-in and upgrades on the target handset before field use.
 
-Workspace search is in the app bar on each staff tab.
+Workspace search sits below the home header and in the app bar on other staff tabs.
 It searches permitted records through the same row-level security function as
 the web dashboard. The search in the tray list only filters that list.
 See [search, references and verification](workspace-search-and-design.md).

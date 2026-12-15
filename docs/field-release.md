@@ -63,7 +63,14 @@ needed. The dashboard build checks the file signature prefix, size and SHA-256.
 After publishing, verify the deployed files against the local build with
 `node scripts/verify-mobile-download.mjs https://your-dashboard-host`.
 
-The package supports ARM, ARM64 and x86-64 Android. This is a development-signed
+The landing page, mobile menu and footer start a direct file download from the
+original tap. Keep the APK path stable across releases. The browser may ask the
+user to confirm the download. Use `/download` to check the version and hash.
+
+The package supports ARM, ARM64 and x86-64 Android. Gradle compresses the
+native libraries, so an Android device can extract only the required
+architecture during installation. Compression reduces the download size.
+Allow additional storage for installation. This is a development-signed
 test build. Production distribution needs a managed release signing key.
 Rebuild from the repository root with `backend/api/.venv/Scripts/python.exe scripts/build_mobile.py`.
 Commit the APK and metadata together. A custom HTTPS origin supplied in

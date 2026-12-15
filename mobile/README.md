@@ -1,13 +1,16 @@
 # SproutSync Mobile
 
 The Flutter app shares Supabase Auth and database access policies with the web app.
-Use **Download mobile app** on the website to get the Android package.
-The browser uses the regular responsive dashboard.
+Choose **Download mobile app** to save `SproutSync.apk` directly from the landing
+page or mobile menu. The browser may ask for download confirmation.
 
-The introduction appears on the first visit. Skip it or finish it to reach sign-in.
-Returning users go straight to sign-in or resume their active session. Buyers can
-choose **Browse growers as a guest** and use **Growers** and **Saved** without
-creating an account.
+The first visit introduces Find, Compare and Connect. Choose **Skip** or
+**Get started** to browse as a buyer or select a staff role. Buyers get Home,
+Search, Saved and Account without creating an account. Favorites stay on
+the current phone. Staff sign-in always checks the actual account permissions.
+
+Returning users go straight to sign-in or resume an active session. After an
+upgrade, choose **View tour** on the sign-in screen to see the new introduction.
 
 Staff have four areas. **Home** prioritizes alerts and assigned work. The middle
 tabs match the role, such as **Trays** and **Machine** for growers or **Requests**
@@ -74,8 +77,8 @@ backend/api/.venv/Scripts/python.exe scripts/build_mobile.py
 The helper reads only the public Supabase values into a temporary build definition,
 builds the Android package using the dashboard’s HTTPS API, and places it in
 `frontend/dashboard/public/downloads/sproutsync-preview.apk` with a release manifest
-and SHA-256 checksum. The web app's **Download mobile app** button opens the
-download page and automatically starts this APK download. Commit the release APK and manifest together.
+and SHA-256 checksum. The native libraries are compressed in the APK. Android extracts the matching
+libraries at installation. Commit the release APK and manifest together.
 The dashboard build checks the packaged file against the manifest. USB-only
 builds go into `.tools/usb-downloads`, separate from the deployable files.
 
