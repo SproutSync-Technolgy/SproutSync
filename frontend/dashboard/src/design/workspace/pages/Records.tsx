@@ -48,7 +48,7 @@ export function ReportsPage() {
     const reports = allReports.filter((r) => r.perm);
     return (<div className="space-y-6">
       <PageHeader title="Reports" guide={guide} description={`Simple summaries you can download as spreadsheets. Showing ${role === "operator" ? "your own records" : role === "evaluator" ? "records you're allowed to see" : "every chamber"} — recorded workspace data.`} actions={<><Segmented value={days} onChange={setDays} items={[{ id: "7", label: "7 days" }, { id: "14", label: "14 days" }, { id: "30", label: "30 days" }]}/><Select aria-label="Tray" value={tray} onChange={(e) => setTray(e.target.value)} className="h-9 w-32 rounded-full text-xs"><option value="all">All trays</option><option value="1">Tray 1</option><option value="2">Tray 2</option><option value="3">Tray 3</option></Select></>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <Metric label="Batches" value={batches.length} icon={Layers} hint={`In the ${period}`}/>
         <Metric label="Good sprouts" value={kg.toFixed(1)} unit="kg" icon={Scale} hint={`${harvested.length} harvest${harvested.length === 1 ? "" : "s"}`}/>
         <Metric label="Water used" value={water.total.toFixed(1)} unit="L" icon={Droplets} tone="blue" hint={gaps ? `${gaps} day${gaps === 1 ? "" : "s"} with no waterings` : "Every day recorded"}/>
@@ -165,6 +165,24 @@ export function LogsPage() {
     </div>);
 }
 /* ---------------- Admin audit trail ---------------- */
+const AUDIT_ACTION_TEXT: Record<string, string> = {
+    reviewApplication: "Reviewed an application",
+    applyForRole: "Submitted an application",
+    irrigation_actuator_control: "Updated watering control",
+    insert: "Created a record",
+    update: "Updated a record",
+    delete: "Removed a record",
+};
+function formatAuditCell(raw: string) {
+    const clean = (raw || "").trim();
+    if (!clean) return "—";
+    if (AUDIT_ACTION_TEXT[clean]) return AUDIT_ACTION_TEXT[clean];
+    if (/^[a-z0-9_]+$/i.test(clean) && (clean.includes("_") || /[a-z][A-Z]/.test(clean))) {
+        const words = clean.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+    return clean;
+}
 function LogTable({ logs, title }: {
     logs: LogEvent[];
     title: string;
@@ -181,7 +199,7 @@ function LogTable({ logs, title }: {
       </div>
       {list.length ? <>
         <Table head={["Time", "Actor", "Action", "Target", "Outcome"]} minWidth={820}>
-          {list.slice((page - 1) * 12, page * 12).map((l) => <tr key={l.id} className="hover:bg-canvas/60"><td className="whitespace-nowrap px-4 py-2.5">{fmtDateTime(l.at)}</td><td className="px-4 py-2.5"><span className="font-semibold text-forest-900">{l.actor}</span><span className="block text-[10px] text-stone-500">{l.role}</span></td><td className="px-4 py-2.5">{l.action}</td><td className="px-4 py-2.5 font-mono text-[11px]">{l.target ?? "—"}</td><td className="px-4 py-2.5"><Badge tone={l.outcome === "ok" ? "green" : l.outcome === "blocked" ? "red" : l.outcome === "failed" ? "amber" : "blue"}>{l.outcome}</Badge></td></tr>)}
+          {list.slice((page - 1) * 12, page * 12).map((l) => <tr key={l.id} className="hover:bg-canvas/60"><td className="whitespace-nowrap px-4 py-2.5">{fmtDateTime(l.at)}</td><td className="px-4 py-2.5"><span className="font-semibold text-forest-900">{l.actor}</span>{l.role && <span className="block text-[10px] text-stone-500">{l.role}</span>}</td><td className="px-4 py-2.5">{formatAuditCell(l.action)}</td><td className="px-4 py-2.5 font-mono text-[11px]">{l.target ?? "—"}</td><td className="px-4 py-2.5"><Badge tone={l.outcome === "ok" ? "green" : l.outcome === "blocked" ? "red" : l.outcome === "failed" ? "amber" : "blue"}>{l.outcome}</Badge></td></tr>)}
         </Table>
         <Pagination page={page} pages={Math.ceil(list.length / 12)} onChange={setPage}/>
       </> : <EmptyState compact icon={ScrollText} title="No matching events"/>}

@@ -5,7 +5,7 @@ import { REPORT_REASONS, fmtShort, v } from "../lib/core";
 import { navigate } from "../lib/hooks";
 import { Badge, Button, Callout, Chips, EmptyState, Field, Modal, PHOTOS, SearchInput, Select, Skeleton, SproutRating, Textarea, useToast, cn } from "../components/kit";
 import { PublicLayout } from "./PublicChrome";
-import marketImg from "../../assets/brand/market-handoff.jpg";
+import marketImg from "../../assets/brand/market-handoff.webp";
 export const AVAIL: Record<PublicListing["availability"], {
     label: string;
     tone: "green" | "amber" | "red";
@@ -104,7 +104,7 @@ export function ProductsPage() {
 
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
         <div className="flex flex-col gap-3 rounded-[24px] border border-line bg-white p-3 lg:flex-row lg:items-center">
-          <SearchInput value={q} onChange={setQ} placeholder="Search grower, city or pickup point…" className="lg:w-80"/>
+          <SearchInput value={q} onChange={setQ} placeholder="Search grower, city, or pickup" className="lg:w-80"/>
           <Select aria-label="City" value={city} onChange={(e) => setCity(e.target.value)} className="h-10 rounded-full lg:w-44">{cities.map((c) => <option key={c} value={c}>{c === "All" ? "All cities" : c}</option>)}</Select>
           <Chips value={avail} onChange={setAvail} options={[{ id: "all", label: "All" }, { id: "available", label: "In stock" }, { id: "limited", label: "Limited" }, { id: "sold_out", label: "Sold out" }]}/>
           <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-10 rounded-full lg:ml-auto lg:w-48"><option value="rating">Best rated first</option><option value="price">Lowest price first</option><option value="harvest">Harvesting soonest</option></Select>

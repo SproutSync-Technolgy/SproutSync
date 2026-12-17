@@ -1,5 +1,6 @@
 import { useStore } from "../lib/store";
 import { useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
 import { Button, Logo, Modal, cn } from "../components/kit";
@@ -30,7 +31,7 @@ export function PublicHeader() {
     else if (l.to)
         navigate(l.to); };
     return (<>
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-6">
           <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36} className="max-[360px]:[&>span:last-child]:hidden"/></button>
           <nav className="hidden items-center gap-1 rounded-full border border-line bg-white/70 p-1 md:flex" aria-label="Main">
@@ -44,17 +45,40 @@ export function PublicHeader() {
               <Button size="sm" onClick={() => navigate("/workspace/overview")}>Workspace</Button>
             ) : (
               <>
-                <Button size="sm" variant="ghost" className="h-10 px-2 sm:px-3.5" onClick={() => navigate("/login")}>Sign in</Button>
-                <Button size="sm" className="h-10 px-3 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
+                <Button size="sm" variant="ghost" className="h-11 px-2.5 sm:h-10 sm:px-3.5" onClick={() => navigate("/login")}>Sign in</Button>
+                <Button size="sm" className="h-11 px-3.5 sm:h-10 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
               </>
             )}
-            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
+            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 transition hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>
-        {open && (<nav className="border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
-            {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">{l.label}</button>)}
-            <button onClick={() => { setOpen(false); navigate("/download"); }} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</button>
-          </nav>)}
+        <AnimatePresence>
+          {open && (
+            <>
+              <motion.button
+                type="button"
+                aria-label="Close menu"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={() => setOpen(false)}
+                className="fixed inset-x-0 bottom-0 top-16 z-30 bg-forest-950/35 backdrop-blur-[2px] md:hidden"
+              />
+              <motion.nav
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: "easeOut" }}
+                className="relative z-40 space-y-1 border-t border-line bg-white px-4 py-3 shadow-xl md:hidden"
+                aria-label="Mobile"
+              >
+                {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-forest-900 transition active:bg-canvas hover:bg-canvas">{l.label}</button>)}
+                <button onClick={() => { setOpen(false); navigate("/download"); }} className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-forest-900 transition active:bg-canvas hover:bg-canvas">Download mobile app</button>
+              </motion.nav>
+            </>
+          )}
+        </AnimatePresence>
       </header>
     </>);
 }
@@ -89,7 +113,7 @@ export function PublicLayout({ children }: {
     children: ReactNode;
 }) {
     const {directory} = useStore();
-    return (<div className="min-h-screen bg-canvas">
+    return (<div className="min-h-dvh bg-canvas">
       <a className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:bg-white focus:p-4" href="#public-content">Skip to content</a><PublicHeader />
       <main id="public-content" tabIndex={-1}>{directory.error && <div className="mx-auto max-w-7xl px-4 pt-5"><p role="alert" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">{directory.error} <button className="font-bold underline" onClick={directory.retry}>Try again</button></p></div>}{children}</main>
       <PublicFooter />

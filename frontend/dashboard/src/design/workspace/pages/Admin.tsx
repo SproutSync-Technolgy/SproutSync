@@ -251,7 +251,7 @@ function ApplicationDrawer({ app, onClose, onApprove, onReject }: {
             <Rows rows={[["Email", <span className="inline-flex items-center gap-1">{u.email}{u.emailVerified && <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" aria-label="Confirmed"/>}</span>], ["Phone", u.phone || "—"], ["Organization", app.org], ["City", app.city]]}/>
           </Section>
           {app.status === "pending" ? (<section className="rounded-3xl bg-forest-900 p-5 text-white ss-grain">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sprout-300">When you approve</p>
+              <p className="text-xs font-semibold text-sprout-300">When you approve</p>
               <ol className="mt-3 space-y-2.5">{steps.map((t, i) => <li key={t} className="flex gap-3 text-sm text-forest-50"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-bold text-sprout-300">{i + 1}</span>{t}</li>)}</ol>
             </section>) : (<Callout tone={app.status === "approved" ? "green" : "red"} title={app.status === "approved" ? `Approved — ID ${u.serialId}` : "Rejected"}>
               Reviewed by {app.reviewedBy ?? "an administrator"}{app.reviewedAt ? ` on ${fmtDateTime(app.reviewedAt)}` : ""}.{app.reason ? ` Reason given: ${app.reason}` : ""}
@@ -304,29 +304,47 @@ export function AccountsPage() {
     const ofRole = (r: Role) => r === "admin" ? [] : db.users.filter((u) => u.role === r);
     const activeAdmins = adminRoster.filter((a) => a.is_active).length;
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Accounts" description="Administrators live in the dedicated admins table; growers and evaluators live in users. Records are never deleted, only deactivated or archived." actions={<div className="flex flex-wrap gap-2"><Button size="sm" icon={ShieldCheck} onClick={() => setInviteOpen(true)}>Invite administrator</Button><Button size="sm" variant="outline" icon={UserPlus} onClick={async()=>{const base=(import.meta.env.VITE_PUBLIC_WEB_URL??"http://localhost:5173").replace(/\/$/,"");try{await navigator.clipboard.writeText(base+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:base+"/register",tone:"error"});}}}>Copy staff sign-up link</Button></div>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <PageHeader guide={guide} title="Accounts" description="Manage growers, quality evaluators, and invite-only administrators. Records are never deleted, only deactivated or archived." actions={<div className="flex flex-wrap gap-2"><Button size="sm" icon={ShieldCheck} onClick={() => setInviteOpen(true)}>Invite administrator</Button><Button size="sm" variant="outline" icon={UserPlus} onClick={async()=>{const base=(import.meta.env.VITE_PUBLIC_WEB_URL??"http://localhost:5173").replace(/\/$/,"");try{await navigator.clipboard.writeText(base+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:base+"/register",tone:"error"});}}}>Copy staff sign-up link</Button></div>}/>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         {(["operator", "evaluator"] as Role[]).map((r) => {
             const all = ofRole(r);
             const active = all.filter((u) => u.status === "active").length;
             return <Metric key={r} label={ROLE_PLURAL[r]} value={active} hint={`active · ${all.length} total`} icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} onClick={() => setRole(r)}/>;
         })}
-        <Metric label="Administrators" value={activeAdmins} hint={`active · ${adminRoster.length} in admins table`} icon={ShieldCheck} tone="amber"/>
+        <Metric label="Administrators" value={activeAdmins} hint={`active · ${adminRoster.length} total`} icon={ShieldCheck} tone="amber"/>
         <Metric label="Name corrections" value={names.length} icon={KeyRound} tone="violet" hint={names.length ? "Waiting for your decision" : "Nothing waiting"}/>
       </div>
       {adminRoster.length > 0 && (<Card className="overflow-hidden p-0">
-          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-            <div><p className="text-sm font-bold text-forest-900">Administrators (dedicated admins table)</p><p className="text-xs text-stone-500">Invite-only accounts with mandatory authenticator (TOTP) protection.</p></div>
-            <Badge tone="amber" icon={ShieldCheck}>{activeAdmins} active</Badge>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
+            <div className="min-w-0"><p className="text-sm font-bold text-forest-900">Administrators</p><p className="text-xs text-stone-500">Invite-only accounts protected with two-factor authentication.</p></div>
+            <Badge tone="amber" icon={ShieldCheck} className="shrink-0">{activeAdmins} active</Badge>
           </div>
-          <Table head={["Administrator", "Level", "MFA status", "Status"]} minWidth={640}>
-            {adminRoster.map((a) => (<tr key={a.id}>
-                <td className="px-4 py-3"><span className="flex items-center gap-3"><Avatar name={a.display_name || a.email} size={32}/><span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{a.display_name || a.email}</span><span className="block text-[11px] text-stone-500">{a.email}</span></span></span></td>
-                <td className="px-4 py-3"><Badge tone="amber">{a.admin_level}</Badge></td>
-                <td className="px-4 py-3"><Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "TOTP enrolled" : "Pending setup"}</Badge></td>
-                <td className="px-4 py-3"><Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge></td>
-              </tr>))}
-          </Table>
+          <ul className="divide-y divide-line md:hidden">
+            {adminRoster.map((a) => (<li key={a.id} className="flex flex-col gap-2 px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <Avatar name={a.display_name || a.email} size={34}/>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-forest-900">{a.display_name || a.email}</p>
+                    <p className="truncate text-[11px] text-stone-500">{a.email}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 pl-[46px]">
+                  <Badge tone="amber">{a.admin_level}</Badge>
+                  <Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "2FA enabled" : "Pending 2FA"}</Badge>
+                  <Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge>
+                </div>
+              </li>))}
+          </ul>
+          <div className="hidden md:block">
+            <Table head={["Administrator", "Level", "2FA status", "Status"]} minWidth={640}>
+              {adminRoster.map((a) => (<tr key={a.id}>
+                  <td className="px-4 py-3"><span className="flex items-center gap-3"><Avatar name={a.display_name || a.email} size={32}/><span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{a.display_name || a.email}</span><span className="block text-[11px] text-stone-500">{a.email}</span></span></span></td>
+                  <td className="px-4 py-3"><Badge tone="amber">{a.admin_level}</Badge></td>
+                  <td className="px-4 py-3"><Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "2FA enabled" : "Pending setup"}</Badge></td>
+                  <td className="px-4 py-3"><Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge></td>
+                </tr>))}
+            </Table>
+          </div>
         </Card>)}
       {names.length > 0 && (<Card className="border-violet-200 bg-violet-50/40">
           <CardHeader icon={KeyRound} tone="violet" title="Name corrections waiting" description="Names are locked after sign-up so records stay trustworthy. Approve only when they've shown a matching ID or document."/>
@@ -353,7 +371,7 @@ export function AccountsPage() {
         </Card>)}
       <Card className="overflow-hidden p-0">
         <div className="flex flex-col gap-3 border-b border-line p-4 xl:flex-row xl:items-center xl:justify-between">
-          <Chips value={role} onChange={setRole} options={[{ id: "all", label: "Everyone", count: db.users.length }, ...(["operator", "evaluator", "admin"] as Role[]).map((r) => ({ id: r, label: ROLE_PLURAL[r], count: ofRole(r).length }))]}/>
+          <Chips value={role} onChange={setRole} options={[{ id: "all", label: "Everyone", count: db.users.filter((u) => u.role !== "admin").length }, ...(["operator", "evaluator"] as Role[]).map((r) => ({ id: r, label: ROLE_PLURAL[r], count: ofRole(r).length }))]}/>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as AccountStatus | "all")} className="h-10 rounded-full text-xs sm:w-44">
               <option value="all">Any status</option>
@@ -397,7 +415,7 @@ function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose
         setBusy(true);
         try {
             const created = await inviteAdministrator({ email: email.trim(), first_name: firstName.trim(), last_name: lastName.trim(), admin_level: level });
-            toast({ title: "Administrator invited", description: `Invite link sent to ${created.email}. They will set a password and enroll TOTP on first login.` });
+            toast({ title: "Administrator invited", description: `Invite link sent to ${created.email}. They will set a password and link an authenticator app on first sign-in.` });
             onInvited();
         } catch (failure) {
             setErr(failure instanceof Error ? failure.message : "Could not send invite.");
@@ -405,7 +423,7 @@ function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose
             setBusy(false);
         }
     };
-    return (<Modal open={open} onClose={onClose} icon={ShieldCheck} title="Invite a new administrator" description="Creates a record in public.admins and sends a single-use invite link for the Admin Console." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" loading={busy} onClick={submit}>Send invite</Button></>}>
+    return (<Modal open={open} onClose={onClose} icon={ShieldCheck} title="Invite a new administrator" description="Sends a single-use invite link to join the Admin Console. They'll set a password and link an authenticator app on first sign-in." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" loading={busy} onClick={submit}>Send invite</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="First name" htmlFor="inv-fn" required><Input id="inv-fn" value={firstName} onChange={(e) => setFirstName(e.target.value)}/></Field>
@@ -504,7 +522,7 @@ function AccountDrawer({ userId, onClose }: {
 }
 export function RolesPage() {
     const { guide } = useWorkspace();
-    const { db } = useStore();
+    const { db, adminRoster } = useStore();
     const roles: Role[] = ["operator", "evaluator", "admin"];
     const groups = Array.from(new Set(PERMISSION_MATRIX.map((p) => p.group)));
     return (<div className="space-y-6">
@@ -512,7 +530,9 @@ export function RolesPage() {
       <div className="grid gap-4 lg:grid-cols-3">
         {roles.map((r) => {
             const info = ROLE_INFO[r];
-            const active = db.users.filter((u) => u.role === r && u.status === "active").length;
+            const active = r === "admin"
+                ? adminRoster.filter((a) => a.is_active).length
+                : db.users.filter((u) => u.role === r && u.status === "active").length;
             return (<Card key={r} className="flex flex-col">
               <div className="flex items-center gap-3">
                 <ToneIcon icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} size="lg"/>
@@ -524,7 +544,7 @@ export function RolesPage() {
               <div className="mt-1.5 flex flex-wrap gap-1">{NAV[r].flatMap((g) => g.items).map((i) => <span key={i.key} className="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-line">{i.label}</span>)}</div>
               <p className="mt-auto border-t border-line pt-3 text-[11px] leading-relaxed text-stone-500">
                 <b className="font-semibold text-forest-900">How they join: </b>
-                {r === "admin" ? "Added by another administrator — never through public sign-up." : `Sign up, confirm their email, then wait for your approval. Proof: ${info.proof?.toLowerCase()}.`}
+                {r === "admin" ? "Added by another administrator — never through public sign-up." : r === "operator" ? `Sign up, verify their mobile number by SMS, then wait for your approval. Proof: ${info.proof?.toLowerCase()}.` : `Sign up, confirm their email code, then wait for your approval. Proof: ${info.proof?.toLowerCase()}.`}
               </p>
             </Card>);
         })}
@@ -579,7 +599,7 @@ export function ModerationPage() {
     const hidden = db.listings.filter((l) => l.moderation === "hidden").length;
     return (<div className="space-y-6">
       <PageHeader guide={guide} title="Listings & reports" description="Buyers can flag a store page that looks wrong. Read the report, then pick the lightest fix that solves it — every step can be undone."/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <Metric label="Open reports" value={openCount} icon={Flag} tone={openCount ? "red" : "green"} hint={openCount ? "Waiting for a decision" : "Nothing to review"} onClick={() => setTab("open")}/>
         <Metric label="Public store pages" value={pub.length} icon={Store} hint={`of ${db.listings.length} stores`} onClick={() => setTab("listings")}/>
         <Metric label="Warned" value={warned} icon={AlertTriangle} tone="amber" hint="Still shown to buyers" onClick={() => setTab("listings")}/>
@@ -725,7 +745,7 @@ export function ChambersPage() {
     const live = db.chambers.filter((c) => tel.snapshotFor(c.id).state === "live").length;
     return (<div className="space-y-6">
       <PageHeader guide={guide} title="Chambers & devices" description="Every registered chamber, who runs it and whether its readings are arriving. A chamber is added automatically when you approve a grower." actions={<SearchInput value={q} onChange={setQ} placeholder="Search chamber or grower" className="w-full sm:w-64"/>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <Metric label="Registered chambers" value={db.chambers.length} icon={Cpu}/>
         <Metric label="Paired" value={db.chambers.filter((c) => c.paired).length} icon={Network} tone="green" hint="Controller linked to its gateway" info="A paired chamber's controller (ESP32) is linked to its local gateway (Raspberry Pi), so readings can reach SproutSync."/>
         <Metric label="Sending readings now" value={live} icon={RefreshCw} tone="cyan" hint="In the last 15 minutes"/>
@@ -739,7 +759,7 @@ export function ChambersPage() {
               </div>
               <div className="p-4">
                 <p className="text-[15px] font-bold text-forest-900">{c.name}</p>
-                <p className="truncate text-xs text-stone-500">{op?.org} · {c.location}</p>
+                <p className="truncate text-xs text-stone-500">{[op?.org || op?.name, c.location].filter(Boolean).join(" · ") || "Unassigned"}</p>
                 <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
                   {(["airTemp", "humidity", "freshTank"] as SensorKey[]).map((k) => (<div key={k} className="rounded-xl bg-canvas py-2"><p className="tabular text-sm font-bold text-forest-900">{fmtReading(k, snap.reading[k])}<span className="text-[10px] font-medium text-stone-500">{snap.reading[k] === null ? "" : SENSOR_META[k].unit}</span></p><p className="text-[10px] text-stone-500">{PLAIN[k].name}</p></div>))}
                 </div>
@@ -763,7 +783,7 @@ function ChamberDrawer({ id, onClose }: {
     const alerts = ch ? db.alerts.filter((a) => a.chamberId === ch.id && a.state !== "resolved") : [];
     const events = ch ? db.logs.filter((l) => l.chamberId === ch.id).slice(0, 6) : [];
     const profile = approvedProfile(db);
-    return (<Drawer open={!!ch} onClose={onClose} title={ch?.name ?? ""} subtitle={ch && `${op?.org ?? ""} · ${ch.location}`}>
+    return (<Drawer open={!!ch} onClose={onClose} title={ch?.name ?? ""} subtitle={ch && ([op?.org || op?.name, ch.location].filter(Boolean).join(" · ") || "Unassigned")}>
       {ch && snap && (<div className="space-y-6">
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-2xl bg-white p-3 ring-1 ring-line"><p className="text-[11px] text-stone-500">Connection</p><p className="mt-1 flex items-center gap-1.5 text-sm font-bold text-forest-900"><StatusDot tone={connTone(snap.state, ch.paired)} pulse={ch.paired && snap.state === "live"}/>{!ch.paired ? "Not paired" : snap.state === "live" ? "Live" : snap.state === "stale" ? "Delayed" : "Offline"}</p></div>

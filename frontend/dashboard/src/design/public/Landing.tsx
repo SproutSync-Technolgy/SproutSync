@@ -5,7 +5,7 @@ import { navigate } from "../lib/hooks";
 import { useStore, publicListings } from "../lib/store";
 import { FAQ } from "../lib/core";
 import { Badge, Button, CHAMBER_IMG, cn } from "../components/kit";
-import marketPhoto from "../../assets/brand/market-handoff.jpg";
+import marketPhoto from "../../assets/brand/market-handoff.webp";
 import { PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
@@ -36,17 +36,17 @@ export function Landing() {
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 ss-dots opacity-60 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"/>
         <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sprout-300/30 blur-3xl"/>
-        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-14 pt-8 sm:gap-14 sm:px-6 sm:pb-20 sm:pt-12 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }}>
             <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-3 text-xs font-semibold text-forest-800"><span className="rounded-full bg-forest-900 px-2 py-0.5 text-[10px] font-bold text-sprout-300">3 trays</span>Smart mung bean sprout chamber</span>
-            <h1 className="mt-5 font-display text-[44px] font-semibold leading-[1.02] tracking-tight text-forest-900 sm:text-[58px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
-            <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <h1 className="mt-4 font-display text-[36px] font-semibold leading-[1.04] tracking-tight text-forest-900 sm:mt-5 sm:text-[56px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
+            <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-stone-600 sm:mt-6 sm:text-[17px]">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
+            <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row">
               {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>}
               <Button size="lg" variant={session ? "primary" : "outline"} icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
-            <dl className="mt-10 grid max-w-lg grid-cols-3 gap-3">
-              {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "by verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-3"><dt className="text-lg font-bold text-forest-900">{k}</dt><dd className="text-[11px] text-stone-500">{val}</dd></div>))}
+            <dl className="mt-8 grid max-w-lg grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
+              {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-2.5 sm:p-3"><dt className="text-[15px] font-bold leading-snug text-forest-900 sm:text-lg">{k}</dt><dd className="mt-0.5 text-[10.5px] leading-snug text-stone-500 sm:text-[11px]">{val}</dd></div>))}
             </dl>
           </motion.div>
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, delay: 0.1 }} className="relative mx-auto w-full max-w-[560px]">
@@ -96,8 +96,7 @@ export function Landing() {
       <section aria-labelledby="android-title" className="bg-forest-950 ss-grain text-white">
         <div className="mx-auto grid max-w-7xl items-center gap-9 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">Android app</p>
-            <h2 id="android-title" className="mt-3 font-display text-[38px] font-semibold leading-[1.08] sm:text-[46px]">
+            <h2 id="android-title" className="font-display text-[34px] font-semibold leading-[1.08] sm:text-[46px]">
               SproutSync <em className="font-medium text-sprout-300">on your phone.</em>
             </h2>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-forest-100">
@@ -107,7 +106,7 @@ export function Landing() {
               <Button variant="accent" icon={Download} onClick={() => navigate("/download?start=1")}>Download mobile app</Button>
             </div>
           </div>
-          <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" loading="lazy"
+          <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" decoding="async"
             className="aspect-[16/9] w-full rounded-[28px] object-cover"/>
         </div>
       </section>
@@ -134,15 +133,14 @@ export function Landing() {
 
     </PublicLayout>);
 }
-function SectionTitle({ eyebrow, title, text, align = "center" }: {
-    eyebrow: string;
+function SectionTitle({ title, text, align = "center" }: {
+    eyebrow?: string;
     title: string;
     text?: string;
     align?: "center" | "left";
 }) {
     return (<div className={cn(align === "center" ? "mx-auto max-w-2xl text-center" : "max-w-xl")}>
-      <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">{eyebrow}</p>
-      <h2 className="mt-3 font-display text-[34px] font-semibold leading-[1.1] tracking-tight text-forest-900 sm:text-[42px]">{title}</h2>
-      {text && <p className="mt-4 text-[15px] leading-relaxed text-stone-600">{text}</p>}
+      <h2 className="font-display text-[32px] font-semibold leading-[1.1] tracking-tight text-forest-900 sm:text-[42px]">{title}</h2>
+      {text && <p className="mt-3 text-[15px] leading-relaxed text-stone-600 sm:mt-4">{text}</p>}
     </div>);
 }

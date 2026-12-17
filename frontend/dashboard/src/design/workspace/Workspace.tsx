@@ -112,6 +112,93 @@ function useBadges() {
         badges.evaluations = db.evaluations.filter((e) => (e.status === "pending" && (!e.evaluatorId || e.evaluatorId === me?.id)) || (e.status === "in_progress" && e.evaluatorId === me?.id)).length;
     return badges;
 }
+const MOBILE_TABS: Record<Role, { key: string; short: string }[]> = {
+    operator: [
+        { key: "overview", short: "Home" },
+        { key: "batches", short: "Trays" },
+        { key: "readings", short: "Monitor" },
+        { key: "listing", short: "Store" },
+    ],
+    evaluator: [
+        { key: "overview", short: "Home" },
+        { key: "evaluations", short: "Checks" },
+        { key: "producers", short: "Growers" },
+        { key: "readings", short: "Readings" },
+    ],
+    admin: [
+        { key: "overview", short: "Home" },
+        { key: "verification", short: "Approvals" },
+        { key: "accounts", short: "Accounts" },
+        { key: "chambers", short: "Chambers" },
+    ],
+};
+function MobileBottomNav({ onMore }: { onMore: () => void }) {
+    const { role, page, go } = useWorkspace();
+    const badges = useBadges();
+    const items = navItems(role);
+    const tabs = MOBILE_TABS[role]
+        .map((t) => {
+            const match = items.find((i) => i.key === t.key);
+            return match ? { ...t, icon: match.icon } : null;
+        })
+        .filter((x): x is { key: string; short: string; icon: LucideIcon } => Boolean(x));
+    const tabKeys = new Set(tabs.map((t) => t.key));
+    const moreActive = !tabKeys.has(page);
+    return (
+      <nav
+        aria-label="Primary mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_-18px_rgba(14,42,32,0.28)] backdrop-blur-md lg:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 px-1 py-1">
+          {tabs.map((t) => {
+            const active = page === t.key;
+            const count = t.key === "verification" && role === "admin"
+                ? (badges.verification ?? 0) + (badges.accreditation ?? 0)
+                : (badges[t.key] ?? 0);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => go(t.key)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 transition",
+                  active ? "text-emerald-800" : "text-stone-500 active:bg-canvas",
+                )}
+              >
+                <span className={cn("relative grid h-7 w-11 place-items-center rounded-full transition", active && "bg-emerald-50")}>
+                  <t.icon className={cn("h-[19px] w-[19px]", active ? "text-emerald-700" : "text-stone-500")} />
+                  {count > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-white">
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  )}
+                </span>
+                <span className={cn("text-[10px] leading-tight", active ? "font-bold text-forest-900" : "font-medium")}>
+                  {t.short}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onMore}
+            className={cn(
+              "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 transition",
+              moreActive ? "text-emerald-800" : "text-stone-500 active:bg-canvas",
+            )}
+          >
+            <span className={cn("grid h-7 w-11 place-items-center rounded-full transition", moreActive && "bg-emerald-50")}>
+              <Menu className={cn("h-[19px] w-[19px]", moreActive ? "text-emerald-700" : "text-stone-500")} />
+            </span>
+            <span className={cn("text-[10px] leading-tight", moreActive ? "font-bold text-forest-900" : "font-medium")}>
+              More
+            </span>
+          </button>
+        </div>
+      </nav>
+    );
+}
 function Shell({ children }: {
     children: ReactNode;
 }) {
@@ -119,20 +206,21 @@ function Shell({ children }: {
     const { workflowError, error, refresh } = useStore();
     const [drawer, setDrawer] = useState(false);
     useEffect(() => { setDrawer(false); }, [page]);
-    return (<div className="min-h-screen bg-canvas text-forest-900">
-      <AnimatePresence>{drawer && <motion.button aria-label="Close navigation" className="fixed inset-0 z-40 bg-forest-950/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
-      <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[272px] flex-col bg-forest-900 ss-grain text-forest-100 transition-transform duration-300 lg:translate-x-0", drawer ? "translate-x-0" : "-translate-x-full")} aria-label="Workspace navigation">
+    return (<div className="min-h-dvh bg-canvas text-forest-900">
+      <AnimatePresence>{drawer && <motion.button aria-label="Close navigation" className="fixed inset-0 z-40 bg-forest-950/50 backdrop-blur-[2px] lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
+      <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col pb-[env(safe-area-inset-bottom)] ss-grain text-forest-100 transition-transform duration-300 ease-out lg:translate-x-0", role === "admin" ? "bg-[#081B14]" : "bg-forest-900", drawer ? "translate-x-0" : "-translate-x-full")} aria-label="Workspace navigation">
         <SidebarNav onClose={() => setDrawer(false)}/>
       </aside>
 
       <div className="lg:pl-[272px]">
-        <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
-          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-3 px-3 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
             <IconButton icon={Menu} label="Open navigation" onClick={() => setDrawer(true)} className="lg:hidden"/>
-            <div className="min-w-0">
-              <p className="flex items-center gap-1 truncate text-[11px] font-semibold text-stone-500">
-                {WORKSPACE_NAME[role]}<ChevronRight className="h-3 w-3 shrink-0"/>
-                {sub ? <><button onClick={() => go(page)} className="hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="text-stone-600">{sub}</span></> : <span className="text-stone-600">{pageLabel(role, page)}</span>}
+            <div className="min-w-0 flex-1 sm:flex-initial">
+              <p className="flex items-center gap-1 truncate text-sm font-semibold text-forest-900 sm:text-[11px] sm:text-stone-500">
+                <span className="hidden sm:inline">{WORKSPACE_NAME[role]}</span>
+                <ChevronRight className="hidden h-3 w-3 shrink-0 sm:inline"/>
+                {sub ? <><button onClick={() => go(page)} className="truncate hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="truncate text-stone-600">{sub}</span></> : <span className="truncate text-forest-900 sm:text-stone-600">{pageLabel(role, page)}</span>}
               </p>
             </div>
             <GlobalSearch />
@@ -143,8 +231,9 @@ function Shell({ children }: {
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8"><GooglePasswordPrompt />{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:py-8"><GooglePasswordPrompt />{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
       </div>
+      <MobileBottomNav onMore={() => setDrawer(true)} />
     </div>);
 }
 function GooglePasswordPrompt() {
@@ -230,7 +319,7 @@ function SidebarNav({ onClose }: {
         <button onClick={() => go("overview")} aria-label="Go to home"><Logo size={36} light subtitle={WORKSPACE_NAME[role]}/></button>
         <button onClick={onClose} className="ml-auto grid h-9 w-9 place-items-center rounded-full text-forest-200 hover:bg-white/10 lg:hidden" aria-label="Close navigation"><X className="h-5 w-5"/></button>
       </div>
-      <nav className="no-scrollbar flex-1 overflow-y-auto px-3 pb-4 pt-2">
+      <nav className="no-scrollbar overscroll-contain flex-1 overflow-y-auto px-3 pb-4 pt-2">
         {NAV[role].map((g) => (<div key={g.section} className="mb-4">
             <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-forest-300/80">{g.section}</p>
             <div className="space-y-0.5">

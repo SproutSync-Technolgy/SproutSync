@@ -4,13 +4,13 @@ import * as Popover from "@radix-ui/react-popover";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Eye, EyeOff, Info, Loader2, Search, X, XCircle, type LucideIcon } from "lucide-react";
 import { cn } from "./ui/utils";
 import { initials, type Level, type PageGuide, type PhotoKey } from "../lib/core";
-import logoUrl from "../../assets/brand/logo.png";
-import chamberUrl from "../../assets/brand/chamber.png";
-import harvestImg from "../../assets/brand/sprouts-harvest-bowl.jpg";
-import growingImg from "../../assets/brand/sprouts-growing-day3.jpg";
-import earlyImg from "../../assets/brand/sprouts-early-day1.jpg";
-import packedImg from "../../assets/brand/product-packed-sprouts.jpg";
-import marketImg from "../../assets/brand/market-handoff.jpg";
+import logoUrl from "../../assets/brand/logo.webp";
+import chamberUrl from "../../assets/brand/chamber.webp";
+import harvestImg from "../../assets/brand/sprouts-harvest-bowl.webp";
+import growingImg from "../../assets/brand/sprouts-growing-day3.webp";
+import earlyImg from "../../assets/brand/sprouts-early-day1.webp";
+import packedImg from "../../assets/brand/product-packed-sprouts.webp";
+import marketImg from "../../assets/brand/market-handoff.webp";
 
 export { cn };
 export const PHOTOS: Record<PhotoKey, string> = { harvest: harvestImg, growing: growingImg, early: earlyImg, packed: packedImg, market: marketImg };
@@ -218,7 +218,7 @@ export function GuideButton({ guide, className }: { guide: PageGuide; className?
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={8} collisionPadding={12} className="z-[95] w-[340px] max-w-[calc(100vw-24px)] overflow-hidden rounded-3xl border border-line bg-white shadow-2xl shadow-forest-950/15 outline-none">
           <div className="bg-forest-900 px-5 py-4 text-white">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-sprout-300">Quick guide</p>
+            <p className="text-xs font-semibold text-sprout-300">Quick guide</p>
             <p className="mt-1 font-display text-xl font-semibold">{guide.title}</p>
             <p className="mt-1 text-xs leading-relaxed text-forest-100">{guide.intro}</p>
           </div>
@@ -262,13 +262,15 @@ export function SectionTitle({ title, description, action, className, info }: { 
 export function Callout({ tone = "blue", icon, title, children, className, action }: { tone?: Tone; icon?: LucideIcon; title?: ReactNode; children?: ReactNode; className?: string; action?: ReactNode }) {
   const Icon = icon ?? (tone === "red" ? XCircle : tone === "amber" ? AlertTriangle : tone === "green" ? CheckCircle2 : Info);
   return (
-    <div role={tone === "red" ? "alert" : undefined} className={cn("flex items-start gap-3 rounded-2xl p-3.5 ring-1 ring-inset", TONES[tone].soft, TONES[tone].ring, className)}>
-      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", TONES[tone].text)} />
-      <div className="min-w-0 flex-1 text-xs leading-relaxed text-stone-700">
-        {title && <p className="mb-0.5 text-[13px] font-semibold text-forest-900">{title}</p>}
-        {children}
+    <div role={tone === "red" ? "alert" : undefined} className={cn("flex flex-col gap-3 rounded-2xl p-3.5 ring-1 ring-inset sm:flex-row sm:items-start", TONES[tone].soft, TONES[tone].ring, className)}>
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", TONES[tone].text)} />
+        <div className="min-w-0 flex-1 text-xs leading-relaxed text-stone-700">
+          {title && <p className="mb-0.5 text-[13px] font-semibold text-forest-900">{title}</p>}
+          {children}
+        </div>
       </div>
-      {action}
+      {action && <div className="shrink-0 pl-7 sm:pl-0">{action}</div>}
     </div>
   );
 }
@@ -290,12 +292,12 @@ export function Progress({ value, tone = "green", className, size = "md" }: { va
 /** Stat tile: a plain label, one big number, a short hint — and an optional (i) for the details. */
 export function Metric({ label, value, unit, icon: Icon, tone = "green", hint, footer, onClick, className, info }: { label: string; value: ReactNode; unit?: string; icon?: LucideIcon; tone?: Tone; hint?: ReactNode; footer?: ReactNode; onClick?: () => void; className?: string; info?: ReactNode }) {
   return (
-    <Card onClick={onClick} className={cn("p-4", className)} label={onClick ? label : undefined}>
+    <Card onClick={onClick} className={cn("p-3.5 sm:p-4", className)} label={onClick ? label : undefined}>
       <div className="flex items-start justify-between gap-2">
-        <p className="flex items-center gap-1 text-xs font-semibold text-stone-500">{label}{info && <InfoTip>{info}</InfoTip>}</p>
+        <p className="flex items-center gap-1 text-xs font-semibold leading-snug text-stone-500">{label}{info && <InfoTip>{info}</InfoTip>}</p>
         {Icon && <ToneIcon icon={Icon} tone={tone} size="sm" />}
       </div>
-      <p className="tabular mt-1 text-[26px] font-bold leading-tight tracking-tight text-forest-900">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
+      <p className="tabular mt-1 text-[22px] font-bold leading-tight tracking-tight text-forest-900 sm:text-[26px]">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
       {hint && <div className="mt-0.5 text-[11px] leading-snug text-stone-500">{hint}</div>}
       {footer && <div className="mt-3 border-t border-line pt-2.5 text-[11px] text-stone-500">{footer}</div>}
     </Card>
@@ -390,7 +392,7 @@ export function Stepper({ steps, current, className, hints, framed }: { steps: s
     <section aria-label="Your progress" className={cn("rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(14,42,32,0.04),0_14px_32px_-26px_rgba(14,42,32,0.3)] ring-1 ring-line sm:px-7 sm:py-6", className)}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">Step {shown + 1} of {steps.length}</p>
+          <p className="text-xs font-semibold text-emerald-700">Step {shown + 1} of {steps.length}</p>
           <p className="mt-1.5 font-display text-[22px] font-semibold leading-tight text-forest-900">{steps[shown]}</p>
           {hints?.[shown] && <p className="mt-1 text-sm leading-relaxed text-stone-600">{hints[shown]}</p>}
         </div>
@@ -460,10 +462,10 @@ export function Kbd({ children }: { children: ReactNode }) {
 /* ---------------- Tabs & chips ---------------- */
 export function Tabs<T extends string>({ items, value, onChange, className }: { items: { id: T; label: string; count?: number; icon?: LucideIcon }[]; value: T; onChange: (v: T) => void; className?: string }) {
   return (
-    <div role="tablist" className={cn("no-scrollbar flex max-w-full gap-1 overflow-x-auto", className)}>
-      <div className="inline-flex gap-1 rounded-full border border-line bg-white p-1">
+    <div role="tablist" className={cn("max-w-full", className)}>
+      <div className="flex flex-wrap gap-1 rounded-2xl border border-line bg-white p-1 sm:inline-flex sm:rounded-full">
         {items.map((t) => (
-          <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition", value === t.id ? "bg-forest-900 text-white shadow-sm" : "text-stone-500 hover:bg-forest-900/[0.05] hover:text-forest-900")}>
+          <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:rounded-full sm:px-3.5", value === t.id ? "bg-forest-900 text-white shadow-sm" : "text-stone-500 hover:bg-forest-900/[0.05] hover:text-forest-900")}>
             {t.icon && <t.icon className="h-3.5 w-3.5" />}{t.label}
             {t.count !== undefined && <span className={cn("rounded-full px-1.5 text-[10px] font-bold", value === t.id ? "bg-sprout-300 text-forest-900" : "bg-forest-900/[0.06] text-stone-500")}>{t.count}</span>}
           </button>
@@ -531,7 +533,7 @@ export function Field({ label, hint, error, required, htmlFor, children, classNa
   );
 }
 
-export const inputCls = (error?: string | boolean) => cn("h-11 w-full rounded-xl border bg-white px-3.5 text-sm text-forest-900 outline-none transition placeholder:text-stone-400 focus:ring-4 disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-500", error ? "border-red-400 focus:border-red-500 focus:ring-red-500/10" : "border-line focus:border-emerald-500 focus:ring-emerald-500/10");
+export const inputCls = (error?: string | boolean) => cn("h-12 w-full rounded-xl border bg-white px-3.5 text-base text-forest-900 outline-none transition placeholder:text-stone-400 focus:ring-4 disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-500 sm:h-11 sm:text-sm", error ? "border-red-400 focus:border-red-500 focus:ring-red-500/10" : "border-line focus:border-emerald-500 focus:ring-emerald-500/10");
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { error?: string }>(function Input({ error, className, id, ...rest }, ref) {
   return <input ref={ref} id={id} aria-invalid={!!error || undefined} aria-describedby={error && id ? `${id}-err` : undefined} className={cn(inputCls(error), className)} {...rest} />;
@@ -550,7 +552,7 @@ export function PasswordInput({ error, id, ...rest }: InputHTMLAttributes<HTMLIn
   return (
     <div className="relative">
       <Input id={id} error={error} type={show ? "text" : "password"} className="pr-12" {...rest} />
-      <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100">
+      <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-1.5 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:right-2 sm:h-8 sm:w-8">
         {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>
     </div>
@@ -595,13 +597,29 @@ export function CheckTile({ checked, onChange, label, description }: { checked: 
   );
 }
 
-export function OtpInput({ value, onChange, length = 6, error, autoFocus = true, disabled }: { value: string; onChange: (v: string) => void; length?: number; error?: boolean; autoFocus?: boolean; disabled?: boolean }) {
+export function OtpInput({ value, onChange, onComplete, length = 6, error, autoFocus = true, disabled }: { value: string; onChange: (v: string) => void; onComplete?: (code: string) => void; length?: number; error?: boolean; autoFocus?: boolean; disabled?: boolean }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const lastCompleted = useRef("");
   useEffect(() => { if (autoFocus) refs.current[0]?.focus(); }, [autoFocus]);
+  useEffect(() => {
+    const clean = value.replace(/\D/g, "");
+    if (clean.length < length) {
+      lastCompleted.current = "";
+    }
+  }, [value, length]);
+  const triggerIfComplete = (next: string) => {
+    const clean = next.replace(/\D/g, "");
+    if (onComplete && !disabled && clean.length === length && clean !== lastCompleted.current) {
+      lastCompleted.current = clean;
+      onComplete(clean);
+    }
+  };
   const set = (i: number, ch: string) => {
     const arr = value.padEnd(length, " ").split("");
     arr[i] = ch || " ";
-    onChange(arr.join("").replace(/\s+$/, ""));
+    const next = arr.join("").replace(/\s+$/, "");
+    onChange(next);
+    triggerIfComplete(next);
   };
   return (
     <div className="flex justify-between gap-2" role="group" aria-label="One-time verification code">
@@ -617,7 +635,7 @@ export function OtpInput({ value, onChange, length = 6, error, autoFocus = true,
           maxLength={1}
           onChange={(e) => { const d = e.target.value.replace(/\D/g, "").slice(-1); set(i, d); if (d && i < length - 1) refs.current[i + 1]?.focus(); }}
           onKeyDown={(e) => { if (e.key === "Backspace" && !value[i]?.trim() && i > 0) refs.current[i - 1]?.focus(); if (e.key === "ArrowLeft" && i > 0) refs.current[i - 1]?.focus(); if (e.key === "ArrowRight" && i < length - 1) refs.current[i + 1]?.focus(); }}
-          onPaste={(e) => { const p = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, length); if (p) { e.preventDefault(); onChange(p); refs.current[Math.min(p.length, length - 1)]?.focus(); } }}
+          onPaste={(e) => { const p = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, length); if (p) { e.preventDefault(); onChange(p); refs.current[Math.min(p.length, length - 1)]?.focus(); triggerIfComplete(p); } }}
           className={cn("h-12 w-full min-w-0 rounded-xl border bg-white text-center font-mono text-lg font-semibold text-forest-900 outline-none transition focus:ring-4", error ? "border-red-400 focus:ring-red-500/10" : "border-line focus:border-emerald-500 focus:ring-emerald-500/10")}
         />
       ))}
@@ -628,7 +646,7 @@ export function OtpInput({ value, onChange, length = 6, error, autoFocus = true,
 /* ---------------- Tables ---------------- */
 export function Table({ head, children, minWidth = 640, className }: { head: ReactNode[]; children: ReactNode; minWidth?: number; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto", className)} role="region" aria-label="Scrollable table" tabIndex={0}>
+    <div className={cn("overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]", className)} role="region" aria-label="Scrollable table" tabIndex={0}>
       <table className="w-full text-left text-xs" style={{ minWidth }}>
         <thead className="bg-canvas/70 text-[10px] uppercase tracking-[0.08em] text-stone-500">
           <tr>{head.map((h, i) => <th key={i} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">{h}</th>)}</tr>
@@ -683,10 +701,10 @@ export function Modal({ open, onClose, title, description, icon: Icon, iconTone 
                 <h2 id={titleId} className="text-[17px] font-bold leading-snug text-forest-900">{title}</h2>
                 {description && <p className="mt-0.5 text-xs leading-relaxed text-stone-500">{description}</p>}
               </div>
-              <button data-close type="button" onClick={onClose} aria-label="Close dialog" className="-mr-1 grid h-9 w-9 shrink-0 place-items-center rounded-full text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button>
+              <button data-close type="button" onClick={onClose} aria-label="Close dialog" className="-mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-2 sm:px-6">{children}</div>
-            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 py-3.5 sm:px-6">{footer}</div>}
+            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -702,16 +720,16 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-[65] flex justify-end bg-forest-950/40 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-          <motion.div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 340, damping: 36 }} className={cn("flex h-full w-full flex-col bg-canvas shadow-2xl outline-none sm:m-2 sm:h-[calc(100%-16px)] sm:overflow-hidden sm:rounded-[28px]", width)}>
-            <div className="flex items-start gap-3 border-b border-line bg-white px-5 py-4">
+          <motion.div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 340, damping: 36 }} className={cn("flex h-dvh w-full flex-col bg-canvas shadow-2xl outline-none sm:m-2 sm:h-[calc(100dvh-16px)] sm:overflow-hidden sm:rounded-[28px]", width)}>
+            <div className="flex items-start gap-3 border-b border-line bg-white px-5 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:pt-4">
               <div className="min-w-0 flex-1">
                 <h2 id={titleId} className="text-[17px] font-bold text-forest-900">{title}</h2>
                 {subtitle && <div className="mt-0.5 text-xs text-stone-500">{subtitle}</div>}
               </div>
-              <button data-close onClick={onClose} aria-label="Close panel" className="grid h-9 w-9 place-items-center rounded-full text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button>
+              <button data-close onClick={onClose} aria-label="Close panel" className="grid h-11 w-11 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">{hero}<div className="px-5 py-5">{children}</div></div>
-            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-3.5">{footer}</div>}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{hero}<div className="px-5 py-5">{children}</div></div>
+            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -736,7 +754,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-3 bottom-3 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-96">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-3 bottom-20 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:w-96 lg:bottom-5">
         <AnimatePresence>
           {items.map((t) => {
             const I = icon[t.tone];

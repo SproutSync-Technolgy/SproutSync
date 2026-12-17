@@ -6,19 +6,6 @@ import { TelemetryProvider } from '@shared/design/lib/telemetry';
 import { navigate, useRoute } from '@shared/design/lib/hooks';
 import type { Role } from '@shared/design/lib/core';
 import { Button, Callout, ConfirmProvider, PageSkeleton, ToastProvider, useToast } from '@shared/design/components/kit';
-import { Workspace } from '@shared/design/workspace/Workspace';
-import { AccessManagement } from '@shared/design/workspace/AccessManagement';
-import { RecordedEvidence } from '@shared/design/workspace/RecordedEvidence';
-import { AdminOverview } from '@shared/design/workspace/pages/Overview';
-import { AlertsPage, DevicesPage, IrrigationPage, ReadingsPage } from '@shared/design/workspace/pages/Monitoring';
-import { BatchesPage, EvaluationsPage, ListingPage, ProducersPage } from '@shared/design/workspace/pages/Production';
-import { AuditPage, EvidencePage, LogsPage, ReportsPage } from '@shared/design/workspace/pages/Records';
-import { AccountsPage, AccreditationPage, ChambersPage, ModerationPage, RolesPage, VerificationPage } from '@shared/design/workspace/pages/Admin';
-import { ServicesPage } from '@shared/design/workspace/pages/Services';
-import { ConfigPage } from '@shared/design/workspace/pages/Configuration';
-import { HelpPage, ProfilePage } from '@shared/design/workspace/pages/Account';
-import { BatchDetailPage } from '@shared/design/workspace/pages/BatchDetail';
-import { SupportPage } from '@shared/design/workspace/pages/Support';
 import {
   AdminAcceptInvitePage,
   AdminAccessDeniedBarrier,
@@ -26,7 +13,35 @@ import {
   AdminSignInPage,
 } from './AdminAuth';
 
-const LazyCheck = lazy(() => Promise.resolve({ default: () => null }));
+// Route-level code-splitting: Admin login never downloads workspace pages or Recharts.
+const Workspace = lazy(() => import('@shared/design/workspace/Workspace').then((m) => ({ default: m.Workspace })));
+const AccessManagement = lazy(() => import('@shared/design/workspace/AccessManagement').then((m) => ({ default: m.AccessManagement })));
+const RecordedEvidence = lazy(() => import('@shared/design/workspace/RecordedEvidence').then((m) => ({ default: m.RecordedEvidence })));
+const AdminOverview = lazy(() => import('@shared/design/workspace/pages/Overview').then((m) => ({ default: m.AdminOverview })));
+const AlertsPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.AlertsPage })));
+const DevicesPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.DevicesPage })));
+const IrrigationPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.IrrigationPage })));
+const ReadingsPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.ReadingsPage })));
+const BatchesPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.BatchesPage })));
+const EvaluationsPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.EvaluationsPage })));
+const ListingPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.ListingPage })));
+const ProducersPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.ProducersPage })));
+const AuditPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.AuditPage })));
+const EvidencePage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.EvidencePage })));
+const LogsPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.LogsPage })));
+const ReportsPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.ReportsPage })));
+const AccountsPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.AccountsPage })));
+const AccreditationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.AccreditationPage })));
+const ChambersPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.ChambersPage })));
+const ModerationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.ModerationPage })));
+const RolesPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.RolesPage })));
+const VerificationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.VerificationPage })));
+const ServicesPage = lazy(() => import('@shared/design/workspace/pages/Services').then((m) => ({ default: m.ServicesPage })));
+const ConfigPage = lazy(() => import('@shared/design/workspace/pages/Configuration').then((m) => ({ default: m.ConfigPage })));
+const HelpPage = lazy(() => import('@shared/design/workspace/pages/Account').then((m) => ({ default: m.HelpPage })));
+const ProfilePage = lazy(() => import('@shared/design/workspace/pages/Account').then((m) => ({ default: m.ProfilePage })));
+const BatchDetailPage = lazy(() => import('@shared/design/workspace/pages/BatchDetail').then((m) => ({ default: m.BatchDetailPage })));
+const SupportPage = lazy(() => import('@shared/design/workspace/pages/Support').then((m) => ({ default: m.SupportPage })));
 
 function Feedback() {
   const toast = useToast();
@@ -95,21 +110,23 @@ function AdminRouter() {
   if (adminDenied) return <AdminAccessDeniedBarrier />;
   if (error && !adminBootstrap && !profile) {
     return (
-      <main className="grid min-h-screen place-items-center bg-canvas p-6">
-        <Callout
-          tone="red"
-          title="Could not verify administrator session"
-          action={
-            <div className="flex gap-2">
-              <Button size="sm" icon={RefreshCw} onClick={refresh}>Try again</Button>
-              <Button size="sm" variant="outline" onClick={async () => { await actions.signOut('user'); navigate('/'); }}>
-                Sign out
-              </Button>
-            </div>
-          }
-        >
-          {error}
-        </Callout>
+      <main className="grid min-h-dvh place-items-center bg-[#091C15] p-6">
+        <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+          <Callout
+            tone="red"
+            title="Could not verify administrator session"
+            action={
+              <div className="flex gap-2">
+                <Button size="sm" icon={RefreshCw} onClick={refresh}>Try again</Button>
+                <Button size="sm" variant="outline" onClick={async () => { await actions.signOut('user'); navigate('/'); }}>
+                  Sign out
+                </Button>
+              </div>
+            }
+          >
+            {error}
+          </Callout>
+        </div>
       </main>
     );
   }
@@ -126,24 +143,27 @@ function AdminRouter() {
 
   if (seg[0] !== 'admin' || !seg[1]) return <Redirect to="/admin/overview" />;
 
-  return <Workspace page={seg[1]} sub={seg[2]} renderCustomPage={renderAdminPage} />;
+  return (
+    <TelemetryProvider>
+      <Suspense fallback={<PageSkeleton />}>
+        <Workspace page={seg[1]} sub={seg[2]} renderCustomPage={renderAdminPage} />
+      </Suspense>
+    </TelemetryProvider>
+  );
 }
 
 export function AdminApp() {
   return (
     <MotionConfig reducedMotion="user">
       <StoreProvider adminMode>
-        <TelemetryProvider>
-          <ToastProvider>
-            <ConfirmProvider>
-              <Feedback />
-              <Suspense fallback={<PageSkeleton />}>
-                <LazyCheck />
-                <AdminRouter />
-              </Suspense>
-            </ConfirmProvider>
-          </ToastProvider>
-        </TelemetryProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <Feedback />
+            <Suspense fallback={<PageSkeleton />}>
+              <AdminRouter />
+            </Suspense>
+          </ConfirmProvider>
+        </ToastProvider>
       </StoreProvider>
     </MotionConfig>
   );

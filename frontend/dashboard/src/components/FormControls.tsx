@@ -12,7 +12,7 @@ import {
   LoaderCircle,
   type LucideIcon,
 } from 'lucide-react';
-import logoUrl from '../assets/brand/logo.png';
+import logoUrl from '../assets/brand/logo.webp';
 import {
   type Tone,
   toneMap,

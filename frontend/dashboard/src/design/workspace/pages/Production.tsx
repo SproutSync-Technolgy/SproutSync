@@ -421,7 +421,7 @@ export function ProducersPage() {
     const ch = sel ? chamberFor(db, sel.id) : undefined;
     const snap = ch ? tel.snapshotFor(ch.id) : null;
     return (<div className="space-y-6">
-      <PageHeader title="Growers" guide={guide} description="Every verified grower, how their chamber is doing and their quality history." actions={<SearchInput value={q} onChange={setQ} placeholder="Farm, city or name" className="w-64"/>}/>
+      <PageHeader title="Growers" guide={guide} description="Every verified grower, how their chamber is doing and their quality history." actions={<SearchInput value={q} onChange={setQ} placeholder="Farm, city, or name" className="w-full sm:w-64"/>}/>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {ops.map((u) => {
             const r = operatorRating(db, u.id);
@@ -429,20 +429,22 @@ export function ProducersPage() {
             const s = c ? tel.snapshotFor(c.id) : null;
             const l = db.listings.find((x) => x.operatorId === u.id);
             const active = db.batches.filter((b) => b.operatorId === u.id && ["soaking", "growing", "scheduled"].includes(b.stage)).length;
+            const cardTitle = u.org || u.name || u.serialId;
+            const cardSub = [u.org ? u.name : "", u.city, !u.org && !u.city ? u.serialId : ""].filter(Boolean).join(" · ");
             return (<Card key={u.id} onClick={() => setOpen(u.id)} className="overflow-hidden p-0">
               <div className="relative h-28"><img src={PHOTOS[l?.photo ?? "growing"]} alt="" className="h-full w-full object-cover"/><div className="absolute left-3 top-3"><Badge tone={s?.state === "live" ? "green" : s?.state === "stale" ? "amber" : "gray"} dot className="bg-white/95">{s?.state === "live" ? "Chamber online" : s?.state === "stale" ? "Signal delayed" : "Chamber offline"}</Badge></div></div>
               <div className="p-4">
-                <p className="font-bold text-forest-900">{u.org}</p>
-                <p className="text-xs text-stone-500">{u.name} · {u.city}</p>
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"><SproutRating value={r.avg} count={r.count} size={13}/><span className="text-xs text-stone-500">{active} growing</span></div>
+                <p className="truncate font-bold text-forest-900">{cardTitle}</p>
+                {cardSub && <p className="mt-0.5 truncate text-xs text-stone-500">{cardSub}</p>}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3"><SproutRating value={r.avg} count={r.count} size={13}/><span className="shrink-0 text-xs text-stone-500">{active} growing</span></div>
               </div>
             </Card>);
         })}
       </div>
       {!ops.length && <EmptyState compact title="No growers match"/>}
-      <Drawer open={!!sel} onClose={() => setOpen(null)} title={sel?.org ?? ""} subtitle={sel && `${sel.name} · ${sel.city} · ${sel.serialId}`}>
+      <Drawer open={!!sel} onClose={() => setOpen(null)} title={sel?.org || sel?.name || ""} subtitle={sel && [sel.org ? sel.name : "", sel.city, sel.serialId].filter(Boolean).join(" · ")}>
         {sel && (<div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-[22px] bg-white p-4 ring-1 ring-line"><Avatar name={sel.org} size={48}/><div><SproutRating value={operatorRating(db, sel.id).avg} count={operatorRating(db, sel.id).count} size={17}/><p className="mt-1 text-xs text-stone-500">Average of finished quality checks</p></div></div>
+            <div className="flex items-center gap-3 rounded-[22px] bg-white p-4 ring-1 ring-line"><Avatar name={sel.org || sel.name} size={48}/><div><SproutRating value={operatorRating(db, sel.id).avg} count={operatorRating(db, sel.id).count} size={17}/><p className="mt-1 text-xs text-stone-500">Average of finished quality checks</p></div></div>
             {ch && snap && (<div className="rounded-[22px] bg-white p-4 ring-1 ring-line">
                 <div className="flex items-center justify-between"><p className="text-sm font-bold text-forest-900">{ch.name}</p><Badge tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} dot>{snap.state === "live" ? "Online" : snap.state === "stale" ? "Delayed" : "Offline"}</Badge></div>
                 <div className="mt-3 grid grid-cols-3 gap-2">{(["airTemp", "humidity", "freshTank"] as SensorKey[]).map((k) => <div key={k} className="rounded-xl bg-canvas p-2.5 text-center"><p className="tabular text-sm font-bold text-forest-900">{snap.reading[k] ?? "—"}<span className="text-[10px] text-stone-500">{SENSOR_META[k].unit}</span></p><p className="text-[10px] text-stone-500">{PLAIN[k].name}</p></div>)}</div>

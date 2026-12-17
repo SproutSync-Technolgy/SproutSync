@@ -13,6 +13,23 @@ import { AVAIL } from "../../public/Products";
 import { ConditionDrawer, HarvestModal, RequestEvalModal, SanitationModal, StartBatchModal, TankDrawer, countdown } from "../parts";
 import { nextRinseAt } from "../../lib/telemetry";
 export const greeting = () => { const h = (new Date().getUTCHours() + 8) % 24; return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+const AUDIT_LABELS: Record<string, string> = {
+    reviewApplication: "reviewed an application",
+    applyForRole: "submitted an application",
+    irrigation_actuator_control: "updated watering control",
+    insert: "created a record",
+    update: "updated a record",
+    delete: "removed a record",
+};
+function formatAuditAction(raw: string) {
+    const clean = (raw || "").trim();
+    if (!clean) return "recorded an action";
+    if (AUDIT_LABELS[clean]) return AUDIT_LABELS[clean];
+    if (/^[a-z0-9_]+$/i.test(clean) && (clean.includes("_") || /[a-z][A-Z]/.test(clean))) {
+        return clean.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+    }
+    return clean.charAt(0).toLowerCase() + clean.slice(1);
+}
 const firstName = (n?: string) => (n ?? "").replace(/^(Dr\.|Engr\.)\s*/, "").split(" ")[0];
 interface Task {
     icon: LucideIcon;
@@ -85,7 +102,7 @@ export function OperatorOverview() {
             toast({ title: "Chamber connected", description: "Live readings will appear in a moment." }); }}>Connect now</Button>}>
           The administrator approved controller {ch.esp32Serial}. Connecting links it to your account so you can see your trays here.
         </Callout>)}
-      <PageHeader display guide={guide} eyebrow={<Badge tone="lime" dot>{me?.org} · {me?.serialId}</Badge>} title={`${greeting()}, ${firstName(me?.name)}`} description={needs ? `${needs} thing${needs === 1 ? "" : "s"} need${needs === 1 ? "s" : ""} your attention today. Everything else is running on its own.` : "Check your chamber, upcoming work and recorded conditions below."} actions={ready[0] ? <Button icon={Scale} onClick={() => setHarvest(ready[0].batch!)}>Harvest Tray {ready[0].tray}</Button> : trays.some((t) => t.state === "available") ? <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button> : undefined}/>
+      <PageHeader display guide={guide} eyebrow={[me?.org, me?.serialId].filter(Boolean).length ? <Badge tone="lime" dot>{[me?.org, me?.serialId].filter(Boolean).join(" · ")}</Badge> : undefined} title={`${greeting()}, ${firstName(me?.name)}`} description={needs ? `${needs} thing${needs === 1 ? "" : "s"} need${needs === 1 ? "s" : ""} your attention today. Everything else is running on its own.` : "Check your chamber, upcoming work and recorded conditions below."} actions={ready[0] ? <Button icon={Scale} onClick={() => setHarvest(ready[0].batch!)}>Harvest Tray {ready[0].tray}</Button> : trays.some((t) => t.state === "available") ? <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button> : undefined}/>
 
       <div className="grid gap-5 xl:grid-cols-[1.25fr_1fr]">
         <Card className="p-0">
@@ -109,11 +126,11 @@ export function OperatorOverview() {
             const val = snap?.reading[k] ?? null;
             const st = plainStatus(p, k, val);
             const m = SENSOR_META[k];
-            return (<button key={k} onClick={() => setCond(k)} className="flex w-full items-center gap-3 py-2.5 text-left transition hover:bg-canvas/60">
+            return (<button key={k} onClick={() => setCond(k)} className="flex w-full items-center gap-2 py-2.5 text-left transition hover:bg-canvas/60 sm:gap-3">
                     <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", m.tint)}><m.icon className="h-4 w-4"/></span>
-                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-forest-900">{PLAIN[k].name}</span><span className="block text-[11px] text-stone-500">{PLAIN[k].best}</span></span>
-                    <span className="tabular text-sm font-bold text-forest-900">{val ?? "—"}<span className="ml-0.5 text-[11px] font-medium text-stone-500">{m.unit}</span></span>
-                    <Badge tone={levelTone(st.level)} dot className="w-[92px] justify-center">{st.word}</Badge>
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-forest-900">{PLAIN[k].name}</span><span className="block truncate text-[11px] text-stone-500">{PLAIN[k].best}</span></span>
+                    <span className="tabular shrink-0 text-sm font-bold text-forest-900">{val ?? "—"}<span className="ml-0.5 text-[11px] font-medium text-stone-500">{m.unit}</span></span>
+                    <Badge tone={levelTone(st.level)} dot className="shrink-0 justify-center sm:w-[92px]">{st.word}</Badge>
                   </button>);
         })}
             </div>
@@ -177,7 +194,7 @@ export function EvaluatorOverview() {
         string
     ][] = [[Hand, "Take the request", "So other evaluators know it's yours"], [Microscope, "Look at the sample", "Colour, length, smell and crunch"], [Star, "Score 1 to 5", "Four qualities plus an overall rating"], [Store, "Rating goes live", "It appears on the grower's store page"]];
     return (<div className="space-y-6">
-      <PageHeader display guide={guide} eyebrow={<Badge tone="blue" dot>{me?.org} · {me?.serialId}</Badge>} title={`${greeting()}, ${firstName(me?.name)}`} description={pending.length ? `You have ${pending.length} new quality-check request${pending.length === 1 ? "" : "s"} waiting.` : checking.length ? `You're in the middle of ${checking.length} check${checking.length === 1 ? "" : "s"}.` : "No requests are waiting. We'll notify you when a grower asks."} actions={<Button icon={ClipboardCheck} onClick={() => go("evaluations")}>Open check requests</Button>}/>
+      <PageHeader display guide={guide} eyebrow={[me?.org, me?.serialId].filter(Boolean).length ? <Badge tone="blue" dot>{[me?.org, me?.serialId].filter(Boolean).join(" · ")}</Badge> : undefined} title={`${greeting()}, ${firstName(me?.name)}`} description={pending.length ? `You have ${pending.length} new quality-check request${pending.length === 1 ? "" : "s"} waiting.` : checking.length ? `You're in the middle of ${checking.length} check${checking.length === 1 ? "" : "s"}.` : "No requests are waiting. We'll notify you when a grower asks."} actions={<Button icon={ClipboardCheck} onClick={() => go("evaluations")}>Open check requests</Button>}/>
 
       <Pipeline steps={[
             { label: "New requests", value: pending.length, hint: "Waiting for an evaluator", icon: Bell, tone: "amber", onClick: () => go("evaluations") },
@@ -218,7 +235,25 @@ export function EvaluatorOverview() {
           </Card>
           <Card>
             <CardHeader icon={Star} tone="amber" title="Growers by rating" description="Average of finished checks" action={<Button variant="ghost" size="xs" onClick={() => go("producers")}>Growers</Button>}/>
-            <ol className="space-y-1">{growers.map(({ u, r }, i) => <li key={u.id} className="flex items-center justify-between gap-3 rounded-2xl px-2 py-2 hover:bg-canvas"><span className="flex min-w-0 items-center gap-3"><span className="w-5 text-center text-xs font-bold text-stone-500">{i + 1}</span><Avatar name={u.org} size={30}/><span className="min-w-0"><span className="block truncate text-sm font-semibold text-forest-900">{u.org}</span><span className="block text-[11px] text-stone-500">{u.city}</span></span></span><SproutRating value={r.avg} count={r.count} size={12}/></li>)}</ol>
+            <ol className="space-y-1.5">{growers.map(({ u, r }, i) => {
+              const displayName = u.org || u.name || u.serialId;
+              const subText = [u.org ? u.name : "", u.city].filter(Boolean).join(" · ");
+              return (
+                <li key={u.id} className="flex flex-col gap-1.5 rounded-2xl px-2 py-2 hover:bg-canvas sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="w-5 shrink-0 text-center text-xs font-bold text-stone-500">{i + 1}</span>
+                    <Avatar name={displayName} size={30}/>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-forest-900">{displayName}</span>
+                      {subText && <span className="block truncate text-[11px] text-stone-500">{subText}</span>}
+                    </span>
+                  </span>
+                  <div className="shrink-0 pl-[60px] sm:pl-0">
+                    <SproutRating value={r.avg} count={r.count} size={12}/>
+                  </div>
+                </li>
+              );
+            })}</ol>
           </Card>
         </div>
       </div>
@@ -227,7 +262,7 @@ export function EvaluatorOverview() {
 /* ---------------- Administrator ---------------- */
 export function AdminOverview() {
     const { go, guide } = useWorkspace();
-    const { db } = useStore();
+    const { db, me } = useStore();
     const tel = useTelemetry();
     useNow(5000);
     const pendingApps = db.applications.filter((a) => a.status === "pending");
@@ -259,8 +294,8 @@ export function AdminOverview() {
     ];
     const approvalsPage = pendingApps.some((a) => a.role === "operator") || !pendingApps.length ? "verification" : "accreditation";
     return (<div className="space-y-6">
-      <PageHeader display guide={guide} eyebrow={<Badge tone="amber" dot>Administrator · ADM-001</Badge>} title="Network overview" description="Approvals, buyer reports and the health of every chamber. Administrators manage people and settings — they never run batches or override safety stops." actions={<Button icon={ShieldCheck} onClick={() => go(approvalsPage)}>Review approvals{pendingApps.length ? ` (${pendingApps.length})` : ""}</Button>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+      <PageHeader display guide={guide} eyebrow={<Badge tone="amber" dot>Administrator · {me?.serialId ?? "ADMIN"}</Badge>} title="Network overview" description="Approvals, buyer reports and the health of every chamber. Administrators manage people and settings — they never run batches or override safety stops." actions={<Button icon={ShieldCheck} onClick={() => go(approvalsPage)}>Review approvals{pendingApps.length ? ` (${pendingApps.length})` : ""}</Button>}/>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-6">
         <Metric label="Active growers" value={ops.filter((u) => u.status === "active").length} icon={Sprout} onClick={() => go("accounts")}/>
         <Metric label="Evaluators" value={evals.filter((u) => u.status === "active").length} icon={BadgeCheck} tone="blue" onClick={() => go("accounts")}/>
         <Metric label="Waiting approval" value={pendingApps.length} icon={ShieldCheck} tone="amber" hint={`${pendingApps.filter((a) => a.role === "operator").length} grower · ${pendingApps.filter((a) => a.role === "evaluator").length} evaluator`} onClick={() => go(approvalsPage)}/>
@@ -268,20 +303,20 @@ export function AdminOverview() {
         <Metric label="Chambers online" value={`${online}/${db.chambers.length}`} icon={Cpu} tone="cyan" onClick={() => go("chambers")} info="Chambers that sent a reading in the last 15 minutes."/>
         <Metric label="Open alerts" value={activeAlerts.length} icon={Bell} tone={activeAlerts.some((a) => a.severity === "critical") ? "red" : "amber"} onClick={() => go("alerts")}/>
       </div>
+      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
+        <Card>
+          <CardHeader icon={ListChecks} tone="amber" title="Needs your decision" description={`${decisions.length} item${decisions.length === 1 ? "" : "s"} across approvals, reports, accounts and settings`}/>
+          {decisions.length ? <ul className="space-y-2">{decisions.slice(0, 7).map((d, i) => <li key={i} className="flex items-center gap-3 rounded-2xl border border-line p-3"><ToneIcon icon={d.icon} tone={d.tone} size="sm"/><div className="min-w-0 flex-1"><p className="line-clamp-2 text-sm font-semibold leading-snug text-forest-900">{d.title}</p><p className="truncate text-xs text-stone-500">{d.sub}</p></div><Button size="xs" className="shrink-0" variant={i === 0 ? "primary" : "outline"} onClick={() => go(d.page)}>{d.cta}</Button></li>)}</ul> : <EmptyState compact icon={BadgeCheck} title="Nothing waiting" description="New applications and reports will appear here."/>}
+        </Card>
+        <Card>
+          <CardHeader icon={Users} title="Batches by stage" description="Across every chamber" action={<Button variant="ghost" size="xs" onClick={() => go("batches")}>Batches</Button>}/>
+          <DonutChart data={stages.map(([k, val]) => ({ name: STAGE_META[k as keyof typeof STAGE_META].label, value: val, color: colors[k] ?? "#A8A29E" }))} center={<span><span className="tabular block text-2xl font-bold text-forest-900">{db.batches.length}</span><span className="text-[10px] text-stone-500">batches</span></span>}/>
+        </Card>
+      </div>
       <section>
         <div className="mb-3"><h2 className="text-base font-bold text-forest-900">Platform trends</h2><p className="text-xs text-stone-500">Active growers, evaluation turnaround and buyer traffic</p></div>
         <PlatformTrendStrip onOpen={(p) => go(p)}/>
       </section>
-      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
-        <Card>
-          <CardHeader icon={ListChecks} tone="amber" title="Needs your decision" description={`${decisions.length} item${decisions.length === 1 ? "" : "s"} across approvals, reports, accounts and settings`}/>
-          {decisions.length ? <ul className="space-y-2">{decisions.slice(0, 7).map((d, i) => <li key={i} className="flex items-center gap-3 rounded-2xl border border-line p-3"><ToneIcon icon={d.icon} tone={d.tone} size="sm"/><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-forest-900">{d.title}</p><p className="truncate text-xs text-stone-500">{d.sub}</p></div><Button size="xs" variant={i === 0 ? "primary" : "outline"} onClick={() => go(d.page)}>{d.cta}</Button></li>)}</ul> : <EmptyState compact icon={BadgeCheck} title="Nothing waiting" description="New applications and reports will appear here."/>}
-        </Card>
-        <Card>
-          <CardHeader icon={Users} title="Batches by stage" description="Across every chamber" action={<Button variant="ghost" size="xs" onClick={() => go("batches")}>Batches</Button>}/>
-          <DonutChart data={stages.map(([k, val]) => ({ name: STAGE_META[k as keyof typeof STAGE_META].label, value: val, color: colors[k] ?? "#A8A29E" }))} center={<span><span className="block text-2xl font-bold text-forest-900">{db.batches.length}</span><span className="text-[10px] text-stone-500">batches</span></span>}/>
-        </Card>
-      </div>
       <section>
         <div className="mb-3 flex items-end justify-between"><div><h2 className="text-base font-bold text-forest-900">Chamber network</h2><p className="text-xs text-stone-500">Live status of every registered chamber</p></div><Button variant="ghost" size="xs" iconRight={ArrowRight} onClick={() => go("chambers")}>Registry</Button></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -290,7 +325,7 @@ export function AdminOverview() {
             return (<Card key={c.id} onClick={() => go("chambers")} className="p-4">
                 <div className="flex items-center justify-between gap-2"><Badge tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} dot>{!c.paired ? "Not paired" : snap.state === "live" ? "Online" : snap.state === "stale" ? "Delayed" : "Offline"}</Badge>{open > 0 && <Badge tone="red">{open} alert{open === 1 ? "" : "s"}</Badge>}</div>
                 <p className="mt-3 font-bold text-forest-900">{c.name}</p>
-                <p className="text-xs text-stone-500">{userById(db, c.operatorId)?.org} · {c.location}</p>
+                <p className="text-xs text-stone-500">{[userById(db, c.operatorId)?.org || userById(db, c.operatorId)?.name, c.location].filter(Boolean).join(" · ") || "Unassigned"}</p>
                 <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">{(["airTemp", "humidity", "freshTank"] as SensorKey[]).map((k) => <div key={k} className="rounded-xl bg-canvas py-1.5"><p className="tabular text-xs font-bold text-forest-900">{snap.reading[k] ?? "—"}<span className="text-[9px] text-stone-500">{SENSOR_META[k].unit}</span></p><p className="text-[9px] text-stone-500">{PLAIN[k].name}</p></div>)}</div>
                 <p className="mt-2 text-[11px] text-stone-500">Last reading {snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString()) : "—"}</p>
               </Card>);
@@ -299,7 +334,19 @@ export function AdminOverview() {
       </section>
       <Card>
         <CardHeader icon={Activity} title="Recent activity" description="From the audit trail" action={<Button variant="ghost" size="xs" iconRight={ArrowRight} onClick={() => go("audit")}>Audit trail</Button>}/>
-        <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">{db.logs.filter((l) => l.kind === "audit").slice(0, 8).map((l) => <li key={l.id} className="flex items-start gap-3 rounded-2xl p-2 hover:bg-canvas"><Avatar name={l.actor} size={28}/><span className="min-w-0"><span className="block text-sm text-forest-900"><b className="font-semibold">{l.actor}</b> {l.action.charAt(0).toLowerCase() + l.action.slice(1)}</span><span className="text-[11px] text-stone-500">{timeAgo(l.at)} · {l.role}</span></span></li>)}</ul>
+        <ul className="grid gap-x-6 gap-y-2 md:grid-cols-2">{db.logs.filter((l) => l.kind === "audit").slice(0, 8).map((l) => {
+          const actionText = formatAuditAction(l.action);
+          const meta = [timeAgo(l.at), l.role].filter(Boolean).join(" · ");
+          return (
+            <li key={l.id} className="flex items-start gap-3 rounded-2xl p-2 hover:bg-canvas">
+              <Avatar name={l.actor} size={28}/>
+              <span className="min-w-0">
+                <span className="block text-sm leading-snug text-forest-900"><b className="font-semibold">{l.actor}</b> {actionText}</span>
+                <span className="text-[11px] text-stone-500">{meta}</span>
+              </span>
+            </li>
+          );
+        })}</ul>
       </Card>
     </div>);
 }

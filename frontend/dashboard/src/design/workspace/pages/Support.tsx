@@ -28,7 +28,7 @@ export function SupportPage() {
     const count = (s: STab) => all.filter((t) => match(t, s)).length;
     return (<div className="space-y-6">
       <PageHeader guide={guide} title="Support inbox" description="Questions from growers and evaluators, plus appeals against moderation decisions. Kept apart from the audit trail so nothing waits unseen." actions={<Button variant="outline" icon={ScrollText} onClick={() => go("audit")}>Audit trail</Button>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <Metric label="Need a reply" value={count("open")} icon={LifeBuoy} tone={count("open") ? "amber" : "green"} hint={count("open") ? "Oldest first in the list" : "All answered"} onClick={() => setTab("open")}/>
         <Metric label="Open appeals" value={count("appeals")} icon={Flag} tone={count("appeals") ? "red" : "green"} hint="From warned or hidden stores" onClick={() => setTab("appeals")}/>
         <Metric label="Waiting on them" value={count("answered")} icon={Hourglass} tone="blue" hint="You replied · they haven't yet" onClick={() => setTab("answered")}/>

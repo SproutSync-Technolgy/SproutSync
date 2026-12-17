@@ -37,13 +37,15 @@ export function ReadingsPage() {
     return (<div className="space-y-6">
       <PageHeader title={pageLabel(role, page)} guide={guide} description="What the sensors inside the chamber are feeling right now. Green is good, amber means take a look." actions={options.length > 1 && (<Select aria-label="Chamber" value={chamberId} onChange={(e) => setChamberId(e.target.value)} className="h-9 w-56 rounded-full text-xs font-semibold">{options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>)}/>
 
-      <div className={cn("flex flex-wrap items-center gap-4 rounded-[24px] p-5", snap.state !== "live" ? "bg-stone-100" : issues.length ? "bg-gradient-to-r from-amber-50 to-white ring-1 ring-amber-200" : "bg-gradient-to-r from-emerald-50 to-white ring-1 ring-emerald-200")}>
-        <ToneIcon icon={snap.state !== "live" ? Info : issues.length ? AlertTriangle : CheckCircle2} tone={snap.state !== "live" ? "gray" : issues.length ? "amber" : "green"} size="lg"/>
-        <div className="min-w-0 flex-1">
-          <p className="text-lg font-bold text-forest-900">{snap.state === "offline" ? "This chamber is offline" : snap.state === "stale" ? "Readings are delayed" : issues.length ? `${issues.length} thing${issues.length === 1 ? "" : "s"} to look at` : "All conditions look good"}</p>
-          <p className="text-sm text-stone-600">{snap.state === "offline" ? "No readings are arriving. They'll appear again when it reconnects." : issues.length ? issues.map((x) => `${PLAIN[x.k].name}: ${x.st.word.toLowerCase()}`).join(" · ") : "Warmth, moisture, water and darkness are all in their good range."}</p>
+      <div className={cn("flex flex-col gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5", snap.state !== "live" ? "bg-stone-100" : issues.length ? "bg-gradient-to-r from-amber-50 to-white ring-1 ring-amber-200" : "bg-gradient-to-r from-emerald-50 to-white ring-1 ring-emerald-200")}>
+        <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
+          <ToneIcon icon={snap.state !== "live" ? Info : issues.length ? AlertTriangle : CheckCircle2} tone={snap.state !== "live" ? "gray" : issues.length ? "amber" : "green"} size="lg"/>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold text-forest-900 sm:text-lg">{snap.state === "offline" ? "This chamber is offline" : snap.state === "stale" ? "Readings are delayed" : issues.length ? `${issues.length} thing${issues.length === 1 ? "" : "s"} to look at` : "All conditions look good"}</p>
+            <p className="mt-0.5 text-sm leading-snug text-stone-600">{snap.state === "offline" ? "No readings are arriving. They'll appear again when it reconnects." : issues.length ? issues.map((x) => `${PLAIN[x.k].name}: ${x.st.word.toLowerCase()}`).join(" · ") : "Warmth, moisture, water and darkness are all in their good range."}</p>
+          </div>
         </div>
-        <span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 ring-1 ring-line"><StatusDot tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} pulse={snap.state === "live"}/>{snap.state === "live" ? "Live · refreshed every 2 s" : snap.lastAt ? `Last reading ${timeAgo(new Date(snap.lastAt).toISOString())}` : "No data"}</span>
+        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 ring-1 ring-line"><StatusDot tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} pulse={snap.state === "live"}/>{snap.state === "live" ? "Live · refreshed every 2 s" : snap.lastAt ? `Last reading ${timeAgo(new Date(snap.lastAt).toISOString())}` : "No data"}</span>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
