@@ -76,7 +76,7 @@ checksum manifest to the web public download directory. The landing button opens
 `/download?start=1`, where the browser starts the APK download and shows installation
 instructions. Use `/download` for a manual download or to retry if the file is unavailable.
 
-The APK is a development-signed ARM64 preview. Production store signing and iOS
+The APK is a development-signed ARM, ARM64 and x86-64 preview. Production store signing and iOS
 distribution require platform credentials. Hardware Wi-Fi provisioning, controller
 telemetry ingestion, physical schedule execution, native push delivery and offline
 telemetry caching are not simulated by this release.

@@ -12,9 +12,32 @@ import 'package:sproutsync_mobile/workflow_api.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   Widget entry() => MaterialApp(
-      theme: fieldTheme(), home: const WelcomeFlow(child: MobileAuth()));
+      theme: fieldTheme(),
+      home: WelcomeFlow(
+          builder: (first) =>
+              MobileAuth(initialStep: first ? 'welcome' : 'login')));
 
-  testWidgets('tour leads to one sign-in and guest option on a narrow phone',
+  testWidgets(
+      'returning users can replay the new tour without resetting sign-in',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'welcomeSeen': true,
+      'savedStores': ['one']
+    });
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View tour'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 · Find'), findsOneWidget);
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.text("I'm buying sprouts"), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('savedStores'), ['one']);
+    expect(prefs.getBool('welcomeSeen'), isTrue);
+  });
+
+  testWidgets('three slides lead to buyer and staff choices on a narrow phone',
       (tester) async {
     tester.view.physicalSize = const Size(340, 740);
     tester.view.devicePixelRatio = 1;
@@ -22,24 +45,43 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(entry());
     await tester.pumpAndSettle();
-    for (final title in ['Next', 'Get started']) {
+    expect(find.text('Fresh sprouts from growers near you'), findsOneWidget);
+    for (final title in ['Next', 'Next', 'Get started']) {
       await tester.ensureVisible(find.text(title));
       await tester.pumpAndSettle();
       await tester.tap(find.text(title));
       await tester.pumpAndSettle();
     }
+    expect(find.text("I'm buying sprouts"), findsOneWidget);
+    await tester.ensureVisible(find.text('I grow or check sprouts'));
+    await tester.tap(find.text('I grow or check sprouts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Which one are you?'), findsOneWidget);
+    await tester.tap(find.text('Grower'));
+    await tester.pumpAndSettle();
+    expect(find.text('Signing in as a grower'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
-    expect(find.text('Browse growers as a guest'), findsOneWidget);
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quality checker'));
+    await tester.pumpAndSettle();
+    expect(find.text('Signing in as a quality checker'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Which one are you?'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Skip and the next launch open sign-in without a role prompt',
+  testWidgets('Skip opens welcome once and a later launch opens sign-in',
       (tester) async {
     await tester.pumpWidget(entry());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text("I'm buying sprouts"), findsOneWidget);
+    await tester.tap(find.text("I'm buying sprouts"));
+    await tester.pumpAndSettle();
+    expect(find.text('Guest browsing'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(entry());
     expect(find.text('Next'), findsNothing);
@@ -70,10 +112,12 @@ void main() {
     expect(find.text('Skip'), findsNothing);
     await tester.tap(find.text('Browse growers as a guest'));
     await tester.pumpAndSettle();
-    expect(find.text('Find a grower'), findsOneWidget);
+    expect(find.text('Guest browsing'), findsOneWidget);
     expect(find.text('Saved'), findsOneWidget);
-    expect(find.text('Account'), findsNothing);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Staff sign in'), findsOneWidget);
+    await tester.tap(find.text('Leave guest browsing'));
     await tester.pumpAndSettle();
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Next'), findsNothing);
@@ -103,7 +147,11 @@ void main() {
             })));
     await tester.pumpAndSettle();
     expect(find.text('Cannot refresh growers'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Refresh growers'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Refresh growers'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Save grower'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Save grower'));
     await tester.pumpAndSettle();
@@ -116,11 +164,54 @@ void main() {
     expect(find.text('Message 09123456789'), findsOneWidget);
     Navigator.of(tester.element(find.text('Farm gate, Manila'))).pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Growers'));
+    await tester.tap(find.text('Search'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Baguio');
     await tester.pumpAndSettle();
     expect(find.text('No growers found'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'guest filters combine search, stock and price without leaking into Saved',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        theme: fieldTheme(),
+        home: BuyerDirectory(
+            onExit: () {},
+            fetch: (_) async => [
+                  for (final item in [
+                    ('A', 'Manila', 'available', 90),
+                    ('B', 'Pasig', 'sold_out', 60)
+                  ])
+                    {
+                      'id': item.$1,
+                      'store_name': 'Grower ${item.$1}',
+                      'city': item.$2,
+                      'pickup': 'Gate',
+                      'photo_key': 'harvest',
+                      'price_per_kg': item.$4,
+                      'min_order_kg': 1,
+                      'availability': item.$3
+                    }
+                ])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Top rated'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lowest price').last);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('Grower B')).dy,
+        lessThan(tester.getTopLeft(find.text('Grower A')).dy));
+    await tester.tap(find.byTooltip('Save grower').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Available').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Grower B'), findsNothing);
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grower B'), findsOneWidget);
+    expect(find.text('Grower A'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   test(

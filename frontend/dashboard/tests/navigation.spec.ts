@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import {test,expect} from "@playwright/test";
-import {mock} from "./fixtures/workspace";
+import {adminOrigin, mock} from "./fixtures/workspace";
 test("public layout and every primary destination",async({page})=>{
   await mock(page); const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
   await page.goto("/");await expect(page.getByRole("heading",{name:"Fresh sprouts, grown on schedule."})).toBeVisible();
@@ -40,12 +42,19 @@ test("Get started and header Sign up open registration, Sign in opens login", as
 for(const [role,base,pages] of [
   ["operator","/workspace",["overview","batches","irrigation","readings","alerts","devices","evaluations","listing","reports","logs","profile","help"]],
   ["evaluator","/workspace",["overview","evaluations","producers","batches","readings","reports","evidence","profile","help"]],
-  ["admin","/admin",["overview","verification","accreditation","accounts","roles","moderation","support","chambers","batches","readings","alerts","config","services","audit","reports","evidence","profile","help"]],
+  ["admin",adminOrigin + "/admin",["overview","verification","accreditation","accounts","roles","moderation","support","chambers","batches","readings","alerts","config","services","audit","reports","evidence","profile","help"]],
 ] as const) {
  test(`${role}: all workspace pages render with scoped records and no runtime errors`,async({page})=>{
    test.setTimeout(120000);
    await mock(page,role);const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
-   for(const destination of pages){await page.goto(`${base}/${destination}`);await expect(page.getByRole("main")).toBeVisible();await expect(page.getByRole("heading").first()).toBeVisible();await expect(page.getByText("SproutSync could not load")).toHaveCount(0);}
+   for (const destination of pages) {
+     await page.goto(`${base}/${destination}`);
+     await expect(page.getByRole("main")).toBeVisible();
+     await expect(page.getByRole("heading").first()).toBeVisible();
+     await expect(page.getByRole("complementary", {name: "Workspace navigation"})).toBeVisible();
+     await expect(page.getByText("SproutSync could not load")).toHaveCount(0);
+     await expect(page.getByRole("heading", {name: /This page doesn.t exist/})).toHaveCount(0);
+   }
    expect(errors).toEqual([]);await page.goto(`${base}/overview`);await expect(page.getByRole("heading").first()).toBeVisible();await page.screenshot({path:`../../.tools/design-${role}-desktop.png`,fullPage:true});
  });
 }
@@ -64,18 +73,18 @@ const release = {
 };
 
 test("one download action starts one APK download and never opens a browser app", async ({page}) => {
+  test.setTimeout(120000);
   await mock(page);
   let files = 0;
   page.on("download", () => files++);
-  await page.route("**/downloads/mobile-release.json", r => r.fulfill({json:release}));
-  await page.route("**/downloads/SproutSync.apk", route => {
-    const head = route.request().method() === "HEAD";
-    return route.fulfill({status: 200, contentType:"application/vnd.android.package-archive",
-      headers:{"content-length":"4"}, body:head ? "" : "test"});
-  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const response = await page.request.get("/downloads/mobile-release.json");
+  expect(response.ok()).toBe(true);
+  const manifest = await response.json();
+  expect(manifest.channel).toBe("Internal Android build");
   await page.goto("/");
   await expect(page.getByText(/Open mobile app|Open the grower workspace|Where do you fit in|No signal|Cycle not reported/)).toHaveCount(0);
-  const action = page.getByRole("button", {name:"Download mobile app",exact:true});
+  const action = page.getByRole("link", {name:"Download mobile app",exact:true});
   await expect(action).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent("download", {timeout: 30000}),
@@ -83,11 +92,39 @@ test("one download action starts one APK download and never opens a browser app"
   ]);
   expect(download.suggestedFilename()).toBe("SproutSync.apk");
   expect(await download.failure()).toBeNull();
-  await expect(page).toHaveURL(/\/download$/);
-  await expect(page.getByRole("link",{name:"Download again"})).toBeVisible();
+  const hash = createHash("sha256");
+  const stream = createReadStream(await download.path());
+  for await (const chunk of stream) hash.update(chunk);
+  expect(stream.bytesRead).toBe(manifest.size_bytes);
+  expect(hash.digest("hex")).toBe(manifest.sha256);
+  await expect(page).toHaveURL("/");
   await page.reload();
-  await expect(page.getByRole("link",{name:"Download Android app"})).toBeVisible();
+  await expect(action).toBeVisible();
   expect(files).toBe(1);
+});
+
+test("mobile menu and public footer download directly without a metadata request", async ({page}) => {
+  await mock(page);
+  await page.setViewportSize({width: 375, height: 812});
+  const metadata: string[] = [];
+  page.on("request", request => {
+    if (request.url().endsWith("/mobile-release.json")) metadata.push(request.url());
+  });
+  await page.route("**/downloads/sproutsync-preview.apk", route => route.fulfill({
+    contentType: "application/vnd.android.package-archive", body: "test"
+  }));
+  await page.goto("/products");
+  await page.getByRole("button", {name:"Open menu"}).click();
+  for (const link of [
+    page.getByRole("navigation", {name:"Mobile"}).getByRole("link", {name:"Download mobile app"}),
+    page.getByRole("contentinfo").getByRole("link", {name:"Android download"}),
+  ]) {
+    const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
+    expect(file.suggestedFilename()).toBe("SproutSync.apk");
+    expect(await file.failure()).toBeNull();
+    await expect(page).toHaveURL(/\/products$/);
+  }
+  expect(metadata).toEqual([]);
 });
 
 test("old app bookmarks show the download page and recover from missing files", async ({ page }) => {
@@ -112,4 +149,23 @@ test("old app bookmarks show the download page and recover from missing files", 
   await page.getByRole("button",{name:"Workspace",exact:true}).click();
   await expect(page).toHaveURL(/\/workspace\/overview$/);
   await expect(page.getByRole("heading").first()).toBeVisible();
+});
+
+test("Android downloads work on hosts without HEAD but reject a web-page fallback", async ({ page }) => {
+  await mock(page);
+  let fallback = true;
+  await page.route("**/downloads/mobile-release.json", r => r.fulfill({ json: release }));
+  await page.route("**/downloads/SproutSync.apk", async route => {
+    if (route.request().method() === "HEAD") return route.fulfill({status: 405});
+    expect(route.request().headers().range).toBe("bytes=0-3");
+    if (fallback) return route.fulfill({ contentType: "text/html", body: "<html></html>" });
+    await route.fulfill({status: 206, headers: {"content-range":"bytes 0-3/4"},
+      body: Buffer.from([0x50, 0x4b, 3, 4])});
+  });
+  await page.goto("/download");
+  await expect(page.getByRole("alert")).toContainText("package is missing");
+  await expect(page.getByRole("link", {name:"Download Android app"})).toHaveCount(0);
+  fallback = false;
+  await page.getByRole("button", {name:"Try again"}).click();
+  await expect(page.getByRole("link", {name:"Download Android app"})).toBeVisible();
 });

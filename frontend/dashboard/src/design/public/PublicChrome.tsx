@@ -4,6 +4,17 @@ import { AnimatePresence, motion } from "motion/react";
 import { Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
 import { Button, Logo, Modal, cn } from "../components/kit";
+// Keep the native download in the original tap, including on mobile browsers
+// that require an active user gesture to save a file.
+export function AndroidDownloadLink({className, children, onClick}: {
+    className: string;
+    children: ReactNode;
+    onClick?: () => void;
+}) {
+    return <a href="/downloads/sproutsync-preview.apk" download="SproutSync.apk"
+              className={className} onClick={onClick}>{children}</a>;
+}
+
 /** Scrolls to the "How it works" section, from any public page. */
 export function goHow() {
     if (window.location.pathname === "/")
@@ -52,33 +63,10 @@ export function PublicHeader() {
             <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 transition hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>
-        <AnimatePresence>
-          {open && (
-            <>
-              <motion.button
-                type="button"
-                aria-label="Close menu"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.18 }}
-                onClick={() => setOpen(false)}
-                className="fixed inset-x-0 bottom-0 top-16 z-30 bg-forest-950/35 backdrop-blur-[2px] md:hidden"
-              />
-              <motion.nav
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className="relative z-40 space-y-1 border-t border-line bg-white px-4 py-3 shadow-xl md:hidden"
-                aria-label="Mobile"
-              >
-                {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-forest-900 transition active:bg-canvas hover:bg-canvas">{l.label}</button>)}
-                <button onClick={() => { setOpen(false); navigate("/download"); }} className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-forest-900 transition active:bg-canvas hover:bg-canvas">Download mobile app</button>
-              </motion.nav>
-            </>
-          )}
-        </AnimatePresence>
+        {open && (<nav className="border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
+            {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">{l.label}</button>)}
+            <AndroidDownloadLink onClick={() => setOpen(false)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</AndroidDownloadLink>
+          </nav>)}
       </header>
     </>);
 }
@@ -106,7 +94,11 @@ function FooterCol({ title, links }: {
 }) {
     return (<div>
       <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-sprout-300">{title}</p>
-      <ul className="mt-4 space-y-2.5">{links.map(([l, to]) => <li key={l}><button onClick={() => (typeof to === "string" ? navigate(to) : to())} className="text-sm text-forest-100 transition hover:text-white">{l}</button></li>)}</ul>
+      <ul className="mt-4 space-y-2.5">{links.map(([l, to]) => <li key={l}>
+        {to === "/download"
+          ? <AndroidDownloadLink className="text-sm text-forest-100 transition hover:text-white">{l}</AndroidDownloadLink>
+          : <button onClick={() => (typeof to === "string" ? navigate(to) : to())} className="text-sm text-forest-100 transition hover:text-white">{l}</button>}
+      </li>)}</ul>
     </div>);
 }
 export function PublicLayout({ children }: {

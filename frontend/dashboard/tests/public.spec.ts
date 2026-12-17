@@ -16,11 +16,15 @@ async function directory(page: Page, data: unknown = [sample], status = 200) {
     return route.fulfill({ status: details || listing ? status : 200, json: details && Array.isArray(data) ? data.find((row) => row.id === target) ?? null : listing ? data : {} });
   });
 }
-test("public home exposes all four roles and local nonempty images", async ({ page }) => {
+test("public home offers Android download and public entry points with local nonempty images", async ({ page }) => {
   await directory(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Fresh sprouts, grown on schedule." })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Administrator console",exact:true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download mobile app", exact: true })).toBeVisible();
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(footer.getByRole("button", { name: "Create account", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Administrator console", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Browse fresh sprouts", exact: true }).first()).toBeVisible();
   if (process.env.SPROUTSYNC_TEST_BUILD === "1") {
     const scripts = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => entry.name));

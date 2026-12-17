@@ -4,7 +4,7 @@ import 'field_data.dart';
 /// Shared, purpose-based colors for daylight use on the growing floor.
 abstract final class FieldColors {
   /// Primary action and brand.
-  static const forest = Color(0xFF126744);
+  static const forest = Color(0xFF007B5A);
 
   /// Page background.
   static const canvas = Color(0xFFF3F5EF);
@@ -25,7 +25,7 @@ abstract final class FieldColors {
   static const ink = Color(0xFF0E2A20);
 
   /// Highlight on the dark mobile navigation.
-  static const lime = Color(0xFFD4F27A);
+  static const lime = Color(0xFFD5F579);
 
   /// Secondary text with readable contrast on light surfaces.
   static const muted = Color(0xFF52665B);
@@ -137,6 +137,7 @@ class ChamberCard extends StatelessWidget {
       required this.device,
       this.reading,
       this.onTap,
+      this.showConditions = false,
       this.sourceUnavailable = false});
 
   /// Registered device identity.
@@ -150,6 +151,9 @@ class ChamberCard extends StatelessWidget {
 
   /// Last read could not be refreshed.
   final bool sourceUnavailable;
+
+  /// Expand each sensor on Machine, keeping Home compact.
+  final bool showConditions;
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -190,8 +194,109 @@ class ChamberCard extends StatelessWidget {
     String metric(String key, String suffix) => !off && reading?[key] is num
         ? '${(reading![key] as num).toStringAsFixed(1)}$suffix'
         : '—';
+    if (showConditions) {
+      final measurements = [
+        ('Air warmth', 'temperature_c', '°C', Icons.thermostat_outlined),
+        ('Air moisture', 'humidity_percent', '%', Icons.water_drop_outlined),
+        (
+          'Water temperature',
+          'water_temperature_c',
+          '°C',
+          Icons.waves_outlined
+        ),
+        ('Light', 'light_lux', ' lx', Icons.light_mode_outlined),
+        ('Clean water', 'water_level_percent', '%', Icons.water_outlined),
+        ('Used water', 'wastewater_level_percent', '%', Icons.opacity_outlined),
+      ];
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Card(
+            color: FieldColors.ink,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Row(children: [
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            const Text('MACHINE HEALTH',
+                                style: TextStyle(
+                                    color: FieldColors.lime,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11,
+                                    letterSpacing: 1.2)),
+                            const SizedBox(height: 6),
+                            Text('${device["name"] ?? "Chamber"}',
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 19)),
+                            Text(status,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600)),
+                            if (reading != null)
+                              Text(
+                                  '$readingLabel · ${readingAge(reading!["recorded_at"], now)}',
+                                  style: const TextStyle(
+                                      color: Color(0xffdaebde), fontSize: 12))
+                          ])),
+                      const Icon(Icons.chevron_right, color: Colors.white)
+                    ])))),
+        const SizedBox(height: 12),
+        const Text('Conditions',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        if (reading == null || off)
+          Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(off
+                  ? 'The controller is off. No live measurements.'
+                  : 'No sensor readings available.'))
+        else ...[
+          if (!fresh)
+            const Text(
+                'Check the chamber before acting. Readings may be outdated.',
+                style: TextStyle(color: FieldColors.amber)),
+          for (int i = 0; i < measurements.length; i += 2)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final item in measurements.skip(i).take(2))
+                Expanded(
+                    child: Card(
+                        margin: const EdgeInsets.fromLTRB(2, 6, 2, 2),
+                        child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    Icon(item.$4,
+                                        size: 18, color: FieldColors.water),
+                                    const SizedBox(width: 5),
+                                    Expanded(
+                                        child: Text(item.$1,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 12)))
+                                  ]),
+                                  const SizedBox(height: 8),
+                                  Text(metric(item.$2, item.$3),
+                                      style: const TextStyle(
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w800)),
+                                  if (reading![item.$2] is! num)
+                                    const Text('No reading',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: FieldColors.muted))
+                                ]))))
+            ])
+        ]
+      ]);
+    }
     return Card(
-        color: const Color(0xFFF0F6EE),
+        color: Colors.white,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
             onTap: onTap,
@@ -365,20 +470,23 @@ ThemeData fieldTheme() {
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+      enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xffdce5df))),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 48),
         shape: const StadiumBorder(),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 48),
         shape: const StadiumBorder(),
       ),
     ),
@@ -450,7 +558,7 @@ class FieldNav extends StatelessWidget {
                                           ? 0
                                           : 180),
                               padding: const EdgeInsets.symmetric(
-                                  vertical: 9, horizontal: 3),
+                                  vertical: 7, horizontal: 3),
                               decoration: BoxDecoration(
                                   color: index == i
                                       ? FieldColors.lime
