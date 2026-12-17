@@ -5,7 +5,7 @@ import { navigate } from "../lib/hooks";
 import { useStore, publicListings } from "../lib/store";
 import { FAQ } from "../lib/core";
 import { Badge, Button, CHAMBER_IMG, cn } from "../components/kit";
-import marketPhoto from "../../assets/brand/market-handoff.jpg";
+import marketPhoto from "../../assets/brand/market-handoff.webp";
 import { AndroidDownloadLink, PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
