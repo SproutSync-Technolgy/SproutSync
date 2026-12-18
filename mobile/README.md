@@ -21,6 +21,27 @@ as an operator, submit an independent assessment as an evaluator, and respond to
 alerts. Historical reports, exports, access management, and detailed planning stay
 on the web instead of being duplicated on a smaller screen.
 
+### Staff registration
+
+Choose **I grow or check sprouts** and **Create an account**. The same action is
+available from sign-in. Select Grower or Quality checker and enter contact and
+workspace details. Review the summary before requesting a code.
+
+| Applicant | Required proof | Verification |
+| --- | --- | --- |
+| Grower | Farm and controller serial in ESP32-SS-YYYY-NNN format | SMS to the Philippine mobile number |
+| Quality checker | Institution and accreditation or faculty ID | Email to the account address |
+
+The app calls `POST /api/v1/auth/register` and uses the returned challenge for
+`/api/v1/auth/verify/{sms|email}/{send|confirm}`. The code and registration
+token stay in memory. Keep the app open when checking your messages. If Android
+ends the registration session before confirmation, restart signup. Verification
+allows sign-in to check the application. Approval is separate. Only approved
+growers and evaluators can open the mobile workspaces. Administrators use the
+web console.
+
+### Field tasks
+
 The app provides email/password and Google sign-in plus prefilled profile
 confirmation. Operators can find batches by search or scan, update stage/notes,
 record maintenance against a chamber, and acknowledge or resolve alerts. Equipment
@@ -39,7 +60,7 @@ cache, automatic pump control or background push delivery.
 
 Read the [mobile experience guide](../docs/mobile-experience.md) for the screen
 purposes, color palette, supported features, design references and realistic
-roadmap. Version 0.2.0 introduces the field navigation and workflow redesign.
+roadmap.
 
 ## Run and validate
 
@@ -59,7 +80,8 @@ The ignored `config.local.json` file should contain only the public client value
 ```json
 {
   "SUPABASE_URL": "https://your-project.supabase.co",
-  "SUPABASE_ANON_KEY": "your-public-client-key"
+  "SUPABASE_ANON_KEY": "your-public-client-key",
+  "SPROUTSYNC_API_URL": "https://your-api-host.example"
 }
 ```
 
@@ -72,6 +94,7 @@ From the repository root, after configuring `.env` and Android/Java tooling:
 
 ```powershell
 backend/api/.venv/Scripts/python.exe scripts/build_mobile.py
+backend/api/.venv/Scripts/python.exe scripts/build_mobile.py --arm64
 ```
 
 The helper reads only the public Supabase values into a temporary build definition,
@@ -81,6 +104,9 @@ and SHA-256 checksum. The native libraries are compressed in the APK. Android ex
 libraries at installation. Commit the release APK and manifest together.
 The dashboard build checks the packaged file against the manifest. USB-only
 builds go into `.tools/usb-downloads`, separate from the deployable files.
+The second command makes a smaller ARM64-only package in `.tools/arm64-downloads`.
+Keep the universal artifact for older ARM phones and x86-64 emulators. Both
+builds require the trusted HTTPS API origin and the same public Supabase project.
 
 This is a development preview using Android's development signing certificate,
 not a Play Store release. It targets Android 7.0+ on ARM, ARM64 and x86-64 devices. The build keeps
@@ -126,12 +152,10 @@ be `io.sproutsync.app://login-callback/`. For Auth versions with opaque state it
 uses `DATABASE_URL` locally for a read-only lookup of its own flow; database
 credentials never go in the APK. It does not change hosted Auth settings.
 
-The app uses the system browser on native platforms and a single callback helper
-for OAuth, signup, resends, inbox verification and recovery. Regression tests
-check that native callbacks cannot inherit localhost and match Android/iOS
-registrations. Changing the allowlist alone also fixes this redirect in the older
-APK; version 0.1.1 additionally fixes email-link return paths and browser errors.
+The app uses the system browser for Google sign-in. The native callback also
+handles provider verification and password recovery. Password registration
+uses the role-specific API challenges described above.
 
-Database sample records are labelled and shared through RLS. Wi-Fi provisioning
+Mobile workspaces filter sample records. Wi-Fi provisioning
 and physical irrigation remain controller responsibilities. Native push delivery
 and offline telemetry caching are separate hardware/platform integration work.

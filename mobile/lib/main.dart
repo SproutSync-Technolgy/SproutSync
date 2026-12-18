@@ -7,6 +7,7 @@ import 'entry_views.dart';
 import 'startup.dart';
 import 'workflow_api.dart';
 import 'onboarding.dart';
+import 'registration.dart';
 import 'auth_redirect.dart';
 import 'field_widgets.dart';
 
@@ -212,7 +213,28 @@ class _SessionGateState extends State<SessionGate> {
                       ])))));
     }
     if (profile == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(body: SafeArea(child: FieldLoading()));
+    }
+    if (['admin', 'superadmin'].contains(profile!['role'])) {
+      return Scaffold(
+          body: SafeArea(
+              child: Center(
+                  child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.admin_panel_settings_outlined,
+                            size: 48, color: FieldColors.forest),
+                        const SizedBox(height: 16),
+                        const Text('Use the admin console', style: entryTitle),
+                        const SizedBox(height: 12),
+                        const Text(
+                            'Administrator accounts use the web console. Sign out to use a grower or quality checker account here.'),
+                        const SizedBox(height: 20),
+                        FilledButton(
+                            onPressed: () =>
+                                client.auth.signOut(scope: SignOutScope.local),
+                            child: const Text('Sign out'))
+                      ])))));
     }
     if (profile!['profile_complete'] != true &&
         profile!['registration_provider'] == 'google' &&
@@ -227,9 +249,8 @@ class _SessionGateState extends State<SessionGate> {
     if (profile!['role'] == 'pending' && profile!['is_active'] == true) {
       return _Application(onRefresh: loadProfile);
     }
-    if (!['operator', 'admin', 'superadmin', 'evaluator']
-            .contains(profile!['role']) ||
-        profile!['is_active'] == false) {
+    if (!['operator', 'evaluator'].contains(profile!['role']) ||
+        profile!['is_active'] != true) {
       return Scaffold(
           body: SafeArea(
               child: Center(
@@ -244,7 +265,7 @@ class _SessionGateState extends State<SessionGate> {
                                 fontSize: 24, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 12),
                         const Text(
-                            'Ask your operator or administrator to activate your account and confirm your role. Shared records appear after access is granted.',
+                            'Ask your administrator to confirm that your account is active and your role is approved.',
                             textAlign: TextAlign.center),
                         const SizedBox(height: 20),
                         FilledButton(
@@ -329,7 +350,7 @@ class _MobileAuthState extends State<MobileAuth> {
   }
 
   Future<void> submit() async {
-    if (!form.currentState!.validate()) return;
+    if (busy || !form.currentState!.validate()) return;
     setState(() {
       busy = true;
       error = null;
@@ -339,24 +360,14 @@ class _MobileAuthState extends State<MobileAuth> {
       if (step == 'login') {
         await client.auth
             .signInWithPassword(email: address, password: password.text);
-      } else if (step == 'register') {
-        await client.auth.signUp(
-            data: entryRole == null ? null : {"requested_role": entryRole},
-            email: address,
-            password: password.text,
-            emailRedirectTo: authCallbackUrl());
-        if (mounted) {
-          setState(() => step = 'verify');
-          password.clear();
-          confirmation.clear();
-          startCooldown();
-        }
-      } else if (step == 'verify' || step == 'recovery') {
+      } else if (step == 'recovery') {
         await client.auth.verifyOTP(
-            email: address,
-            token: code.text.trim(),
-            type: step == 'verify' ? OtpType.signup : OtpType.recovery);
-        if (mounted && step == 'recovery') setState(() => step = 'password');
+            email: address, token: code.text.trim(), type: OtpType.recovery);
+        if (mounted) {
+          timer?.cancel();
+          code.clear();
+          setState(() => step = 'password');
+        }
       } else if (step == 'reset') {
         await client.auth
             .resetPasswordForEmail(address, redirectTo: authCallbackUrl());
@@ -381,15 +392,8 @@ class _MobileAuthState extends State<MobileAuth> {
       error = null;
     });
     try {
-      if (step == 'verify') {
-        await client.auth.resend(
-            type: OtpType.signup,
-            email: email.text.trim(),
-            emailRedirectTo: authCallbackUrl());
-      } else {
-        await client.auth.resetPasswordForEmail(email.text.trim(),
-            redirectTo: authCallbackUrl());
-      }
+      await client.auth.resetPasswordForEmail(email.text.trim(),
+          redirectTo: authCallbackUrl());
       if (mounted) startCooldown();
     } catch (e) {
       if (mounted) setState(() => error = readableError(e));
@@ -420,6 +424,9 @@ class _MobileAuthState extends State<MobileAuth> {
 
   void enter(String next) {
     if (busy) return;
+    FocusScope.of(context).unfocus();
+    timer?.cancel();
+    cooldown = 0;
     final address = email.text;
     form.currentState?.reset();
     email.text = address;
@@ -445,6 +452,16 @@ class _MobileAuthState extends State<MobileAuth> {
 
   @override
   Widget build(BuildContext context) {
+    if (step == 'register') {
+      return StaffRegistration(
+          initialRole: entryRole,
+          initialEmail: email.text.trim(),
+          onExit: (address, role) {
+            entryRole = role;
+            enter('login');
+            email.text = address;
+          });
+    }
     if (browsing) {
       return BuyerDirectory(
           onExit: () => setState(() => browsing = false),
@@ -465,20 +482,27 @@ class _MobileAuthState extends State<MobileAuth> {
         onPopInvokedWithResult: (popped, _) {
           if (!popped && canGoBack) back();
         },
-        child: choices
-            ? EntryChoices(
-                roles: step == 'roles',
-                onBack: back,
-                onSelect: (next) => enter(next == 'staff' ? 'roles' : next))
-            : credentials(context, canGoBack ? back : null));
+        child: TweenAnimationBuilder<double>(
+            key: ValueKey(step),
+            tween: Tween(begin: 0, end: 1),
+            duration: Duration(
+                milliseconds:
+                    MediaQuery.disableAnimationsOf(context) ? 0 : 180),
+            curve: Curves.easeOut,
+            builder: (context, t, child) => Transform.translate(
+                offset: Offset(12 * (1 - t), 0), child: child),
+            child: choices
+                ? EntryChoices(
+                    roles: step == 'roles',
+                    onBack: back,
+                    onSelect: (next) => enter(next == 'staff' ? 'roles' : next))
+                : credentials(context, canGoBack ? back : null)));
   }
 
   Widget credentials(BuildContext context, VoidCallback? back) {
-    final verify = step == 'verify' || step == 'recovery';
+    final verify = step == 'recovery';
     final title = {
       'login': 'Welcome back',
-      'register': 'Create account',
-      'verify': 'Verify your email',
       'reset': 'Reset password',
       'recovery': 'Verify reset code',
       'password': 'New password'
@@ -582,8 +606,6 @@ class _MobileAuthState extends State<MobileAuth> {
                                         verify
                                             ? 'Open the link sent to ${email.text}. If the email contains a code, enter it here.'
                                             : switch (step) {
-                                                'register' =>
-                                                  'Use your email to request workspace access.',
                                                 'reset' =>
                                                   'Enter your email to reset your password.',
                                                 _ =>
@@ -623,8 +645,7 @@ class _MobileAuthState extends State<MobileAuth> {
                                                 .hasMatch(v ?? '')
                                             ? null
                                             : 'Enter the code from your email'),
-                                  if (['login', 'register', 'password']
-                                      .contains(step)) ...[
+                                  if (['login', 'password'].contains(step)) ...[
                                     const SizedBox(height: 16),
                                     TextFormField(
                                         controller: password,
@@ -642,10 +663,16 @@ class _MobileAuthState extends State<MobileAuth> {
                                                 icon: Icon(showPassword
                                                     ? Icons.visibility_off
                                                     : Icons.visibility))),
-                                        validator: (v) => (v?.length ?? 0) >=
-                                                (step == 'login' ? 1 : 8)
-                                            ? null
-                                            : 'Use at least 8 characters'),
+                                        autofillHints: [
+                                          step == 'login'
+                                              ? AutofillHints.password
+                                              : AutofillHints.newPassword
+                                        ],
+                                        validator: (v) => step == 'login'
+                                            ? ((v ?? '').isEmpty
+                                                ? 'Enter your password.'
+                                                : null)
+                                            : passwordError(v ?? '')),
                                     if (step != 'login') ...[
                                       const SizedBox(height: 16),
                                       TextFormField(
@@ -665,10 +692,7 @@ class _MobileAuthState extends State<MobileAuth> {
                                         child: TextButton(
                                             onPressed: busy
                                                 ? null
-                                                : () => setState(() {
-                                                      step = 'reset';
-                                                      error = null;
-                                                    }),
+                                                : () => enter('reset'),
                                             child: const Text(
                                                 'Forgot password?'))),
                                   if (error != null)
@@ -688,7 +712,7 @@ class _MobileAuthState extends State<MobileAuth> {
                                           child: Text(busy
                                               ? 'Please wait…'
                                               : verify
-                                                  ? 'Verify email'
+                                                  ? 'Verify code'
                                                   : step == 'password'
                                                       ? 'Save password'
                                                       : step == 'login'
@@ -704,8 +728,7 @@ class _MobileAuthState extends State<MobileAuth> {
                                         child: Text(cooldown > 0
                                             ? 'Resend in ${cooldown}s'
                                             : 'Resend code')),
-                                  if (step == 'login' ||
-                                      step == 'register') ...[
+                                  if (step == 'login') ...[
                                     const Padding(
                                         padding:
                                             EdgeInsets.symmetric(vertical: 18),
@@ -720,18 +743,10 @@ class _MobileAuthState extends State<MobileAuth> {
                                     TextButton(
                                         onPressed: busy
                                             ? null
-                                            : () => setState(() {
-                                                  step = step == 'login'
-                                                      ? 'register'
-                                                      : 'login';
-                                                  error = null;
-                                                }),
-                                        child: Text(step == 'login'
-                                            ? 'Create an account'
-                                            : 'Already have an account? Sign in'))
+                                            : () => enter('register'),
+                                        child: const Text('Create an account'))
                                   ],
-                                  if (!['login', 'register', 'password']
-                                      .contains(step))
+                                  if (!['login', 'password'].contains(step))
                                     TextButton(
                                         onPressed: busy
                                             ? null
@@ -1031,7 +1046,12 @@ class _ApplicationState extends State<_Application> {
     try {
       if (submit) await api.act('applyForRole', [role, proof, city]);
       final data = await api.load();
-      if (mounted) setState(() => current = data['applications']?.firstOrNull);
+      if (mounted) {
+        setState(() {
+          current = data['applications']?.firstOrNull;
+          if (current?['role'] == 'evaluator') role = 'evaluator';
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => problem = readableError(e));
     } finally {
@@ -1043,8 +1063,9 @@ class _ApplicationState extends State<_Application> {
   Widget build(BuildContext context) => Scaffold(
           body: SafeArea(
               child: ListView(padding: const EdgeInsets.all(24), children: [
-        Text('Workspace access',
-            style: Theme.of(context).textTheme.headlineMedium),
+        const Text('YOUR ACCOUNT', style: entryLabel),
+        const SizedBox(height: 6),
+        const Text('Workspace access', style: entryTitle),
         const SizedBox(height: 18),
         if (busy) const LinearProgressIndicator(),
         if (problem.isNotEmpty)
@@ -1053,12 +1074,12 @@ class _ApplicationState extends State<_Application> {
               message: problem,
               warning: true,
               onRetry: refresh),
-        if (current?['status'] == 'pending')
+        if (!busy && current?['status'] == 'pending')
           const FieldNotice(
               title: 'Under review',
               message:
                   'Your request has been saved. An administrator will review it.')
-        else if (api.configured) ...[
+        else if (!busy && problem.isEmpty && api.configured) ...[
           if (current?['status'] == 'rejected')
             Text('Review feedback · ${current?["reason"]}'),
           DropdownButtonFormField<String>(
@@ -1083,7 +1104,9 @@ class _ApplicationState extends State<_Application> {
               decoration: const InputDecoration(labelText: 'City'),
               onChanged: (v) => setState(() => city = v.trim())),
           FilledButton(
-              onPressed: busy || proof.length < 4 || city.isEmpty
+              onPressed: busy ||
+                      staffProofError(role, proof) != null ||
+                      city.length < 2
                   ? null
                   : () => refresh(submit: true),
               child: const Text('Submit for review'))

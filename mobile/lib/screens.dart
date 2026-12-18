@@ -70,18 +70,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
               : notificationPreferences['alerts_enabled'] == true))
       .length;
   bool get operator => widget.profile['role'] == 'operator';
-  bool get admin => ['admin', 'superadmin'].contains(widget.profile['role']);
   bool get evaluator => widget.profile['role'] == 'evaluator';
-  String get roleLabel => admin
-      ? 'Administrator'
-      : operator
-          ? 'Grower'
-          : 'Evaluator';
-  String get rolePurpose => admin
-      ? 'Check chamber health and shared records here. Register equipment and manage account access in the web workspace.'
-      : operator
-          ? 'Run production and record human actions. Live sensing and safety interlocks remain with the chamber controller.'
-          : 'Review shared evidence independently. Your assessment never replaces a machine reading; document a mismatch for follow-up.';
+  String get roleLabel => operator ? 'Grower' : 'Evaluator';
+  String get rolePurpose => operator
+      ? 'Run production and record human actions. Live sensing and safety interlocks remain with the chamber controller.'
+      : 'Review shared evidence independently. Your assessment never replaces a machine reading; document a mismatch for follow-up.';
   List<Record> get alerts => data['alerts']!;
   List<Record> get batches => data['batches']!;
   @override
@@ -93,7 +86,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         debounce ??= Timer(const Duration(seconds: 5), () {
           debounce = null;
-          unawaited(refresh());
+          if (mounted &&
+              WidgetsBinding.instance.lifecycleState ==
+                  AppLifecycleState.resumed) {
+            unawaited(refresh());
+          }
         });
       }
     });
@@ -107,7 +104,12 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(refresh());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(refresh());
+    } else {
+      debounce?.cancel();
+      debounce = null;
+    }
   }
 
   @override
@@ -915,37 +917,6 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         : name[0].toUpperCase() + name.substring(1).toLowerCase();
   }
 
-  Future<void> reviewApplication(Record a) async {
-    final decision = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                title: const Text('Review staff access'),
-                content: Text(
-                    'Account ${a["userId"]} · ${a["role"]}\\n${a["org"] ?? ""} · ${a["city"]}\\nProof: ${a["proof"]}\\nVerify these details before granting access.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel')),
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, 'rejected'),
-                      child: const Text('Reject')),
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx, 'approved'),
-                      child: const Text('Approve access'))
-                ]));
-    if (decision == null || !mounted) return;
-    if (decision == 'approved') {
-      await execute(
-          'reviewApplication', [a['id'], decision], 'Access approved.');
-    } else {
-      await edit(
-          'Reject application',
-          const [InputField('reason', 'Reason for applicant', maxLength: 1000)],
-          'reviewApplication',
-          (v) => [a['id'], decision, v['reason']]);
-    }
-  }
-
   bool history = false;
   int traySection = 0;
 
@@ -1029,12 +1000,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                           color: FieldColors.lime,
                           fontSize: 12,
                           fontWeight: FontWeight.w700)),
-                  Text(
-                      evaluator
-                          ? 'Quality checks'
-                          : admin
-                              ? 'Chamber fleet'
-                              : 'Your chamber today',
+                  Text(evaluator ? 'Quality checks' : 'Your chamber today',
                       style: const TextStyle(
                           fontFamily: 'Fraunces',
                           fontSize: 25,
@@ -1216,20 +1182,6 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                 ],
                                 'Marked as read.'))))
         ]),
-      if (admin && canWrite)
-        section('Awaiting review', [
-          if (!(data['workflow_applications'] ?? [])
-              .any((a) => a['status'] == 'pending'))
-            empty('No pending applications.'),
-          for (final a in data['workflow_applications'] ?? <Record>[])
-            if (a['status'] == 'pending')
-              Card(
-                  child: ListTile(
-                      title: Text('${a["role"]} · ${a["org"] ?? ""}'),
-                      subtitle: Text('${a["city"]} · ${a["proof"]}'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => reviewApplication(a)))
-        ]),
       if (!evaluator) ...[
         if (openAlerts.isNotEmpty)
           section('Needs attention',
@@ -1280,7 +1232,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                         color: FieldColors.water),
                     title: Text(deviceName(schedules.first['device_id'])),
                     subtitle: Text(
-                        '${displayDate(schedules.first['next_run_at'])} · ${schedules.first['duration_seconds']} seconds${schedules.first['is_demo'] == true ? ' · Sample' : ''}'))),
+                        '${displayDate(schedules.first['next_run_at'])} · ${schedules.first['duration_seconds']} seconds'))),
           const SizedBox(height: 6),
           const Text(
               'Local phone time. A saved plan does not confirm pump execution.',
@@ -1662,16 +1614,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                     Text(
                         [
                           'SproutSync',
-                          evaluator
-                              ? 'Requests'
-                              : admin
-                                  ? 'Batches'
-                                  : 'Trays',
-                          evaluator
-                              ? 'Conditions'
-                              : admin
-                                  ? 'Fleet'
-                                  : 'Machine',
+                          evaluator ? 'Requests' : 'Trays',
+                          evaluator ? 'Conditions' : 'Machine',
                           'Account'
                         ][tab],
                         overflow: TextOverflow.ellipsis,
@@ -1754,19 +1698,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
           items: [
             ('Home', Icons.home_outlined),
             (
-              evaluator
-                  ? 'Requests'
-                  : admin
-                      ? 'Batches'
-                      : 'Trays',
+              evaluator ? 'Requests' : 'Trays',
               evaluator ? Icons.fact_check_outlined : Icons.layers_outlined
             ),
             (
-              evaluator
-                  ? 'Conditions'
-                  : admin
-                      ? 'Fleet'
-                      : 'Machine',
+              evaluator ? 'Conditions' : 'Machine',
               evaluator ? Icons.thermostat_outlined : Icons.memory
             ),
             ('Account', Icons.person_outline)

@@ -7,6 +7,13 @@ import 'field_data.dart';
 import 'entry_views.dart';
 import 'workflow_api.dart';
 
+// Keep a small set of decode sizes so a scrolling list reuses each photo.
+int _photoWidth(BuildContext context, {bool thumbnail = false}) {
+  final ratio = MediaQuery.devicePixelRatioOf(context);
+  if (thumbnail) return ratio <= 2 ? 160 : 240;
+  return ratio <= 2 ? 720 : 1080;
+}
+
 const _photos = {
   'market': 'market-handoff.jpg',
   'harvest': 'sprouts-harvest-bowl.jpg',
@@ -108,7 +115,7 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
     final slide = _slides[step];
     final last = step == _slides.length - 1;
     final duration = Duration(
-        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 320);
+        milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180);
     return Scaffold(
       body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
         final photoHeight = ((constraints.maxWidth - 24) * 1.075)
@@ -144,11 +151,13 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
                                                 opacity: animation,
                                                 child: ScaleTransition(
                                                     scale: Tween<double>(
-                                                            begin: 1.04, end: 1)
+                                                            begin: 1.015,
+                                                            end: 1)
                                                         .animate(animation),
                                                     child: child)),
                                         child: Image.asset(
                                             'assets/${_photos[slide.$1]}',
+                                            cacheWidth: _photoWidth(context),
                                             key: ValueKey(step),
                                             fit: BoxFit.cover,
                                             excludeFromSemantics: true)),
@@ -288,7 +297,7 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   int tab = 0;
   List<FieldRecord> stores = [];
   Set<String> saved = {};
-  bool loading = true, more = false, failed = false, writing = false;
+  bool loading = false, more = false, failed = false, writing = false;
   String query = '';
   final search = TextEditingController();
   @override
@@ -310,6 +319,7 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   }
 
   Future<void> load({bool append = false}) async {
+    if (loading) return;
     setState(() {
       loading = true;
       failed = false;
@@ -409,6 +419,7 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                       borderRadius: BorderRadius.circular(24),
                       child: Image.asset(
                           'assets/${_photos[store["photo_key"]]}',
+                          cacheWidth: _photoWidth(ctx),
                           height: 190,
                           fit: BoxFit.cover)),
                   const SizedBox(height: 18),
@@ -619,6 +630,7 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   Widget listing(FieldRecord row, bool feature) {
     final image = Image.asset('assets/${_photos[row['photo_key']]}',
         fit: BoxFit.cover,
+        cacheWidth: _photoWidth(context, thumbnail: !feature),
         width: feature ? double.infinity : 76,
         height: feature ? 200 : 76);
     final tags = Wrap(spacing: 5, runSpacing: 4, children: [
@@ -827,188 +839,229 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                 bottom: false,
                 child: RefreshIndicator(
                     onRefresh: () => load(),
-                    child: ListView(
+                    child: CustomScrollView(
                         key: PageStorageKey('market-$tab'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          if (tab == 0) header(),
-                          Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                              child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (tab == 0) ...[
-                                      Row(children: [
-                                        const Expanded(
-                                            child: Text('Growers near you',
-                                                style: TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight:
-                                                        FontWeight.w800))),
-                                        TextButton(
-                                            onPressed: () => pick(1),
-                                            child: const Text('See all'))
-                                      ]),
-                                      filters(
-                                          ['All', 'In stock', 'Top rated'],
-                                          homeFilter,
-                                          (v) =>
-                                              setState(() => homeFilter = v)),
-                                    ] else ...[
-                                      Text(
-                                          [
-                                            '',
-                                            'Search',
-                                            'Saved',
-                                            'Account'
-                                          ][tab],
-                                          style: const TextStyle(
-                                              fontSize: 19,
-                                              fontWeight: FontWeight.w800)),
-                                      Text(
-                                          [
-                                            '',
-                                            'Approved growers only',
-                                            'Kept on this phone only',
-                                            'Guest browsing'
-                                          ][tab],
-                                          style: const TextStyle(
-                                              fontSize: 12,
-                                              color: FieldColors.muted)),
-                                      const SizedBox(height: 16)
-                                    ],
-                                    if (account) ...[
-                                      Card(
-                                          child: ListTile(
-                                              leading: const Icon(
-                                                  Icons.person_outline),
-                                              title: const Text(
-                                                  'Browsing as a guest'),
-                                              subtitle: const Text(
-                                                  'Save growers on this phone without an account.'))),
-                                      ListTile(
-                                          leading: const Icon(
-                                              Icons.favorite_outline),
-                                          title: const Text('Saved growers'),
-                                          trailing: Text('${saved.length}'),
-                                          onTap: () => pick(2)),
-                                      ListTile(
-                                          leading:
-                                              const Icon(Icons.help_outline),
-                                          title: const Text('Buying help'),
-                                          onTap: buyingHelp),
-                                      ListTile(
-                                          leading: const Icon(Icons.arrow_back),
-                                          title: const Text(
-                                              'Leave guest browsing'),
-                                          onTap: widget.onExit),
-                                      const SizedBox(height: 12),
-                                      FilledButton(
-                                          onPressed:
-                                              widget.onSignIn ?? widget.onExit,
-                                          child: const Text('Staff sign in'))
-                                    ] else ...[
-                                      if (tab == 1) ...[
-                                        TextField(
-                                            controller: search,
-                                            onChanged: (v) =>
-                                                setState(() => query = v),
-                                            decoration: InputDecoration(
-                                                prefixIcon:
-                                                    const Icon(Icons.search),
-                                                hintText: 'Grower, city or ID',
-                                                suffixIcon: query.isEmpty
-                                                    ? null
-                                                    : IconButton(
-                                                        tooltip: 'Clear search',
-                                                        onPressed: () {
-                                                          search.clear();
-                                                          setState(
-                                                              () => query = '');
-                                                        },
-                                                        icon: const Icon(
-                                                            Icons.close)))),
-                                        filters([
-                                          'All',
-                                          'Available',
-                                          'Limited',
-                                          'Sold out'
-                                        ], stock,
-                                            (v) => setState(() => stock = v)),
-                                        Row(children: [
-                                          select('City', city, ['', ...cities],
-                                              (v) => setState(() => city = v)),
-                                          const SizedBox(width: 8),
-                                          select(
-                                              'Order',
-                                              order,
-                                              [
-                                                'Top rated',
-                                                'Lowest price',
-                                                'Next harvest'
-                                              ],
-                                              (v) => setState(() => order = v))
-                                        ]),
-                                        const SizedBox(height: 10),
-                                        if (!loading && !failed)
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          if (tab == 0) SliverToBoxAdapter(child: header()),
+                          SliverToBoxAdapter(
+                              child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (tab == 0) ...[
+                                          Row(children: [
+                                            const Expanded(
+                                                child: Text('Growers near you',
+                                                    style: TextStyle(
+                                                        fontSize: 16,
+                                                        fontWeight:
+                                                            FontWeight.w800))),
+                                            TextButton(
+                                                onPressed: () => pick(1),
+                                                child: const Text('See all'))
+                                          ]),
+                                          filters(
+                                              ['All', 'In stock', 'Top rated'],
+                                              homeFilter,
+                                              (v) => setState(
+                                                  () => homeFilter = v)),
+                                        ] else ...[
                                           Text(
-                                              '${rows.length} ${rows.length == 1 ? "grower" : "growers"} found',
+                                              [
+                                                '',
+                                                'Search',
+                                                'Saved',
+                                                'Account'
+                                              ][tab],
+                                              style: const TextStyle(
+                                                  fontSize: 19,
+                                                  fontWeight: FontWeight.w800)),
+                                          Text(
+                                              [
+                                                '',
+                                                'Approved growers only',
+                                                'Kept on this phone only',
+                                                'Guest browsing'
+                                              ][tab],
                                               style: const TextStyle(
                                                   fontSize: 12,
-                                                  color: FieldColors.muted))
-                                      ],
-                                      if (loading)
-                                        const LinearProgressIndicator(),
-                                      if (failed)
-                                        Card(
-                                            child: ListTile(
-                                                title: const Text(
-                                                    'Cannot refresh growers'),
-                                                subtitle: Text(stores.isEmpty
-                                                    ? 'Check your connection and try again.'
-                                                    : 'Showing previously loaded listings.'),
-                                                trailing: IconButton(
-                                                    tooltip: 'Refresh growers',
-                                                    onPressed: () => load(),
-                                                    icon: const Icon(
-                                                        Icons.refresh)))),
-                                      if (!failed &&
-                                          !loading &&
-                                          rows.isEmpty) ...[
-                                        const SizedBox(height: 18),
-                                        FieldNotice(
-                                            title: empty,
-                                            message: tab == 2
-                                                ? 'Tap the heart on a grower to keep them here.'
-                                                : 'Try a different search or check back later.'),
-                                        if (tab != 0)
-                                          TextButton(
-                                              onPressed: () => pick(0),
+                                                  color: FieldColors.muted)),
+                                          const SizedBox(height: 16)
+                                        ],
+                                        if (account) ...[
+                                          Card(
+                                              child: ListTile(
+                                                  leading: const Icon(
+                                                      Icons.person_outline),
+                                                  title: const Text(
+                                                      'Browsing as a guest'),
+                                                  subtitle: const Text(
+                                                      'Save growers on this phone without an account.'))),
+                                          ListTile(
+                                              leading: const Icon(
+                                                  Icons.favorite_outline),
+                                              title:
+                                                  const Text('Saved growers'),
+                                              trailing: Text('${saved.length}'),
+                                              onTap: () => pick(2)),
+                                          ListTile(
+                                              leading: const Icon(
+                                                  Icons.help_outline),
+                                              title: const Text('Buying help'),
+                                              onTap: buyingHelp),
+                                          ListTile(
+                                              leading:
+                                                  const Icon(Icons.arrow_back),
+                                              title: const Text(
+                                                  'Leave guest browsing'),
+                                              onTap: widget.onExit),
+                                          const SizedBox(height: 12),
+                                          FilledButton(
+                                              onPressed: widget.onSignIn ??
+                                                  widget.onExit,
                                               child:
-                                                  const Text('Browse growers'))
-                                      ],
-                                      for (final row in rows)
-                                        listing(row, tab == 0),
-                                      if (more && !failed)
-                                        OutlinedButton(
-                                            onPressed: loading
-                                                ? null
-                                                : () => load(append: true),
-                                            child: const Text(
-                                                'Load more growers')),
-                                      if (rows.isNotEmpty)
-                                        const Padding(
-                                            padding: EdgeInsets.symmetric(
-                                                vertical: 10),
-                                            child: Text(
-                                                'Confirm the price and pickup time directly with the grower.',
-                                                style: TextStyle(
-                                                    color: FieldColors.muted,
-                                                    fontSize: 12)))
-                                    ]
-                                  ]))
+                                                  const Text('Staff sign in'))
+                                        ] else ...[
+                                          if (tab == 1) ...[
+                                            TextField(
+                                                controller: search,
+                                                onChanged: (v) =>
+                                                    setState(() => query = v),
+                                                decoration: InputDecoration(
+                                                    prefixIcon: const Icon(
+                                                        Icons.search),
+                                                    hintText:
+                                                        'Grower, city or ID',
+                                                    suffixIcon: query.isEmpty
+                                                        ? null
+                                                        : IconButton(
+                                                            tooltip:
+                                                                'Clear search',
+                                                            onPressed: () {
+                                                              search.clear();
+                                                              setState(() =>
+                                                                  query = '');
+                                                            },
+                                                            icon: const Icon(
+                                                                Icons.close)))),
+                                            filters(
+                                                [
+                                                  'All',
+                                                  'Available',
+                                                  'Limited',
+                                                  'Sold out'
+                                                ],
+                                                stock,
+                                                (v) =>
+                                                    setState(() => stock = v)),
+                                            Row(children: [
+                                              select(
+                                                  'City',
+                                                  city,
+                                                  ['', ...cities],
+                                                  (v) =>
+                                                      setState(() => city = v)),
+                                              const SizedBox(width: 8),
+                                              select(
+                                                  'Order',
+                                                  order,
+                                                  [
+                                                    'Top rated',
+                                                    'Lowest price',
+                                                    'Next harvest'
+                                                  ],
+                                                  (v) =>
+                                                      setState(() => order = v))
+                                            ]),
+                                            const SizedBox(height: 10),
+                                            if (!loading && !failed)
+                                              Text(
+                                                  '${rows.length} ${rows.length == 1 ? "grower" : "growers"} found',
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      color: FieldColors.muted))
+                                          ],
+                                          if (loading)
+                                            const Padding(
+                                                padding: EdgeInsets.symmetric(
+                                                    vertical: 14),
+                                                child: LinearProgressIndicator(
+                                                    semanticsLabel:
+                                                        'Checking grower availability',
+                                                    minHeight: 3)),
+                                          if (failed)
+                                            Card(
+                                                child: ListTile(
+                                                    title: const Text(
+                                                        'Cannot refresh growers'),
+                                                    subtitle: Text(stores
+                                                            .isEmpty
+                                                        ? 'Check your connection and try again.'
+                                                        : 'Showing previously loaded listings.'),
+                                                    trailing: IconButton(
+                                                        tooltip:
+                                                            'Refresh growers',
+                                                        onPressed: () => load(),
+                                                        icon: const Icon(
+                                                            Icons.refresh)))),
+                                          if (!failed &&
+                                              !loading &&
+                                              rows.isEmpty) ...[
+                                            const SizedBox(height: 18),
+                                            FieldNotice(
+                                                title: empty,
+                                                message: tab == 2
+                                                    ? 'Tap the heart on a grower to keep them here.'
+                                                    : 'Try a different search or check back later.'),
+                                            if (tab != 0)
+                                              TextButton(
+                                                  onPressed: () => pick(0),
+                                                  child: const Text(
+                                                      'Browse growers'))
+                                          ],
+                                        ]
+                                      ]))),
+                          if (!account)
+                            SliverPadding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 16),
+                                sliver: SliverList.builder(
+                                    itemCount: rows.length,
+                                    itemBuilder: (context, i) =>
+                                        listing(rows[i], tab == 0))),
+                          if (!account)
+                            SliverToBoxAdapter(
+                                child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        16, 8, 16, 24),
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          if (more && !failed)
+                                            OutlinedButton(
+                                                onPressed: loading
+                                                    ? null
+                                                    : () => load(append: true),
+                                                child: const Text(
+                                                    'Load more growers')),
+                                          if (rows.isNotEmpty)
+                                            const Padding(
+                                                padding: EdgeInsets.symmetric(
+                                                    vertical: 10),
+                                                child: Text(
+                                                    'Confirm the price and pickup time directly with the grower.',
+                                                    style: TextStyle(
+                                                        color:
+                                                            FieldColors.muted,
+                                                        fontSize: 12)))
+                                        ])))
                         ]))),
             bottomNavigationBar:
                 FieldNav(index: tab, onPick: pick, items: const [

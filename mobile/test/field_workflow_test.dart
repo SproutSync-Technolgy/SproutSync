@@ -180,7 +180,7 @@ Future<void> _screenshot(WidgetTester tester, String name) async {
 void main() {
   WidgetController.hitTestWarningShouldBeFatal = true;
   setUpAll(() async {
-    for (final name in ['Figtree-500', 'Fraunces-600', 'JetBrainsMono-400']) {
+    for (final name in ['Figtree-500', 'Fraunces-600']) {
       final font = FontLoader(name.split('-').first)
         ..addFont(File('assets/$name.ttf')
             .readAsBytes()
