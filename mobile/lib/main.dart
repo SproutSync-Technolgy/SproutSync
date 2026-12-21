@@ -351,6 +351,7 @@ class _MobileAuthState extends State<MobileAuth> {
 
   Future<void> submit() async {
     if (busy || !form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
       error = null;
@@ -533,7 +534,9 @@ class _MobileAuthState extends State<MobileAuth> {
                                   else
                                     Row(children: [
                                       Image.asset('assets/logo.png',
-                                          width: 42, height: 42),
+                                          width: 36,
+                                          height: 36,
+                                          cacheWidth: 108),
                                       const SizedBox(width: 8),
                                       const Expanded(
                                           child: Text('SproutSync',
@@ -556,6 +559,14 @@ class _MobileAuthState extends State<MobileAuth> {
                                         child: Text('STEP 2 OF 2 · SIGN IN',
                                             style: entryLabel)),
                                   Text(title, style: entryTitle),
+                                  if (step == 'login' && entryRole == null)
+                                    const Padding(
+                                        padding: EdgeInsets.only(top: 5),
+                                        child: Text(
+                                            'Sign in to manage trays or review quality checks.',
+                                            style: TextStyle(
+                                                color: FieldColors.muted,
+                                                fontSize: 14))),
                                   const SizedBox(height: 14),
                                   if (entryRole != null && step == 'login')
                                     Container(
@@ -594,13 +605,39 @@ class _MobileAuthState extends State<MobileAuth> {
                                               child: const Text('Change'))
                                         ]))
                                   else if (step == 'login')
-                                    OutlinedButton.icon(
-                                        onPressed:
-                                            busy ? null : () => enter('buyer'),
-                                        icon: const Icon(
-                                            Icons.shopping_basket_outlined),
-                                        label: const Text(
-                                            'Browse growers as a guest'))
+                                    Material(
+                                        color: FieldColors.mint,
+                                        borderRadius: BorderRadius.circular(18),
+                                        child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                            onTap: busy
+                                                ? null
+                                                : () => enter('buyer'),
+                                            child: const Padding(
+                                                padding: EdgeInsets.symmetric(
+                                                    horizontal: 14,
+                                                    vertical: 14),
+                                                child: Row(children: [
+                                                  Icon(
+                                                      Icons
+                                                          .shopping_basket_outlined,
+                                                      color: FieldColors.forest,
+                                                      size: 21),
+                                                  SizedBox(width: 10),
+                                                  Expanded(
+                                                      child: Text(
+                                                          'Browse growers as a guest',
+                                                          style: TextStyle(
+                                                              color: FieldColors
+                                                                  .ink,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700))),
+                                                  Icon(Icons.arrow_forward,
+                                                      color: FieldColors.forest,
+                                                      size: 19)
+                                                ]))))
                                   else
                                     Text(
                                         verify
@@ -617,6 +654,14 @@ class _MobileAuthState extends State<MobileAuth> {
                                   if (!verify && step != 'password')
                                     TextFormField(
                                         controller: email,
+                                        textInputAction: step == 'login'
+                                            ? TextInputAction.next
+                                            : TextInputAction.done,
+                                        onFieldSubmitted: step == 'login'
+                                            ? null
+                                            : (_) => submit(),
+                                        autocorrect: false,
+                                        enableSuggestions: false,
                                         enabled: !busy,
                                         keyboardType:
                                             TextInputType.emailAddress,
@@ -624,6 +669,10 @@ class _MobileAuthState extends State<MobileAuth> {
                                           AutofillHints.email
                                         ],
                                         decoration: const InputDecoration(
+                                            prefixIcon: Icon(
+                                                Icons.mail_outline_rounded,
+                                                size: 20),
+                                            hintText: 'name@example.com',
                                             labelText: 'Email address'),
                                         validator: (v) => v != null &&
                                                 RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
@@ -633,6 +682,8 @@ class _MobileAuthState extends State<MobileAuth> {
                                   if (verify)
                                     TextFormField(
                                         controller: code,
+                                        textInputAction: TextInputAction.done,
+                                        onFieldSubmitted: (_) => submit(),
                                         enabled: !busy,
                                         keyboardType: TextInputType.number,
                                         autofillHints: const [
@@ -649,9 +700,20 @@ class _MobileAuthState extends State<MobileAuth> {
                                     const SizedBox(height: 16),
                                     TextFormField(
                                         controller: password,
+                                        textInputAction: step == 'login'
+                                            ? TextInputAction.done
+                                            : TextInputAction.next,
+                                        onFieldSubmitted: step == 'login'
+                                            ? (_) => submit()
+                                            : null,
+                                        enableSuggestions: false,
+                                        autocorrect: false,
                                         enabled: !busy,
                                         obscureText: !showPassword,
                                         decoration: InputDecoration(
+                                            prefixIcon: const Icon(
+                                                Icons.lock_outline_rounded,
+                                                size: 20),
                                             labelText: 'Password',
                                             suffixIcon: IconButton(
                                                 tooltip: showPassword
@@ -677,6 +739,8 @@ class _MobileAuthState extends State<MobileAuth> {
                                       const SizedBox(height: 16),
                                       TextFormField(
                                           controller: confirmation,
+                                          textInputAction: TextInputAction.done,
+                                          onFieldSubmitted: (_) => submit(),
                                           enabled: !busy,
                                           obscureText: !showPassword,
                                           decoration: const InputDecoration(
@@ -704,14 +768,20 @@ class _MobileAuthState extends State<MobileAuth> {
                                                 color: Theme.of(context)
                                                     .colorScheme
                                                     .error))),
-                                  const SizedBox(height: 20),
+                                  const SizedBox(height: 8),
                                   FilledButton(
                                       onPressed: busy ? null : submit,
                                       child: Padding(
                                           padding: const EdgeInsets.all(12),
-                                          child: Text(busy
-                                              ? 'Please wait…'
-                                              : verify
+                                          child: busy
+                                              ? const SizedBox.square(
+                                                  dimension: 21,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          semanticsLabel:
+                                                              'Please wait…'))
+                                              : Text(verify
                                                   ? 'Verify code'
                                                   : step == 'password'
                                                       ? 'Save password'
@@ -731,15 +801,26 @@ class _MobileAuthState extends State<MobileAuth> {
                                   if (step == 'login') ...[
                                     const Padding(
                                         padding:
-                                            EdgeInsets.symmetric(vertical: 18),
-                                        child: Text('or continue with',
-                                            textAlign: TextAlign.center)),
+                                            EdgeInsets.symmetric(vertical: 16),
+                                        child: Row(children: [
+                                          Expanded(child: Divider()),
+                                          Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                  horizontal: 12),
+                                              child: Text('or continue with',
+                                                  style: TextStyle(
+                                                      fontSize: 12,
+                                                      color:
+                                                          FieldColors.muted))),
+                                          Expanded(child: Divider())
+                                        ])),
                                     OutlinedButton(
                                         onPressed:
                                             busy ? null : signInWithGoogle,
                                         child: const Padding(
                                             padding: EdgeInsets.all(12),
                                             child: Text('Google'))),
+                                    const SizedBox(height: 6),
                                     TextButton(
                                         onPressed: busy
                                             ? null

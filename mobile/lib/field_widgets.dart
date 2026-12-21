@@ -137,6 +137,8 @@ class ChamberCard extends StatelessWidget {
       required this.device,
       this.reading,
       this.onTap,
+      this.between,
+      this.trays = const {},
       this.showConditions = false,
       this.sourceUnavailable = false});
 
@@ -152,6 +154,12 @@ class ChamberCard extends StatelessWidget {
   /// Last read could not be refreshed.
   final bool sourceUnavailable;
 
+  /// Scoped alerts between the current controller status and sensor data.
+  final Widget? between;
+
+  /// Saved active batch by physical tray for the grower's overview.
+  final Map<int, FieldRecord> trays;
+
   /// Expand each sensor on Machine, keeping Home compact.
   final bool showConditions;
   @override
@@ -164,13 +172,19 @@ class ChamberCard extends StatelessWidget {
             .trim()
             .toUpperCase());
     final demo = device['is_demo'] == true;
+    final seconds = reading?['stale_seconds'];
+    final freshness = Duration(
+        seconds:
+            seconds is int && seconds >= 5 && seconds <= 3600 ? seconds : 30);
     final online = !sourceUnavailable &&
         !demo &&
         device['status'] == 'online' &&
-        isRecent(device['last_seen_at'], now);
+        isRecent(device['last_seen_at'], now, age: freshness);
     final fresh = online &&
         reading?['is_demo'] != true &&
-        isRecent(reading?['recorded_at'], now);
+        isRecent(reading?['received_at'] ?? reading?['recorded_at'], now,
+            age: freshness) &&
+        isRecent(reading?['recorded_at'], now, age: freshness);
     final status = demo
         ? 'Sample'
         : sourceUnavailable
@@ -245,6 +259,7 @@ class ChamberCard extends StatelessWidget {
                           ])),
                       const Icon(Icons.chevron_right, color: Colors.white)
                     ])))),
+        if (between != null) between!,
         const SizedBox(height: 12),
         const Text('Conditions',
             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
@@ -281,10 +296,17 @@ class ChamberCard extends StatelessWidget {
                                                 fontSize: 12)))
                                   ]),
                                   const SizedBox(height: 8),
-                                  Text(metric(item.$2, item.$3),
-                                      style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w800)),
+                                  FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(metric(item.$2, item.$3),
+                                          maxLines: 1,
+                                          style: const TextStyle(
+                                              fontFeatures: [
+                                                FontFeature.tabularFigures()
+                                              ],
+                                              fontSize: 20,
+                                              fontWeight: FontWeight.w800))),
                                   if (reading![item.$2] is! num)
                                     const Text('No reading',
                                         style: TextStyle(
@@ -359,12 +381,21 @@ class ChamberCard extends StatelessWidget {
                               'Humidity',
                               metric('humidity_percent', '%'),
                               Icons.water_drop_outlined),
-                          if (reading?['water_level_percent'] != null)
-                            _Measurement(
-                                'Tank level',
-                                metric('water_level_percent', '%'),
-                                Icons.water_outlined),
                         ]),
+                        if (fresh || trays.isNotEmpty)
+                          const SizedBox(height: 12),
+                        if (fresh && !off)
+                          ..._level(
+                              'Clean water',
+                              reading?['water_level_percent'],
+                              FieldColors.water),
+                        if (trays.isNotEmpty)
+                          for (final pos in [3, 2, 1]) _tray(pos, now),
+                        if (fresh && !off)
+                          ..._level(
+                              'Used water',
+                              reading?['wastewater_level_percent'],
+                              FieldColors.muted),
                         const SizedBox(height: 12),
                         Text(
                             'Measured ${readingAge(reading!['recorded_at'], now)} · ${fresh ? 'Machine source' : 'Check chamber before acting'}',
@@ -372,6 +403,79 @@ class ChamberCard extends StatelessWidget {
                                 fontSize: 12, color: FieldColors.muted)),
                       ],
                     ]))));
+  }
+
+  List<Widget> _level(String label, dynamic percent, Color color) {
+    if (percent is! num || !percent.isFinite || percent < 0 || percent > 100) {
+      return [];
+    }
+    return [
+      Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Icon(Icons.water_drop_outlined, size: 17, color: color),
+            const SizedBox(width: 5),
+            Expanded(
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600))),
+            Expanded(
+                child: LinearProgressIndicator(
+                    value: percent / 100,
+                    color: color,
+                    borderRadius: BorderRadius.circular(8))),
+            const SizedBox(width: 9),
+            Text('${percent.round()}%',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))
+          ]))
+    ];
+  }
+
+  Widget _tray(int position, DateTime now) {
+    final row = trays[position];
+    final start = DateTime.tryParse('${row?['started_at']}');
+    final end = DateTime.tryParse('${row?['target_harvest_at']}');
+    final ready = ['ready', 'ready_to_harvest'].contains(row?['stage']);
+    final day = start == null || start.isAfter(now)
+        ? null
+        : now.difference(start).inDays + 1;
+    final fraction = ready
+        ? 1.0
+        : start != null && end != null && end.difference(start).inSeconds > 0
+            ? (now.difference(start).inSeconds /
+                    end.difference(start).inSeconds)
+                .clamp(0.0, 1.0)
+            : 0.0;
+    return Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: const Color(0xffdce5df))),
+        child: Row(children: [
+          Text('Tray $position',
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 10),
+          Expanded(
+              child: LinearProgressIndicator(
+                  value: fraction,
+                  color: ready ? Colors.orange : FieldColors.forest,
+                  borderRadius: BorderRadius.circular(6))),
+          const SizedBox(width: 10),
+          Flexible(
+              child: Text(
+                  row == null
+                      ? 'Empty'
+                      : ready
+                          ? 'Ready'
+                          : day == null
+                              ? 'Active'
+                              : 'Day $day',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600)))
+        ]));
   }
 }
 
@@ -385,7 +489,12 @@ class _Measurement extends StatelessWidget {
         Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 17, color: FieldColors.water),
           const SizedBox(width: 4),
-          Text(value, style: Theme.of(context).textTheme.titleLarge)
+          Flexible(
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(value,
+                      maxLines: 1,
+                      style: Theme.of(context).textTheme.titleLarge)))
         ]),
         Text(label,
             style: const TextStyle(fontSize: 12, color: FieldColors.muted)),
