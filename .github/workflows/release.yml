@@ -1,0 +1,29 @@
+name: Verify production
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: verify-production
+  cancel-in-progress: true
+jobs:
+  deployed:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_sha == github.sha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check versions, headers, API readiness and hosted Android package
+        run: python3 scripts/verify_release.py "$GITHUB_SHA" --wait 900
+      - name: Verify public API contract and protected routes
+        run: python3 scripts/check_backend.py --base-url https://sproutsync-sw6r.onrender.com --timeout 45
