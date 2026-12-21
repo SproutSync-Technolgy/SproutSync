@@ -68,6 +68,8 @@ test("admin home links leave the console on phones and desktop", async ({ page }
   await expect(page.getByText(/public\.admins/)).toHaveCount(0);
   for (const width of [320, 375, 1280]) {
     await page.setViewportSize({ width, height: 812 });
+    await expect(logo).toHaveCount(1);
+    await expect(page.locator(width >= 1024 ? "aside" : "main").getByRole("link", {name: "SproutSync home"})).toBeVisible();
     await expect(logo).toHaveAttribute("href", home.href);
     await expect(back).toBeInViewport();
     await checkWidth(page);

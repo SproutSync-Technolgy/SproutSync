@@ -22,8 +22,8 @@ export function AuthLayout({ aside, children, wide }: {
       <aside className="relative hidden overflow-hidden bg-forest-900 ss-grain lg:block">{aside}</aside>
       <main className="flex min-h-screen flex-col">
         <div className="flex items-center justify-between px-5 py-5 sm:px-10">
-          <HomeAction aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:invisible"><Logo size={36}/></HomeAction>
-          <HomeAction className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 py-2 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</HomeAction>
+          <HomeAction aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:hidden"><Logo size={36}/></HomeAction>
+          <HomeAction className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 py-2 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</HomeAction>
         </div>
         <div className="flex flex-1 items-start justify-center px-5 pb-10 sm:px-10 lg:items-center">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn("w-full", wide ? "max-w-[540px]" : "max-w-[460px]")}>{children}</motion.div>
