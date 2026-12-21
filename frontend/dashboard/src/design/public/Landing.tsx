@@ -36,23 +36,25 @@ export function Landing() {
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 ss-dots opacity-60 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"/>
         <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sprout-300/30 blur-3xl"/>
-        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-20 pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:gap-14 sm:pb-20 sm:pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-            <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white py-1 pl-1 pr-3 text-xs font-semibold text-forest-800"><span className="rounded-full bg-forest-900 px-2 py-0.5 text-[10px] font-bold text-sprout-300">3 trays</span>Smart mung bean sprout chamber</span>
-            <h1 className="mt-5 font-display text-[44px] font-semibold leading-[1.02] tracking-tight text-forest-900 sm:text-[58px] lg:text-[66px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
-            <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-stone-600">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-emerald-800"><Leaf className="size-4" aria-hidden="true"/>Mung bean sprout chamber</p>
+            <h1 className="mt-4 max-w-xl text-balance font-display text-[clamp(2rem,9.4vw,3.625rem)] font-semibold leading-[1.09] tracking-tight text-forest-900 lg:text-[64px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-stone-600 sm:text-[17px]">Track each tray from seed to harvest, request a quality check and share fresh sprouts with local buyers.</p>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>}
               <Button size="lg" variant={session ? "primary" : "outline"} icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
-            <dl className="mt-10 grid max-w-lg grid-cols-3 gap-3">
-              {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "by verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-3"><dt className="text-lg font-bold text-forest-900">{k}</dt><dd className="text-[11px] text-stone-500">{val}</dd></div>))}
+            <dl className="mt-9 hidden max-w-md grid-cols-3 gap-4 border-t border-line pt-5 sm:grid">
+              {[["3 trays", "One batch per tray"], ["4 criteria", "Per quality check"], ["1–5 rating", "From evaluators"]].map(([k, val]) => (
+                <div key={k}><dt className="tabular text-lg font-bold text-forest-900">{k}</dt><dd className="mt-0.5 text-xs text-stone-600">{val}</dd></div>
+              ))}
             </dl>
           </motion.div>
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, delay: 0.1 }} className="relative mx-auto w-full max-w-[560px]">
             <figure className="overflow-hidden rounded-[36px] border border-white bg-gradient-to-b from-stone-100 to-emerald-50 shadow-[0_40px_80px_-40px_rgba(8,27,20,0.55)]">
-              <img src={CHAMBER_IMG} alt="The SproutSync three-tray chamber: clean water tank on top, three sprout trays and a used-water tank below" className="aspect-[7/5.4] w-full object-cover"/>
-              <figcaption className="flex items-center justify-between gap-2 border-t border-line bg-white/90 px-5 py-3 text-[11px] text-stone-500"><span>SproutSync growing chamber</span><span className="flex items-center gap-1.5 font-semibold text-emerald-700">Three growing trays</span></figcaption>
+              <img src={CHAMBER_IMG} fetchPriority="high" alt="The SproutSync three-tray chamber: clean water tank on top, three sprout trays and a used-water tank below" className="aspect-[7/5.4] w-full object-cover"/>
+              <figcaption className="flex items-center justify-between gap-2 border-t border-line bg-white/90 px-4 py-3 text-xs text-stone-500"><span>SproutSync chamber</span><span className="flex items-center gap-1.5 font-semibold text-emerald-700">3 growing trays</span></figcaption>
             </figure>
             <div className="absolute -left-4 top-10 hidden w-56 rounded-2xl bg-white p-3.5 shadow-2xl ss-float sm:block">
               <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-xl bg-orange-50 text-orange-600"><Thermometer className="h-4 w-4"/></span><div><p className="text-[10px] font-semibold text-stone-500">Environment</p><p className="text-sm font-bold text-forest-900">Heat &amp; humidity</p></div></div>

@@ -77,5 +77,8 @@ export function useDirectory(storeId?: string) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [attempt, storeId, offset]);
-  return { stores, loading, error, hasMore, loadMore: () => { if (!loading && hasMore) setOffset(stores.length); }, retry: () => setAttempt((n) => n + 1) };
+  // The server counts raw rows. Deduplication can shorten the displayed list.
+  return { stores, loading, error, hasMore, loadMore: () => {
+    if (!loading && hasMore && !error) setOffset(offset + 100);
+  }, retry: () => setAttempt((n) => n + 1) };
 }

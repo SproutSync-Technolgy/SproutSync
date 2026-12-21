@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory(
         "--release",
         *(["--no-pub"] if options.no_pub else []),
         *(["--split-per-abi"] if arm64_only else []),
-        "--no-tree-shake-icons",
+        "--tree-shake-icons",
         "--target-platform",
         "android-arm64" if arm64_only else "android-arm,android-arm64,android-x64",
         "--dart-define-from-file=" + str(config),

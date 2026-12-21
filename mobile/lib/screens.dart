@@ -7,6 +7,8 @@ import 'field_data.dart';
 import 'field_widgets.dart';
 import 'field_search.dart';
 import 'workflow_api.dart';
+import 'staff_identity.dart';
+import 'auth_redirect.dart';
 
 /// A row returned by the Supabase REST API.
 typedef Record = Map<String, dynamic>;
@@ -48,7 +50,75 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   SupabaseClient get client => Supabase.instance.client;
   late final FieldDataSource source;
   StreamSubscription<void>? changes;
-  Timer? debounce;
+  Timer? debounce, liveTimer;
+  bool readingLive = false, workflowPending = false;
+  Future<void>? running;
+  int checkTab = 0, alertLimit = 10, batchLimit = 20;
+  String? queueFilter;
+  final batchInput = TextEditingController();
+  final pendingIndex = <String, Record>{};
+  int get unread => notices
+      .where((n) =>
+          (n['readBy'] as List?)?.contains('${widget.profile['id']}') != true)
+      .length;
+  int get badge => notificationCount + unread;
+
+  void accept(FieldSnapshot result, {bool partial = false}) {
+    final merged = {...data};
+    for (final entry in result.records.entries) {
+      merged[entry.key] =
+          entry.value.where((r) => r['is_demo'] != true).toList();
+    }
+    data = merged;
+    pendingIndex.clear();
+    for (final check in checks) {
+      if (['pending', 'in_progress'].contains(check['status'])) {
+        pendingIndex.putIfAbsent('${check['batchId']}', () => check);
+      }
+    }
+    notificationPreferences = result.preferences ?? notificationPreferences;
+    unavailable = result.unavailable;
+    workflowPending = partial;
+    error = unavailable.isEmpty
+        ? null
+        : 'Could not refresh: ${unavailable.join(', ')}.';
+    if (!partial && unavailable.isEmpty) lastSync = DateTime.now();
+    loading = false;
+  }
+
+  Future<void> refreshLive() async {
+    if (readingLive ||
+        refreshing ||
+        loading ||
+        (tab != 2 && (tab != 0 || evaluator || history)) ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    final live = source;
+    if (live is! SupabaseFieldDataSource) return;
+    readingLive = true;
+    final before = generation;
+    try {
+      final next = await live.loadLive();
+      if (!mounted || generation != before) return;
+      setState(() {
+        data = {...data, ...next.records};
+        unavailable = [
+          ...unavailable
+              .where((n) => n != 'devices' && n != 'telemetry readings'),
+          ...next.unavailable
+        ];
+        if (!unavailable.contains('workspace')) {
+          error = unavailable.isEmpty
+              ? null
+              : 'Could not refresh: ${unavailable.join(', ')}.';
+        }
+      });
+    } finally {
+      readingLive = false;
+    }
+  }
+
   DateTime? lastSync;
   List<String> unavailable = [];
   bool refreshing = false;
@@ -81,7 +151,12 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    source = widget.dataSource ?? SupabaseFieldDataSource(client);
+    source = widget.dataSource ??
+        SupabaseFieldDataSource(client, onCoreReady: (snapshot) {
+          if (mounted && loading) {
+            setState(() => accept(snapshot, partial: true));
+          }
+        });
     changes = source.changes.listen((_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         debounce ??= Timer(const Duration(seconds: 5), () {
@@ -89,14 +164,17 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
           if (mounted &&
               WidgetsBinding.instance.lifecycleState ==
                   AppLifecycleState.resumed) {
-            unawaited(refresh());
+            if (!refreshing) unawaited(refresh());
           }
         });
       }
     });
     unawaited(refresh());
-    timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    liveTimer = Timer.periodic(
+        const Duration(seconds: 10), (_) => unawaited(refreshLive()));
+    timer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (!refreshing &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
         unawaited(refresh());
       }
     });
@@ -115,6 +193,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   @override
   void dispose() {
     timer?.cancel();
+    liveTimer?.cancel();
+    batchInput.dispose();
     debounce?.cancel();
     unawaited(changes?.cancel());
     unawaited(source.dispose());
@@ -122,29 +202,24 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     super.dispose();
   }
 
-  Future<void> refresh() async {
-    if (refreshing) return;
+  Future<void> refresh() =>
+      running ??= fetchWorkspace().whenComplete(() => running = null);
+
+  Future<void> afterWrite() async {
+    // A refresh started before the write may have returned the previous state.
+    await running;
+    if (mounted) await refresh();
+  }
+
+  Future<void> fetchWorkspace() async {
     final request = ++generation;
-    if (mounted) setState(() => refreshing = true);
+    setState(() => refreshing = true);
     try {
       final result = await source.load(widget.profile['id'] as int);
       if (mounted && request == generation) {
         setState(() {
-          data = {...data, ...result.records};
-          data = {
-            for (final entry in data.entries)
-              entry.key:
-                  entry.value.where((row) => row['is_demo'] != true).toList()
-          };
-          if (result.preferences != null) {
-            notificationPreferences = result.preferences!;
-          }
-          unavailable = result.unavailable;
-          error = unavailable.isEmpty
-              ? null
-              : 'Could not refresh: ${unavailable.join(', ')}.';
-          if (unavailable.isEmpty) lastSync = DateTime.now();
-          loading = false;
+          refreshing = false;
+          accept(result);
         });
       }
     } catch (e) {
@@ -153,10 +228,10 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
           error = readableError(e);
           unavailable = ['workspace'];
           loading = false;
+          workflowPending = false;
+          refreshing = false;
         });
       }
-    } finally {
-      if (mounted && request == generation) setState(() => refreshing = false);
     }
   }
 
@@ -186,10 +261,20 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
             builder: (_) => FieldSearchPage(search: source.search)));
     if (!mounted || result == null) return;
     if (result['kind'] == 'page') {
-      setState(() => tab = result['destination'] as int);
+      setState(() {
+        tab = result['destination'] as int;
+        if (evaluator && tab == 1) checkTab = 2;
+      });
       return;
     }
     final payload = Map<String, dynamic>.from(result['payload'] as Map);
+    if (result['kind'] == 'batch') {
+      final existing =
+          batches.where((b) => b['id'] == payload['id']).firstOrNull;
+      if (existing?['details'] != null) {
+        payload['details'] = existing!['details'];
+      }
+    }
     final table = {
       'batch': 'batches',
       'device': 'devices',
@@ -303,12 +388,10 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   List<Record> get notices => data['workflow_notices'] ?? [];
   bool get canWrite =>
       source.workflowEnabled &&
-      !unavailable.contains('workflow history') &&
-      !unavailable.contains('workspace');
-  Record? checkFor(Record batch) => checks
-      .where(
-          (c) => c['batchId'] == '${batch['id']}' && c['status'] != 'completed')
-      .firstOrNull;
+      !workflowPending &&
+      !unavailable.any((reason) =>
+          ['workflow history', 'workspace', 'batches'].contains(reason));
+  Record? checkFor(Record batch) => pendingIndex['${batch['id']}'];
 
   Future<void> execute(
       String action, List<dynamic> args, String success) async {
@@ -317,7 +400,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     try {
       await source.act(action, args);
       if (!mounted) return;
-      await refresh();
+      await afterWrite();
       toast(success);
     } catch (e) {
       toast(readableError(e));
@@ -337,7 +420,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 fields: fields,
                 onSave: (v) => source.act(action, args(v)))));
     if (!mounted || saved != true) return;
-    await refresh();
+    await afterWrite();
     toast('Record saved.');
   }
 
@@ -890,15 +973,19 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   bool get sensorUnavailable => unavailable.any(
       (name) => ['workspace', 'devices', 'telemetry readings'].contains(name));
 
-  Widget empty(String text) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
-      child: Column(children: [
-        const Icon(Icons.eco_outlined, size: 36, color: Colors.grey),
-        const SizedBox(height: 12),
-        Text(text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.black54))
+  Widget empty(String text) => Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+          color: FieldColors.mint, borderRadius: BorderRadius.circular(18)),
+      child: Row(children: [
+        const Icon(Icons.info_outline, color: FieldColors.forest, size: 20),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Text(text,
+                style: const TextStyle(
+                    fontSize: 14, color: FieldColors.ink, height: 1.35)))
       ]));
+
   Widget section(String title, List<Widget> children) => Padding(
       padding: const EdgeInsets.only(top: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -911,9 +998,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     final raw = '${widget.profile['first_name'] ?? ''}'.trim();
     final fallback =
         '${widget.profile['display_name'] ?? ''}'.split(',').last.trim();
-    final name = (raw.isEmpty ? fallback : raw).split(RegExp(r'\s+')).first;
+    final name = (raw.isEmpty || raw.contains(',') ? fallback : raw)
+        .split(RegExp(r'\s+'))
+        .first;
     return name.isEmpty
-        ? 'grower'
+        ? (operator ? 'grower' : 'checker')
         : name[0].toUpperCase() + name.substring(1).toLowerCase();
   }
 
@@ -1008,14 +1097,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                           fontWeight: FontWeight.w600,
                           color: Colors.white))
                 ])),
-            IconButton(
-                tooltip: 'Open alerts',
-                onPressed: () => setState(() => tab = 2),
-                icon: Badge(
-                    isLabelVisible: notificationCount > 0,
-                    label: Text('$notificationCount'),
-                    child: const Icon(Icons.notifications_outlined,
-                        color: Colors.white, size: 21))),
+            bell(dark: true),
             IconButton(
                 tooltip: 'Open account',
                 padding: EdgeInsets.zero,
@@ -1030,30 +1112,35 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
           const SizedBox(height: 14),
           if (evaluator)
             Row(children: [
-              for (final value in [
-                (fresh, 'New'),
-                (waiting.length - fresh, 'Checking'),
-                (checks.where(rated).length, 'Rated')
+              for (final v in [
+                (fresh, 'New', 'pending'),
+                (waiting.length - fresh, 'Checking', 'in_progress'),
+                (ratings.length, 'Rated', 'completed')
               ])
                 Expanded(
-                    child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
+                    child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: Material(
+                            borderRadius: BorderRadius.circular(16),
                             color: Colors.white12,
-                            borderRadius: BorderRadius.circular(16)),
-                        child: Column(children: [
-                          Text(canWrite ? '${value.$1}' : '—',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 19)),
-                          Text(value.$2,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600))
-                        ])))
+                            child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: () => openChecks(v.$3),
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    child: Column(children: [
+                                      Text(canWrite ? '${v.$1}' : '—',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w800)),
+                                      Text(v.$2,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600))
+                                    ]))))))
             ])
           else
             segments(['Today', 'History'], history ? 1 : 0,
@@ -1062,62 +1149,255 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         ]));
   }
 
+  List<Record> get ratings {
+    final rows = checks
+        .where((c) =>
+            c['status'] == 'completed' &&
+            (evaluator
+                ? rated(c)
+                : '${c['operatorId']}' == '${widget.profile['id']}'))
+        .toList();
+    rows.sort((a, b) => '${b['completedAt']}'.compareTo('${a['completedAt']}'));
+    return rows;
+  }
+
+  void openChecks([String? status]) => setState(() {
+        tab = 1;
+        checkTab = status == 'completed' ? 1 : 0;
+        queueFilter = checkTab == 0 ? status : null;
+      });
+
+  String batchInfo(Record batch) {
+    final owner = (data['workflow_people'] ?? <Record>[])
+        .where((p) => '${p['id']}' == '${batch['owner_id']}')
+        .firstOrNull;
+    final org = '${owner?['org'] ?? ''}'.trim();
+    final tray = batch['details']?['tray'];
+    return [
+      if (evaluator && org.isNotEmpty) org else batch['seed_type'] ?? 'Sprouts',
+      if (tray != null) 'Tray $tray',
+      if (batch['stage'] != null) batch['stage']
+    ].join(' · ');
+  }
+
+  Widget cropPhoto(
+          BuildContext context, Widget child, int? frame, bool immediate) =>
+      frame != null
+          ? child
+          : const ColoredBox(
+              color: FieldColors.ink,
+              child: Center(
+                  child: Icon(Icons.spa_outlined,
+                      size: 25, color: FieldColors.lime)));
+
+  Widget requestCard(Record batch, {bool feature = false}) {
+    final check = checkFor(batch)!;
+    final pending = check['status'] == 'pending';
+    final date = DateTime.tryParse('${check['requestedAt']}');
+    final age = date == null
+        ? ''
+        : readingAge(date.toIso8601String(), DateTime.now()).toLowerCase();
+    final title =
+        '${batch['code']} · ${pending ? 'New request' : 'In progress'}';
+    final photo =
+        'assets/${batch['stage'] == 'soaking' ? 'sprouts-early-day1' : 'sprouts-growing-day3'}.jpg';
+    return Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            onTap: () => showBatch(batch),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (feature)
+                    Stack(alignment: Alignment.bottomLeft, children: [
+                      SizedBox(
+                          height: 130,
+                          width: double.infinity,
+                          child: Image.asset(photo,
+                              frameBuilder: cropPhoto,
+                              fit: BoxFit.cover,
+                              cacheWidth: 720,
+                              excludeFromSemantics: true)),
+                      Positioned.fill(
+                          child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: .78)
+                          ])))),
+                      Padding(
+                          padding: const EdgeInsets.all(15),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    age.isEmpty
+                                        ? 'Oldest request'
+                                        : 'Oldest request · $age',
+                                    style: const TextStyle(
+                                        color: FieldColors.lime,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700)),
+                                Text(title,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 17))
+                              ]))
+                    ]),
+                  Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        if (!feature) ...[
+                          ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.asset(photo,
+                                  frameBuilder: cropPhoto,
+                                  width: 54,
+                                  height: 58,
+                                  cacheWidth: 160,
+                                  fit: BoxFit.cover,
+                                  excludeFromSemantics: true)),
+                          const SizedBox(width: 12)
+                        ],
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              if (!feature)
+                                Text(title,
+                                    style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800)),
+                              Text(batchInfo(batch),
+                                  style: TextStyle(
+                                      color: feature
+                                          ? FieldColors.ink
+                                          : FieldColors.muted,
+                                      fontSize: feature ? 14 : 12,
+                                      fontWeight: feature
+                                          ? FontWeight.w700
+                                          : FontWeight.w500)),
+                              if (!feature && age.isNotEmpty)
+                                Text('Requested $age',
+                                    style: const TextStyle(
+                                        fontSize: 12, color: FieldColors.muted))
+                            ])),
+                        if (feature)
+                          FieldTag(pending ? 'Review →' : 'Continue →')
+                        else
+                          const Icon(Icons.chevron_right, size: 20)
+                      ]))
+                ])));
+  }
+
+  Widget ratingRow(Record check) {
+    final batch =
+        batches.where((b) => '${b['id']}' == '${check['batchId']}').firstOrNull;
+    return Card(
+        child: ListTile(
+            leading:
+                const Icon(Icons.verified_outlined, color: FieldColors.forest),
+            title: Text('Batch ${batch?['code'] ?? check['batchId']}',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(displayDate(check['completedAt'])),
+            trailing: FieldTag('${check['rating'] ?? '—'} / 5'),
+            onTap: batch == null ? null : () => showBatch(batch)));
+  }
+
+  List<Widget> requestPanel() {
+    final waiting = queue
+        .where(
+            (b) => queueFilter == null || checkFor(b)?['status'] == queueFilter)
+        .toList();
+    final completed = ratings;
+    return [
+      segments(
+          ['To check', 'Rated', 'Batches'],
+          checkTab,
+          (i) => setState(() {
+                checkTab = i;
+                queueFilter = null;
+              })),
+      const SizedBox(height: 16),
+      if (checkTab == 0) ...[
+        if (queueFilter != null)
+          Align(
+              alignment: Alignment.centerLeft,
+              child: InputChip(
+                  label: Text(queueFilter == 'pending' ? 'New' : 'Checking'),
+                  onDeleted: () => setState(() => queueFilter = null))),
+        if (!canWrite)
+          empty(workflowPending
+              ? 'Loading requests…'
+              : 'Requests unavailable. Pull down to refresh.')
+        else if (waiting.isEmpty) ...[
+          empty(queueFilter == null
+              ? 'No requests waiting.'
+              : 'No requests in this group.'),
+          TextButton(
+              onPressed: () => setState(() {
+                    checkTab = 2;
+                    queueFilter = null;
+                  }),
+              child: Text('View shared batches (${batches.length})'))
+        ] else
+          ...waiting.map((b) => requestCard(b)),
+      ] else if (checkTab == 1) ...[
+        if (!canWrite)
+          empty(workflowPending
+              ? 'Loading ratings…'
+              : 'Ratings unavailable. Pull down to refresh.')
+        else if (completed.isEmpty)
+          empty('Your completed quality checks will appear here.')
+        else
+          ...completed.map(ratingRow)
+      ]
+    ];
+  }
+
   List<Widget> checkerHome() {
     final waiting = queue;
-    final next = waiting.firstOrNull;
-    final complete = batches
-        .where(
-            (b) => checks.any((c) => c['batchId'] == '${b['id']}' && rated(c)))
-        .toList();
+    final completed = ratings;
     return [
       section('Next up', [
         if (!canWrite)
-          const Text(
-              'The request list is unavailable. Refresh to check for work.')
-        else if (next == null)
-          empty('No requests waiting.')
+          empty(workflowPending
+              ? 'Loading requests…'
+              : 'Requests unavailable. Pull down to refresh.')
+        else if (waiting.isEmpty)
+          empty(
+              'No requests waiting. A grower can request a check for a shared batch.')
         else
-          Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                  onTap: () => showBatch(next),
-                  child: Column(children: [
-                    Container(
-                        alignment: Alignment.bottomLeft,
-                        height: 132,
-                        padding: const EdgeInsets.all(14),
-                        decoration: const BoxDecoration(
-                            image: DecorationImage(
-                                image: AssetImage(
-                                    'assets/sprouts-growing-day3.jpg'),
-                                fit: BoxFit.cover)),
-                        child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                                color: FieldColors.ink,
-                                borderRadius: BorderRadius.circular(16)),
-                            child: Text('Batch ${next['code']}',
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800)))),
-                    ListTile(
-                        title: Text('${next['seed_type']}'),
-                        subtitle: Text('${next['stage']}'),
-                        trailing: FieldTag(
-                            checkFor(next)?['status'] == 'pending'
-                                ? 'Review →'
-                                : 'Continue →'))
-                  ])))
+          requestCard(waiting.first, feature: true)
       ]),
       if (waiting.length > 1)
-        section('Also waiting', batchCards(waiting.skip(1).take(3).toList())),
-      if (complete.isNotEmpty)
-        section('Recently rated', batchCards(complete.take(3).toList())),
-      TextButton(
-          onPressed: () => setState(() => tab = 1),
-          child: const Text('See all requests'))
+        section('Also waiting',
+            waiting.skip(1).take(2).map((b) => requestCard(b)).toList()),
+      if (waiting.isNotEmpty)
+        TextButton(
+            onPressed: () => openChecks(),
+            child: const Text('See all requests')),
+      if (waiting.isEmpty && batches.isNotEmpty) ...[
+        section('Shared batches', batchCards(batches.take(2).toList())),
+        TextButton(
+            onPressed: () => setState(() {
+                  tab = 1;
+                  checkTab = 2;
+                }),
+            child: const Text('See all shared batches'))
+      ],
+      if (completed.isNotEmpty)
+        section('Recently rated', completed.take(3).map(ratingRow).toList()),
+      if (waiting.isEmpty && completed.isEmpty)
+        OutlinedButton.icon(
+            onPressed: () => setState(() => tab = 2),
+            icon: const Icon(Icons.thermostat_outlined),
+            label: const Text('View conditions'))
     ];
   }
 
@@ -1162,26 +1442,14 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
     }
     return [
       if (evaluator) ...checkerHome(),
-      if (notices.any((n) => (n['readBy'] as List).isEmpty))
-        section('Updates', [
-          for (final n
-              in notices.where((n) => (n['readBy'] as List).isEmpty).take(4))
-            Card(
-                child: ListTile(
-                    title: Text(n['title']),
-                    subtitle: Text(n['body']),
-                    trailing: IconButton(
-                        icon: const Icon(Icons.done),
-                        tooltip: 'Mark read',
-                        onPressed: busy
-                            ? null
-                            : () => execute(
-                                'markNotices',
-                                [
-                                  [n['id']]
-                                ],
-                                'Marked as read.'))))
-        ]),
+      if (unread > 0)
+        Card(
+            child: ListTile(
+                leading: const Icon(Icons.notifications_none),
+                title: Text(
+                    '$unread unread ${unread == 1 ? "update" : "updates"}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: showInbox)),
       if (!evaluator) ...[
         if (openAlerts.isNotEmpty)
           section('Needs attention',
@@ -1193,23 +1461,32 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         section(
             'Your chamber',
             data['devices']!.isEmpty
-                ? [
-                    empty(
-                        'No chambers are linked. Ask your administrator to register and assign your equipment.')
-                  ]
+                ? [noChamber()]
                 : [
                     for (final device in data['devices']!)
                       ChamberCard(
                           device: device,
+                          trays: {
+                            for (final b in active)
+                              if (canWrite &&
+                                  b['details']?['tray'] is int &&
+                                  (b['details']?['deviceId'] == device['id'] ||
+                                      (b['details']?['deviceId'] == null &&
+                                          data['devices']!.length == 1)))
+                                b['details']['tray'] as int: b
+                          },
                           reading: readingFor(device),
                           sourceUnavailable: sensorUnavailable,
                           onTap: () => showDeviceSnapshot(device))
                   ]),
-        Text(
-            '${active.length} active ${active.length == 1 ? 'batch' : 'batches'}',
-            style: const TextStyle(fontSize: 12, color: FieldColors.muted)),
-        ...rinsePlans(schedules),
-        section('On your next round', batchCards(active.take(3).toList())),
+        if (schedules.isNotEmpty) ...rinsePlans(schedules),
+        if (active.isNotEmpty)
+          section('On your next round', batchCards(active.take(3).toList()))
+        else if (data['devices']!.isNotEmpty)
+          TextButton.icon(
+              onPressed: () => setState(() => tab = 1),
+              icon: const Icon(Icons.layers_outlined),
+              label: const Text('View trays')),
         if (active.length > 3)
           TextButton(
               onPressed: () => setState(() => tab = 1),
@@ -1233,10 +1510,11 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                     title: Text(deviceName(schedules.first['device_id'])),
                     subtitle: Text(
                         '${displayDate(schedules.first['next_run_at'])} · ${schedules.first['duration_seconds']} seconds'))),
-          const SizedBox(height: 6),
-          const Text(
-              'Local phone time. A saved plan does not confirm pump execution.',
-              style: TextStyle(fontSize: 12, color: FieldColors.muted)),
+          if (schedules.isNotEmpty) const SizedBox(height: 6),
+          if (schedules.isNotEmpty)
+            const Text(
+                'Local phone time. A saved plan does not confirm pump execution.',
+                style: TextStyle(fontSize: 12, color: FieldColors.muted)),
         ]),
       ];
 
@@ -1247,7 +1525,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
               ? const Color(0xffffefef)
               : const Color(0xfffffae9),
       child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         leading: Icon(
             alert['severity'] == 'critical'
                 ? Icons.error_outline
@@ -1258,59 +1536,73 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
         title: Text('${alert['title']}',
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-            '${batchName(alert['batch_id'])} · ${alert['severity']}\n${alert['status']} · ${displayDate(alert['created_at'])}'),
+            '${alert['device_id'] == null ? batchName(alert['batch_id']) : deviceName(alert['device_id'])} · ${alert['severity']}\n${alert['status']} · ${displayDate(alert['created_at'])}'),
         isThreeLine: true,
         trailing: const Icon(Icons.chevron_right),
         onTap: () => showAlert(alert),
       ));
 
-  List<Widget> batchCards(List<Record> records) => records.isEmpty
-      ? [
-          empty(evaluator
-              ? 'No shared batches match. Ask your operator to check your access.'
-              : 'No batches match. Start production in the web workspace, then track it here.')
-        ]
-      : records
-          .map((batch) => Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                  onTap: () => showBatch(batch),
-                  child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              const Icon(Icons.spa_outlined,
-                                  color: FieldColors.forest),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                  child: Text('${batch['code']}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium)),
-                              const Icon(Icons.chevron_right,
-                                  color: FieldColors.muted)
-                            ]),
-                            const SizedBox(height: 10),
-                            Text('${batch['seed_type']} · ${batch['status']}'),
-                            const SizedBox(height: 8),
-                            Wrap(spacing: 8, runSpacing: 6, children: [
-                              FieldTag('${batch['stage']}'),
-                              if (batch['details']?['tray'] != null)
-                                FieldTag('Tray ${batch["details"]["tray"]}'),
-                              if (checkFor(batch) != null)
-                                FieldTag(checkFor(batch)!['status'] == 'pending'
-                                    ? 'Requested'
-                                    : 'Checking')
-                            ]),
-                            const SizedBox(height: 10),
-                            Text(
-                                'Started ${displayDate(batch['started_at'])}\nTarget harvest ${displayDate(batch['target_harvest_at'])}',
+  List<Widget> batchCards(List<Record> records) {
+    if (records.isEmpty) {
+      return [
+        empty(batchSearch.isNotEmpty
+            ? 'No matches. Try another code, seed or stage.'
+            : evaluator
+                ? 'No shared batches in this view.'
+                : 'No batches in this view.')
+      ];
+    }
+    return [
+      for (final batch in records)
+        Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: () => showBatch(batch),
+                child: Padding(
+                    padding: const EdgeInsets.all(13),
+                    child: Row(children: [
+                      ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: Image.asset(
+                              'assets/${batch['stage'] == 'soaking' ? 'sprouts-early-day1' : batch['status'] == 'archived' ? 'sprouts-harvest-bowl' : 'sprouts-growing-day3'}.jpg',
+                              frameBuilder: cropPhoto,
+                              cacheWidth: 160,
+                              width: 56,
+                              height: 62,
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text('${batch['code']}',
                                 style: const TextStyle(
-                                    fontSize: 12, color: FieldColors.muted)),
-                          ])))))
-          .toList();
+                                    fontSize: 16, fontWeight: FontWeight.w800)),
+                            Text(batchInfo(batch),
+                                style: const TextStyle(
+                                    fontSize: 13, color: FieldColors.muted)),
+                            if (checkFor(batch) != null)
+                              FieldTag(checkFor(batch)!['status'] == 'pending'
+                                  ? 'Requested'
+                                  : 'Checking')
+                            else if (batch['target_harvest_at'] != null)
+                              Text(
+                                  'Harvest ${displayDate(batch['target_harvest_at'])}',
+                                  style: const TextStyle(
+                                      fontSize: 12, color: FieldColors.muted))
+                            else if (batch['started_at'] != null)
+                              Text(
+                                  'Started ${displayDate(batch['started_at'])}',
+                                  style: const TextStyle(
+                                      fontSize: 12, color: FieldColors.muted))
+                          ])),
+                      const Icon(Icons.chevron_right,
+                          color: FieldColors.muted, size: 19)
+                    ]))))
+    ];
+  }
 
   Widget trayTile(int tray) {
     final batch = batches
@@ -1327,10 +1619,8 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 target.difference(start).inSeconds)
             .clamp(0.0, 1.0)
         : null;
-    final unassigned = batches
-        .any((b) => b['status'] == 'active' && b['details']?['tray'] == null);
-    final stale = unassigned ||
-        !source.workflowEnabled ||
+    final stale = data['devices']!.isEmpty ||
+        !canWrite ||
         unavailable.any((name) =>
             ['workspace', 'batches', 'workflow history'].contains(name));
     return Expanded(
@@ -1353,7 +1643,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                               active
                                   ? '${batch["stage"] ?? "Active"}'
                                   : stale
-                                      ? 'Unavailable'
+                                      ? 'Not linked'
                                       : 'Empty',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
@@ -1376,6 +1666,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
   }
 
   List<Widget> batchList() {
+    if (evaluator && checkTab != 2) return requestPanel();
     final sections = segments(['Trays', 'Quality checks', 'Watering'],
         traySection, (i) => setState(() => traySection = i));
     if (operator && traySection == 2) return [sections, ...rinsePlans(plans)];
@@ -1407,62 +1698,65 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 .any((key) => '${batch[key]}'.toLowerCase().contains(query)))
         .toList();
     return [
+      if (evaluator) ...requestPanel(),
       if (operator) ...[
         sections,
         const SizedBox(height: 14),
-        Row(children: [for (int i = 1; i <= 3; i++) trayTile(i)]),
-        const SizedBox(height: 12)
-      ],
-      if (operator && source.workflowEnabled)
-        Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: FilledButton.icon(
-                onPressed: !canWrite || busy || data['devices']!.isEmpty
-                    ? null
-                    : startBatch,
+        if (data['devices']!.isEmpty)
+          noChamber()
+        else ...[
+          Row(children: [for (int i = 1; i <= 3; i++) trayTile(i)]),
+          const SizedBox(height: 12),
+          if (batches.any(
+              (b) => b['status'] == 'active' && b['details']?['tray'] == null))
+            empty(
+                'A saved batch has no tray assignment. Open the batch to review its records.'),
+          const SizedBox(height: 8),
+          if (source.workflowEnabled)
+            FilledButton.icon(
+                onPressed:
+                    !canWrite || busy || sensorUnavailable ? null : startBatch,
                 icon: const Icon(Icons.add),
-                label: const Text('Start a batch'))),
-      if (evaluator && canWrite)
-        section('Quality requests', [
-          if (!checks.any((e) =>
-              e['status'] != 'completed' &&
-              (e['evaluatorId'] == null ||
-                  e['evaluatorId'] == '${widget.profile["id"]}')))
-            empty('No requests waiting.'),
-          for (final b in batches)
-            if (checkFor(b) != null &&
-                (checkFor(b)!['evaluatorId'] == null ||
-                    checkFor(b)!['evaluatorId'] == '${widget.profile["id"]}'))
-              Card(
-                  child: ListTile(
-                      title: Text(
-                          '${b["code"]} · ${checkFor(b)!['status'] == 'pending' ? 'New request' : 'In progress'}'),
-                      subtitle: Text(checkFor(b)!['notes'] ?? ''),
-                      trailing: const Icon(Icons.arrow_forward),
-                      onTap: () => showBatch(b)))
-        ]),
+                label: const Text('Start a batch'))
+        ],
+        const SizedBox(height: 16)
+      ],
       Text(evaluator ? 'Shared batches' : 'Batches',
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       const SizedBox(height: 10),
       TextField(
           key: const ValueKey('batch-search'),
+          controller: batchInput,
+          textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
               labelText: 'Search batches',
               hintText: 'Code, seed, stage or operator number',
               prefixIcon: Icon(Icons.search)),
-          onChanged: (value) => setState(() => batchSearch = value)),
+          onChanged: (value) => setState(() {
+                batchSearch = value;
+                batchLimit = 20;
+              })),
       const SizedBox(height: 12),
       Wrap(spacing: 8, children: [
         for (final filter in ['Active', 'Archived', 'All'])
           ChoiceChip(
               label: Text(filter),
               selected: batchFilter == filter,
-              onSelected: (_) => setState(() => batchFilter = filter))
+              onSelected: (_) => setState(() {
+                    batchFilter = filter;
+                    batchLimit = 20;
+                  }))
       ]),
       const SizedBox(height: 12),
-      Text('${filtered.length} matching batches',
+      Text(
+          '${filtered.length} matching ${filtered.length == 1 ? "batch" : "batches"}',
           style: const TextStyle(fontSize: 12, color: FieldColors.muted)),
-      ...batchCards(filtered),
+      const SizedBox(height: 8),
+      ...batchCards(filtered.take(batchLimit).toList()),
+      if (filtered.length > batchLimit)
+        TextButton(
+            onPressed: () => setState(() => batchLimit += 20),
+            child: const Text('Show more batches')),
     ];
   }
 
@@ -1474,7 +1768,9 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 ? a['status'] == 'resolved'
                 : a['status'] != 'resolved'))
         .toList();
-    return [
+    final panel =
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 16),
       const Text('Alerts',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       Wrap(spacing: 8, children: [
@@ -1482,97 +1778,294 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
           ChoiceChip(
               label: Text(filter),
               selected: alertFilter == filter,
-              onSelected: (_) => setState(() => alertFilter = filter))
+              onSelected: (_) => setState(() {
+                    alertFilter = filter;
+                    alertLimit = 10;
+                  }))
       ]),
       const SizedBox(height: 12),
       if (filtered.isEmpty)
-        empty('No $alertFilter alerts available.')
+        empty(unavailable.contains('alerts')
+            ? 'Could not load alerts. Pull down to refresh.'
+            : alertFilter == 'Open'
+                ? 'No open alerts.'
+                : alertFilter == 'Resolved'
+                    ? 'No resolved alerts.'
+                    : 'No alerts recorded.')
       else
-        ...filtered.map(alertCard),
-      const SizedBox(height: 14),
-      if (data['devices']!.isEmpty)
-        empty('No chamber is linked to this account.'),
-      for (final device in data['devices']!)
+        ...filtered.take(alertLimit).map(alertCard),
+      if (filtered.length > alertLimit)
+        TextButton(
+            onPressed: () => setState(() => alertLimit += 10),
+            child:
+                Text('Show more (${filtered.length - alertLimit} remaining)')),
+    ]);
+    final devices = data['devices']!;
+    if (devices.isEmpty) return [noChamber(), panel];
+    return [
+      for (final device in devices)
         ChamberCard(
             showConditions: true,
             device: device,
+            between: device == devices.first ? panel : null,
             reading: readingFor(device),
             sourceUnavailable: sensorUnavailable,
-            onTap: () => showDeviceSnapshot(device)),
+            onTap: () => showDeviceSnapshot(device))
     ];
   }
 
+  Widget noChamber() {
+    final failed =
+        unavailable.contains('devices') || unavailable.contains('workspace');
+    return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    const CircleAvatar(
+                        radius: 21,
+                        backgroundColor: FieldColors.mint,
+                        child: Icon(Icons.sensors_off,
+                            color: FieldColors.forest, size: 22)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(
+                            failed
+                                ? 'Chamber status unavailable'
+                                : evaluator
+                                    ? 'No shared chamber'
+                                    : 'No chamber linked',
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w800)))
+                  ]),
+                  const SizedBox(height: 10),
+                  Text(
+                      failed
+                          ? 'Check your connection and try again.'
+                          : evaluator
+                              ? 'Ask your grower to share chamber access. You can still review shared batches.'
+                              : 'Ask your administrator to link the chamber serial number to your account. Existing batches are still available.',
+                      style: const TextStyle(
+                          fontSize: 14, height: 1.4, color: FieldColors.muted)),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 12, children: [
+                    if (!failed && operator)
+                      TextButton(
+                          onPressed: () => setState(() => tab = 3),
+                          child: const Text('View registration')),
+                    TextButton.icon(
+                        onPressed: refreshing ? null : refresh,
+                        icon: const Icon(Icons.refresh, size: 17),
+                        label: const Text('Check again'))
+                  ])
+                ])));
+  }
+
+  Widget bell({bool dark = false}) => IconButton(
+      tooltip: 'Notifications',
+      onPressed: showInbox,
+      icon: Badge(
+          isLabelVisible: badge > 0,
+          label: Text('$badge'),
+          child: Icon(Icons.notifications_outlined,
+              color: dark ? Colors.white : FieldColors.ink, size: 22)));
+
+  Future<void> showInbox() async {
+    final open = alerts.where((a) => a['status'] != 'resolved').toList();
+    await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+            child: FractionallySizedBox(
+                heightFactor: .76,
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                    children: [
+                      Text('Notifications',
+                          style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 14),
+                      if (workflowPending)
+                        const LinearProgressIndicator()
+                      else if (!canWrite)
+                        empty(
+                            'Updates unavailable. Pull down on the workspace to retry.')
+                      else if (notices.isEmpty && open.isEmpty)
+                        empty('No notifications yet.'),
+                      for (final alert in open.take(5))
+                        ListTile(
+                            leading: const Icon(Icons.warning_amber,
+                                color: FieldColors.amber),
+                            title: Text('${alert['title']}'),
+                            subtitle: Text(displayDate(alert['created_at'])),
+                            onTap: () {
+                              Navigator.pop(sheet);
+                              unawaited(showAlert(alert));
+                            }),
+                      if (open.length > 5)
+                        TextButton(
+                            onPressed: () {
+                              Navigator.pop(sheet);
+                              setState(() {
+                                tab = 2;
+                                alertFilter = 'Open';
+                              });
+                            },
+                            child: const Text('All open alerts')),
+                      for (final n in notices)
+                        Card(
+                            child: ListTile(
+                                title: Text('${n['title']}'),
+                                subtitle: Text(
+                                    '${n['body']}\n${displayDate(n['at'])}'),
+                                trailing: (n['readBy'] as List?)?.contains(
+                                            '${widget.profile['id']}') ==
+                                        true
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Mark read',
+                                        icon: const Icon(Icons.done),
+                                        onPressed: busy || !canWrite
+                                            ? null
+                                            : () {
+                                                Navigator.pop(sheet);
+                                                unawaited(execute(
+                                                    'markNotices',
+                                                    [
+                                                      [n['id']]
+                                                    ],
+                                                    'Marked as read.'));
+                                              })))
+                    ]))));
+  }
+
+  Future<void> showRatings() async {
+    if (evaluator) {
+      openChecks('completed');
+      return;
+    }
+    final completed = ratings;
+    await showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+            child: FractionallySizedBox(
+                heightFactor: .68,
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                    children: [
+                      Text('Quality ratings',
+                          style: Theme.of(context).textTheme.titleLarge),
+                      if (completed.isEmpty)
+                        empty(
+                            'Completed checks on your batches will appear here.'),
+                      ...completed.map(ratingRow)
+                    ]))));
+  }
+
+  Future<void> requestPasswordReset() async {
+    final address = client.auth.currentUser?.email;
+    if (address == null || busy) return;
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+                title: const Text('Reset password?'),
+                content: Text('Send a password reset link to $address?'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Send email'))
+                ]));
+    if (!mounted || ok != true) return;
+    setState(() => busy = true);
+    try {
+      await client.auth
+          .resetPasswordForEmail(address, redirectTo: authCallbackUrl());
+      toast('Check your email to continue.');
+    } catch (e) {
+      toast(readableError(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   List<Widget> account() => [
+        StaffIdentity(
+            profile: widget.profile,
+            initials: initials,
+            applications: data['workflow_applications'] ?? [],
+            ratings: ratings,
+            pending: workflowPending,
+            available: canWrite,
+            onRatings: showRatings,
+            onEdit: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => ProfileForm(
+                        editing: true,
+                        profile: widget.profile,
+                        onSaved: (profile) {
+                          widget.onProfile(profile);
+                          Navigator.pop(context);
+                        })))),
+        section('Notifications', [
+          Card(
+              margin: EdgeInsets.zero,
+              child: Column(children: [
+                NotificationSettings(
+                    userId: widget.profile['id'],
+                    preferences: notificationPreferences,
+                    available: !unavailable.any((name) => [
+                          'workspace',
+                          'notification preferences'
+                        ].contains(name)),
+                    onRetry: refresh,
+                    onSave: source.savePreferences,
+                    onChanged: (preferences) =>
+                        setState(() => notificationPreferences = preferences)),
+                const Divider(height: 1),
+                ListTile(
+                    leading: const Icon(Icons.notifications_none),
+                    title: const Text('Inbox'),
+                    subtitle: Text('$unread unread updates'),
+                    onTap: showInbox,
+                    trailing: const Icon(Icons.chevron_right))
+              ]))
+        ]),
+        const SizedBox(height: 18),
         Card(
-            clipBehavior: Clip.antiAlias,
+            margin: EdgeInsets.zero,
             child: Column(children: [
-              Container(
-                  color: FieldColors.ink,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-                  child: ListTile(
-                      leading: CircleAvatar(
-                          backgroundColor: FieldColors.lime,
-                          foregroundColor: FieldColors.ink,
-                          child: Text(initials)),
-                      title: Text(
-                          '${widget.profile["display_name"] ?? firstName}',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800)),
-                      subtitle: Text(roleLabel,
-                          style: const TextStyle(color: FieldColors.lime)),
-                      trailing: IconButton(
-                          tooltip: 'Account details',
-                          color: Colors.white,
-                          onPressed: () => Navigator.push(
-                              context,
-                              MaterialPageRoute<void>(
-                                  builder: (_) => ProfileForm(
-                                      editing: true,
-                                      profile: widget.profile,
-                                      onSaved: (profile) {
-                                        widget.onProfile(profile);
-                                        Navigator.pop(context);
-                                      }))),
-                          icon: const Icon(Icons.edit_outlined)))),
-              if (widget.profile["organization"] != null)
-                ListTile(
-                    title: const Text('Organization'),
-                    subtitle: Text('${widget.profile["organization"]}')),
               ListTile(
-                  leading: const Icon(Icons.email_outlined),
-                  title: const Text('Email'),
-                  subtitle:
-                      Text('${widget.profile["email"] ?? "Unavailable"}')),
-              if (widget.profile["phone"] != null)
-                ListTile(
-                    leading: const Icon(Icons.phone_outlined),
-                    title: const Text('Mobile'),
-                    subtitle: Text('${widget.profile["phone"]}')),
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Reset password'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: busy ? null : requestPasswordReset),
+              const Divider(height: 1),
+              ExpansionTile(
+                  key: const PageStorageKey('field-account-help'),
+                  leading: const Icon(Icons.help_outline),
+                  title: const Text('Help & app details'),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    Text(rolePurpose),
+                    const SizedBox(height: 10),
+                    const Text(
+                        'Pull down to refresh. Badges appear in the app only. A connection is required to save changes.'),
+                    const SizedBox(height: 10),
+                    const Text(
+                        'Use the web portal for access approvals and exports.')
+                  ])
             ])),
-        section('Notification preferences', [
-          const Text(
-              'Choose which saved alerts contribute to your in-app badge. Phone push delivery is not enabled.'),
-          NotificationSettings(
-              userId: widget.profile['id'],
-              preferences: notificationPreferences,
-              available: !unavailable.any((name) =>
-                  ['workspace', 'notification preferences'].contains(name)),
-              onRetry: refresh,
-              onSave: source.savePreferences,
-              onChanged: (preferences) =>
-                  setState(() => notificationPreferences = preferences)),
-        ]),
-        section('About this app', [
-          Text(rolePurpose),
-          const SizedBox(height: 10),
-          const Text(
-              'SproutSync Field is your mobile workspace for chamber checks, label scanning, batch updates and independent assessments. It shares authorized records with the web app. Planning, access administration and exports are handled on the web.'),
-          const SizedBox(height: 12),
-          const Text(
-              'Connection required. The app retains the last view in memory during refresh failures; it does not save an offline copy or queue actions.')
-        ]),
         const SizedBox(height: 24),
         OutlinedButton.icon(
             onPressed: signOut,
@@ -1597,12 +2090,14 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
 
   @override
   Widget build(BuildContext context) {
-    final content = switch (tab) {
-      0 => home(),
-      1 => batchList(),
-      2 => alertList(),
-      _ => account()
-    };
+    final content = loading
+        ? <Widget>[]
+        : switch (tab) {
+            0 => home(),
+            1 => batchList(),
+            2 => alertList(),
+            _ => account()
+          };
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       appBar: tab == 0
@@ -1614,18 +2109,29 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                     Text(
                         [
                           'SproutSync',
-                          evaluator ? 'Requests' : 'Trays',
+                          evaluator ? 'Check requests' : 'Trays',
                           evaluator ? 'Conditions' : 'Machine',
                           'Account'
                         ][tab],
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (tab == 1 || tab == 2)
-                      Text(roleLabel,
-                          style: const TextStyle(
-                              fontSize: 11, color: FieldColors.muted)),
+                        style: const TextStyle(
+                            fontFamily: 'Figtree',
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800)),
                   ]),
-              actions: [...workspaceTools()]),
+              actions: [
+                  if (tab == 1)
+                    IconButton(
+                        tooltip: 'Scan label',
+                        onPressed: loading ? null : scanWorkspace,
+                        icon: const Icon(Icons.qr_code_scanner)),
+                  if (tab == 2)
+                    IconButton(
+                        tooltip: 'Refresh workspace',
+                        onPressed: refreshing ? null : refresh,
+                        icon: const Icon(Icons.refresh)),
+                  bell()
+                ]),
       body: SafeArea(
           child: loading
               ? const FieldLoading()
@@ -1636,14 +2142,19 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                   Expanded(
                       child: AnimatedSwitcher(
                           duration:
-                              Duration(milliseconds: reduceMotion ? 0 : 180),
+                              Duration(milliseconds: reduceMotion ? 0 : 130),
                           transitionBuilder: (child, animation) =>
-                              FadeTransition(opacity: animation, child: child),
+                              RepaintBoundary(
+                                  child: FadeTransition(
+                                      opacity: animation, child: child)),
                           child: RefreshIndicator(
                               key: ValueKey(tab),
                               onRefresh: refresh,
                               child: ListView(
-                                  key: PageStorageKey('field-tab-$tab'),
+                                  key: PageStorageKey(
+                                      'field-tab-$tab-${tab == 1 ? (evaluator ? checkTab : traySection) : 0}'),
+                                  keyboardDismissBehavior:
+                                      ScrollViewKeyboardDismissBehavior.onDrag,
                                   physics:
                                       const AlwaysScrollableScrollPhysics(),
                                   padding: EdgeInsets.fromLTRB(
@@ -1658,7 +2169,7 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                             child: Text(
                                                 lastSync == null
                                                     ? 'Sync pending'
-                                                    : 'Updated ${readingAge(lastSync!.toIso8601String(), DateTime.now())}',
+                                                    : 'Synced · ${readingAge(lastSync!.toIso8601String(), DateTime.now())}',
                                                 style: const TextStyle(
                                                     fontSize: 11,
                                                     color: FieldColors.muted))),
@@ -1673,14 +2184,13 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                                               '$error ${lastSync == null ? 'Unavailable sources may be empty.' : 'Last complete sync: ${displayDate(lastSync!.toIso8601String())}. Some records may be outdated.'}',
                                           warning: true,
                                           onRetry: refreshing ? null : refresh)
-                                    else if (tab != 0)
-                                      Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 12),
+                                    else if (workflowPending)
+                                      const Padding(
+                                          padding: EdgeInsets.only(bottom: 8),
                                           child: Text(
-                                              'Updated ${readingAge(lastSync?.toIso8601String(), DateTime.now())}',
-                                              style: const TextStyle(
-                                                  fontSize: 11,
+                                              'Connecting to the workspace…',
+                                              style: TextStyle(
+                                                  fontSize: 12,
                                                   color: FieldColors.muted))),
                                     if (!source.workflowEnabled && tab == 3)
                                       const FieldNotice(
@@ -1692,9 +2202,14 @@ class _MobileWorkspaceState extends State<MobileWorkspace>
                 ])),
       bottomNavigationBar: FieldNav(
           index: tab,
-          onPick: (i) => setState(() => tab = i),
-          badge: notificationCount +
-              notices.where((n) => (n['readBy'] as List).isEmpty).length,
+          onPick: (i) => setState(() {
+                tab = i;
+                if (i == 1) {
+                  checkTab = 0;
+                  queueFilter = null;
+                }
+              }),
+          badge: badge,
           items: [
             ('Home', Icons.home_outlined),
             (
@@ -1784,21 +2299,57 @@ class _RecordEditorState extends State<RecordEditor> {
 
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
-    if (widget.fields.any((f) => f.stars)) {
+    final scores = widget.fields.where((f) => f.stars);
+    if (scores.isNotEmpty) {
+      FocusScope.of(context).unfocus();
+      var inspected = false;
       final ok = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
-                  title: const Text('Publish this assessment?'),
-                  content:
-                      const Text('Scores cannot be edited after submission.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Review')),
-                    TextButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Publish'))
-                  ]));
+          builder: (ctx) => StatefulBuilder(
+              builder: (ctx, change) => AlertDialog(
+                      scrollable: true,
+                      title: const Text('Publish this assessment?'),
+                      content: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(widget.title,
+                                style: Theme.of(ctx).textTheme.titleMedium),
+                            const SizedBox(height: 12),
+                            for (final score in scores)
+                              Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(children: [
+                                    Expanded(child: Text(score.label)),
+                                    const SizedBox(width: 12),
+                                    Text('${controllers[score.key]!.text}/5',
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: FieldColors.forest))
+                                  ])),
+                            const Divider(),
+                            CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                value: inspected,
+                                onChanged: (v) =>
+                                    change(() => inspected = v == true),
+                                title: const Text(
+                                    'I inspected a physical sample of this batch.')),
+                            const Text(
+                                'Scores cannot be edited after submission.',
+                                style: TextStyle(color: FieldColors.muted)),
+                          ]),
+                      actions: [
+                        TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Review')),
+                        FilledButton(
+                            onPressed: inspected
+                                ? () => Navigator.pop(ctx, true)
+                                : null,
+                            child: const Text('Publish'))
+                      ])));
       if (ok != true || !mounted) return;
     }
     setState(() {
@@ -1906,7 +2457,46 @@ class _RecordEditorState extends State<RecordEditor> {
                                                   : (value) =>
                                                       controllers[f.key]!.text = value ?? '',
                                               validator: (value) => f.required && (value == null || value.isEmpty) ? 'Required' : null)
-                                          : TextFormField(keyboardType: f.numeric ? const TextInputType.numberWithOptions(decimal: true) : null, controller: controllers[f.key], enabled: !busy && !widget.readOnly, maxLines: f.multiline ? 4 : 1, maxLength: f.multiline ? 2000 : f.maxLength, decoration: InputDecoration(labelText: f.label), validator: (value) => f.required && (value?.trim().isEmpty ?? true) ? 'Required' : null)),
+                                          : TextFormField(
+                                              keyboardType: f.numeric ? const TextInputType.numberWithOptions(decimal: true) : null,
+                                              textInputAction: f.multiline
+                                                  ? TextInputAction.newline
+                                                  : f == widget.fields.last
+                                                      ? TextInputAction.done
+                                                      : TextInputAction.next,
+                                              controller: controllers[f.key],
+                                              enabled: !busy && !widget.readOnly,
+                                              maxLines: f.multiline ? 4 : 1,
+                                              maxLength: f.multiline ? 2000 : f.maxLength,
+                                              decoration: InputDecoration(labelText: f.label, errorMaxLines: 3),
+                                              validator: (value) {
+                                                final text =
+                                                    value?.trim() ?? '';
+                                                if (text.isEmpty) {
+                                                  return f.required
+                                                      ? 'Required'
+                                                      : null;
+                                                }
+                                                if (f.numeric) {
+                                                  final weight =
+                                                      double.tryParse(text);
+                                                  if (weight == null ||
+                                                      !weight.isFinite ||
+                                                      weight < 0) {
+                                                    return 'Enter a non-negative weight in kg.';
+                                                  }
+                                                  if (f.key == 'kg' &&
+                                                      (weight < .5 ||
+                                                          weight > 3)) {
+                                                    return 'Use a seed weight from 0.5 to 3 kg.';
+                                                  }
+                                                }
+                                                if (f.key == 'observations' &&
+                                                    text.length < 10) {
+                                                  return 'Describe the sample in at least 10 characters.';
+                                                }
+                                                return null;
+                                              })),
                             if (error != null)
                               Text(error!,
                                   style: TextStyle(

@@ -31,10 +31,26 @@ void main() {
     expect(find.text('1 · Find'), findsOneWidget);
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    expect(find.text("I'm buying sprouts"), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Browse growers as a guest'), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getStringList('savedStores'), ['one']);
     expect(prefs.getBool('welcomeSeen'), isTrue);
+  });
+
+  testWidgets('tour swipes forward and back without skipping the role choice',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(entry());
+    await tester.pumpAndSettle();
+    await tester.flingFrom(
+        tester.getCenter(find.byType(Image).first), const Offset(-260, 0), 850);
+    await tester.pumpAndSettle();
+    expect(find.text('2 · Compare'), findsOneWidget);
+    await tester.flingFrom(
+        tester.getCenter(find.byType(Image).first), const Offset(260, 0), 850);
+    await tester.pumpAndSettle();
+    expect(find.text('1 · Find'), findsOneWidget);
   });
 
   testWidgets('three slides lead to buyer and staff choices on a narrow phone',
@@ -169,6 +185,53 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Baguio');
     await tester.pumpAndSettle();
     expect(find.text('No growers found'), findsOneWidget);
+    await tester.tap(find.text('Clear filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test Farm'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+      'saved growers beyond page one retry the failed page on a narrow phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(375, 750);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({
+      'savedStores': ['store-100']
+    });
+    final offsets = <int>[];
+    await tester.pumpWidget(MaterialApp(
+        theme: fieldTheme(),
+        home: BuyerDirectory(
+            onExit: () {},
+            fetch: (offset) async {
+              offsets.add(offset);
+              if (offsets.length == 2) throw const FormatException();
+              return List.generate(
+                  offset == 0 ? 100 : 1,
+                  (i) => {
+                        'id': 'store-${offset + i}',
+                        'store_name': 'Farm ${offset + i}',
+                        'city': 'Manila',
+                        'pickup': 'Gate',
+                        'photo_key': 'harvest',
+                        'availability': 'available',
+                        'price_per_kg': 85,
+                        'min_order_kg': 1
+                      });
+            })));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cannot load more growers'), findsOneWidget);
+    expect(find.text('No saved growers yet'), findsNothing);
+    await tester.tap(find.byTooltip('Refresh growers'));
+    await tester.pumpAndSettle();
+    expect(offsets, [0, 100, 100]);
+    expect(find.text('Farm 100'), findsOneWidget);
+    expect(find.text('Farm 0'), findsNothing);
+    expect(find.text('Load more growers'), findsNothing);
     expect(tester.takeException(), isNull);
   });
   testWidgets(
