@@ -22,6 +22,7 @@ type RegistrationChallenge = {
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const response = await apiFetch(url, {
     method: "POST",
+    redirect: "error",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
@@ -35,6 +36,9 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
           ? String(data.detail[0].msg)
           : "The service could not complete this request. Try again.";
     throw new Error(detail);
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("No confirmation received. Check your connection and try again.");
   }
   return data as T;
 }
@@ -375,21 +379,29 @@ export function RegisterPage() {
 
   async function submitRegistration(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError("");
     setNotice("");
 
     if (step === 0) {
       setTouched((t) => ({ ...t, name: true, email: true, password: true, confirm: true }));
-      const firstErr = Object.values(step1Errors).find(Boolean);
-      if (firstErr) return setError(firstErr);
+      const invalid = (Object.keys(step1Errors) as (keyof typeof step1Errors)[]).find(k => step1Errors[k]);
+      if (invalid) {
+        document.getElementById("reg-" + invalid)?.focus();
+        return setError(step1Errors[invalid]);
+      }
       setStep(1);
+      requestAnimationFrame(() => document.getElementById("reg-org")?.focus());
       return;
     }
 
     if (step === 1) {
       setTouched((t) => ({ ...t, org: true, city: true, phone: true, proof: true }));
-      const firstErr = Object.values(step2Errors).find(Boolean);
-      if (firstErr) return setError(firstErr);
+      const invalid = (Object.keys(step2Errors) as (keyof typeof step2Errors)[]).find(k => step2Errors[k]);
+      if (invalid) {
+        document.getElementById("reg-" + invalid)?.focus();
+        return setError(step2Errors[invalid]);
+      }
       setBusy(true);
       try {
         if (googleOnboarding) {
@@ -455,7 +467,7 @@ export function RegisterPage() {
           return;
         }
 
-        const res = await postJson<RegistrationChallenge>("/api/v1/auth/register", {
+        const res = await postJson<RegistrationChallenge & { status: string }>("/api/v1/auth/register", {
           full_name: f.name.trim(),
           email: f.email.trim().toLowerCase(),
           password: f.password,
@@ -466,6 +478,12 @@ export function RegisterPage() {
           requested_role: role,
           role_proof: f.proof.trim(),
         });
+        if (res.status !== "pending_verification" ||
+            res.verification_channel !== (isGrower ? "sms" : "email") ||
+            typeof res.registration_token !== "string" || !res.registration_token.trim() ||
+            typeof res.masked_target !== "string" || !res.masked_target.trim()) {
+          throw new Error("Registration was not confirmed. Check your details and try again.");
+        }
         setChallenge(res);
         setNextPhone(f.phone.trim());
         setStep(2);
@@ -491,12 +509,22 @@ export function RegisterPage() {
       const endpoint = challenge.verification_channel === "sms"
         ? "/api/v1/auth/verify/sms/confirm"
         : "/api/v1/auth/verify/email/confirm";
-      const res = await postJson<{ status: string; message: string; can_sign_in: boolean }>(endpoint, {
+      const res = await postJson<{ status: string; message: string; can_sign_in: boolean;
+        verification_channel: string; phone_verified: boolean; email_verified: boolean }>(endpoint, {
         ...(challenge.registration_token ? { registration_token: challenge.registration_token } : {}),
         code: otp.replace(/\D/g, ""),
       });
+      const contactVerified = challenge.verification_channel === "sms" ? res.phone_verified : res.email_verified;
+      if (!["verified", "already_verified"].includes(res.status) ||
+          res.verification_channel !== challenge.verification_channel ||
+          contactVerified !== true || res.can_sign_in !== true) {
+        throw new Error("Verification was not confirmed. Check the code or request a new one.");
+      }
       setVerified(true);
       setNotice(res.message);
+      setOtp("");
+      setChallenge(null);
+      setF(prev => ({...prev, password: "", confirm: ""}));
       if (session) {
         refresh();
         navigate("/workspace/overview");
@@ -571,7 +599,7 @@ export function RegisterPage() {
     ? "Your role application is queued for administrator approval."
     : step === 2 && challenge
       ? challenge.verification_channel === "sms"
-        ? `Enter the 6-digit TextBee SMS code sent to ${challenge.masked_target}.`
+        ? `Enter the 6-digit SMS code sent to ${challenge.masked_target}.`
         : `Enter the 6-digit code sent to ${challenge.masked_target}.`
       : googleOnboarding
         ? "Your Google email is connected. Create your SproutSync password and enter your role details to finish registering."
@@ -732,7 +760,7 @@ export function RegisterPage() {
           {error && <Callout tone="red"><span role="alert">{error}</span></Callout>}
 
           <div className="flex gap-2">
-            {step === 1 && <Button variant="outline" onClick={() => { setStep(0); setError(""); }}>Back</Button>}
+            {step === 1 && <Button variant="outline" disabled={busy} onClick={() => { setStep(0); setError(""); }}>Back</Button>}
             <Button
               type="submit"
               block

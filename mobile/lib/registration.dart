@@ -267,9 +267,12 @@ class _RegistrationState extends State<StaffRegistration> {
                 ? TextCapitalization.words
                 : TextCapitalization.none,
             autofillHints: autofill == null ? null : [autofill],
-            textInputAction:
-                key == 'code' ? TextInputAction.done : TextInputAction.next,
-            onFieldSubmitted: key == 'code' ? (_) => advance() : null,
+            textInputAction: const {'code', 'repeat', 'city'}.contains(key)
+                ? TextInputAction.done
+                : TextInputAction.next,
+            onFieldSubmitted: const {'code', 'repeat', 'city'}.contains(key)
+                ? (_) => advance()
+                : null,
             maxLength: max,
             obscureText: secret && !visible,
             enableSuggestions: !secret,

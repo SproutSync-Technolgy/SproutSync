@@ -3,6 +3,8 @@
 import hashlib
 import hmac
 import logging
+import os
+import re
 import secrets
 import smtplib
 from contextlib import asynccontextmanager
@@ -356,13 +358,17 @@ class BatchResponse(BaseModel):
 @app.get("/", include_in_schema=False)
 @app.get("/health", response_model=HealthResponse, include_in_schema=False)
 @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
-def health() -> HealthResponse:
+def health(response: Response) -> HealthResponse:
     """Check whether the API process responds (public).
 
     Returns 200 without querying the database or broker. Use this for process
     restart checks. Use /api/v1/ready for database/schema readiness and the
     protected /api/v1/system/connections for other service diagnostics.
     """
+    revision = os.getenv("RENDER_GIT_COMMIT", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision):
+        response.headers["X-SproutSync-Revision"] = revision
+    response.headers["Cache-Control"] = "no-store"
     return HealthResponse(status="ok", service="sproutsync-api")
 
 

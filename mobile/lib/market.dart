@@ -79,6 +79,7 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
   }
 
   void replay() => setState(() {
+        replaying = true;
         step = 0;
         showTour = true;
       });
@@ -98,8 +99,17 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
     }
   }
 
+  bool replaying = false;
+  int warmed = -1;
+  void advance(int direction) {
+    final next = step + direction;
+    if (next < 0 || next >= _slides.length) return;
+    setState(() => step = next);
+  }
+
   void finish() => setState(() {
-        firstVisit = true;
+        firstVisit = !replaying;
+        replaying = false;
         showTour = false;
       });
 
@@ -112,164 +122,192 @@ class _WelcomeFlowState extends State<WelcomeFlow> {
                   semanticsLabel: 'Opening SproutSync')));
     }
     if (showTour == false) return widget.builder(firstVisit);
-    final slide = _slides[step];
     final last = step == _slides.length - 1;
+    if (!last && warmed != step) {
+      warmed = step;
+      final next = step + 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || showTour != true || step + 1 != next) return;
+        precacheImage(
+            ResizeImage(AssetImage('assets/${_photos[_slides[next].$1]}'),
+                width: _photoWidth(context)),
+            context);
+      });
+    }
+    final slide = _slides[step];
     final duration = Duration(
         milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180);
     return Scaffold(
       body: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
         final photoHeight = ((constraints.maxWidth - 24) * 1.075)
             .clamp(160.0, (constraints.maxHeight * .54).clamp(160.0, 480.0));
-        return SingleChildScrollView(
-            child: ConstrainedBox(
-          constraints: BoxConstraints(
-              minHeight: constraints.maxHeight.clamp(0.0, 680.0)),
-          child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                          child: ClipRRect(
-                              borderRadius: BorderRadius.circular(32),
-                              child: SizedBox(
-                                  height: photoHeight,
-                                  child: Stack(fit: StackFit.expand, children: [
-                                    AnimatedSwitcher(
-                                        duration: duration,
-                                        layoutBuilder: (current, previous) =>
-                                            Stack(
-                                                fit: StackFit.expand,
-                                                children: [
-                                                  ...previous,
-                                                  if (current != null) current
-                                                ]),
-                                        transitionBuilder: (child, animation) =>
-                                            FadeTransition(
-                                                opacity: animation,
-                                                child: ScaleTransition(
-                                                    scale: Tween<double>(
-                                                            begin: 1.015,
-                                                            end: 1)
-                                                        .animate(animation),
-                                                    child: child)),
-                                        child: Image.asset(
-                                            'assets/${_photos[slide.$1]}',
-                                            cacheWidth: _photoWidth(context),
-                                            key: ValueKey(step),
-                                            fit: BoxFit.cover,
-                                            excludeFromSemantics: true)),
-                                    const DecoratedBox(
-                                        decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                                begin: Alignment.topCenter,
-                                                end: Alignment.bottomCenter,
-                                                colors: [
-                                          Colors.transparent,
-                                          Colors.transparent,
-                                          Color(0xb30e2a20)
-                                        ]))),
-                                    Positioned(
-                                        top: 12,
-                                        right: 12,
-                                        child: TextButton(
-                                            onPressed: finish,
-                                            style: TextButton.styleFrom(
-                                                minimumSize: const Size(48, 30),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10),
-                                                textStyle: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight:
-                                                        FontWeight.w600),
-                                                backgroundColor: Colors.white,
-                                                foregroundColor:
-                                                    FieldColors.ink),
-                                            child: const Text('Skip'))),
-                                    Positioned(
-                                        left: 16,
-                                        bottom: 16,
-                                        right: 16,
-                                        child: Align(
-                                            alignment: Alignment.centerLeft,
-                                            child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                    color: FieldColors.lime,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            30)),
-                                                child: Padding(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 5),
-                                                    child: Text(
-                                                        '${step + 1} · ${slide.$2}',
-                                                        style: const TextStyle(
-                                                            fontWeight:
-                                                                FontWeight.w700,
-                                                            fontSize: 11,
-                                                            color: FieldColors
-                                                                .ink)))))),
-                                  ])))),
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-                          child: Semantics(
-                              liveRegion: true,
-                              header: true,
-                              child: Text(slide.$3,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineMedium
-                                      ?.copyWith(
-                                          height: 1.08,
-                                          fontSize: 30,
-                                          fontWeight: FontWeight.w600)))),
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                          child: Text(slide.$4,
-                              style: const TextStyle(
-                                  height: 1.5,
-                                  fontSize: 15,
-                                  color: FieldColors.muted))),
-                    ]),
-                Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
-                    child: Column(
+        return GestureDetector(
+            onHorizontalDragEnd: (details) {
+              final speed = details.primaryVelocity ?? 0;
+              if (speed.abs() > 180) advance(speed < 0 ? 1 : -1);
+            },
+            child: SingleChildScrollView(
+                child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Semantics(
-                              label: 'Step ${step + 1} of ${_slides.length}',
-                              child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    for (var i = 0; i < _slides.length; i++)
-                                      AnimatedContainer(
-                                          duration: duration,
-                                          height: 8,
-                                          width: i == step ? 28 : 8,
-                                          margin: const EdgeInsets.symmetric(
-                                              horizontal: 3),
-                                          decoration: BoxDecoration(
-                                              color: i == step
-                                                  ? FieldColors.ink
-                                                  : const Color(0xffc3cdc5),
-                                              borderRadius:
-                                                  BorderRadius.circular(8))),
-                                  ])),
-                          const SizedBox(height: 20),
-                          FilledButton.icon(
-                              onPressed:
-                                  last ? finish : () => setState(() => step++),
-                              icon: const Icon(Icons.arrow_forward),
-                              iconAlignment: IconAlignment.end,
-                              label: Text(last ? 'Get started' : 'Next')),
-                        ])),
-              ]),
-        ));
+                          Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                              child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(32),
+                                  child: SizedBox(
+                                      height: photoHeight,
+                                      child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            AnimatedSwitcher(
+                                                duration: duration,
+                                                layoutBuilder: (current,
+                                                        previous) =>
+                                                    Stack(
+                                                        fit: StackFit.expand,
+                                                        children: [
+                                                          ...previous,
+                                                          if (current != null)
+                                                            current
+                                                        ]),
+                                                transitionBuilder: (child,
+                                                        animation) =>
+                                                    FadeTransition(
+                                                        opacity: animation,
+                                                        child: RepaintBoundary(
+                                                            child: child)),
+                                                child: Image.asset(
+                                                    'assets/${_photos[slide.$1]}',
+                                                    cacheWidth:
+                                                        _photoWidth(context),
+                                                    key: ValueKey(step),
+                                                    fit: BoxFit.cover,
+                                                    excludeFromSemantics:
+                                                        true)),
+                                            const DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                        begin:
+                                                            Alignment.topCenter,
+                                                        end: Alignment
+                                                            .bottomCenter,
+                                                        colors: [
+                                                  Colors.transparent,
+                                                  Colors.transparent,
+                                                  Color(0xb30e2a20)
+                                                ]))),
+                                            Positioned(
+                                                top: 12,
+                                                right: 12,
+                                                child: TextButton(
+                                                    onPressed: finish,
+                                                    style: TextButton.styleFrom(
+                                                        minimumSize: const Size(
+                                                            60, 44),
+                                                        padding: const EdgeInsets
+                                                            .symmetric(
+                                                            horizontal: 10),
+                                                        textStyle:
+                                                            const TextStyle(
+                                                                fontSize: 12,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600),
+                                                        backgroundColor:
+                                                            Colors.white,
+                                                        foregroundColor:
+                                                            FieldColors.ink),
+                                                    child: const Text('Skip'))),
+                                            Positioned(
+                                                left: 16,
+                                                bottom: 16,
+                                                right: 16,
+                                                child: Align(
+                                                    alignment:
+                                                        Alignment.centerLeft,
+                                                    child: DecoratedBox(
+                                                        decoration: BoxDecoration(
+                                                            color: FieldColors
+                                                                .lime,
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                    30)),
+                                                        child: Padding(
+                                                            padding: const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 12,
+                                                                vertical: 5),
+                                                            child: Text(
+                                                                '${step + 1} · ${slide.$2}',
+                                                                style: const TextStyle(
+                                                                    fontWeight:
+                                                                        FontWeight.w700,
+                                                                    fontSize: 11,
+                                                                    color: FieldColors.ink)))))),
+                                          ])))),
+                          Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                              child: Semantics(
+                                  liveRegion: true,
+                                  header: true,
+                                  child: Text(slide.$3,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineMedium
+                                          ?.copyWith(
+                                              height: 1.08,
+                                              fontSize: 30,
+                                              fontWeight: FontWeight.w600)))),
+                          Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                              child: Text(slide.$4,
+                                  style: const TextStyle(
+                                      height: 1.5,
+                                      fontSize: 15,
+                                      color: FieldColors.muted))),
+                        ]),
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 26, 24, 24),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                  label:
+                                      'Step ${step + 1} of ${_slides.length}',
+                                  child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        for (var i = 0; i < _slides.length; i++)
+                                          AnimatedContainer(
+                                              duration: duration,
+                                              height: 8,
+                                              width: i == step ? 28 : 8,
+                                              margin:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 3),
+                                              decoration: BoxDecoration(
+                                                  color: i == step
+                                                      ? FieldColors.ink
+                                                      : const Color(0xffc3cdc5),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          8))),
+                                      ])),
+                              const SizedBox(height: 20),
+                              FilledButton.icon(
+                                  onPressed: last ? finish : () => advance(1),
+                                  icon: const Icon(Icons.arrow_forward),
+                                  iconAlignment: IconAlignment.end,
+                                  label: Text(last ? 'Get started' : 'Next')),
+                            ])),
+                  ]),
+            )));
       })),
     );
   }
@@ -298,18 +336,30 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   List<FieldRecord> stores = [];
   Set<String> saved = {};
   bool loading = false, more = false, failed = false, writing = false;
+  int nextOffset = 0;
+  bool retryAppend = false;
+  bool get missingSaved =>
+      saved.isNotEmpty &&
+      !stores.map((row) => row['id']).toSet().containsAll(saved);
   String query = '';
   final search = TextEditingController();
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted) {
-        setState(
-            () => saved = (prefs.getStringList('savedStores') ?? []).toSet());
-      }
-    });
+    restoreSaved();
     load();
+  }
+
+  Future<void> restoreSaved() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || writing) return;
+      setState(
+          () => saved = (prefs.getStringList('savedStores') ?? []).toSet());
+      if (tab == 2 && more && missingSaved) load(append: true);
+    } catch (_) {
+      message('Saved growers could not be loaded on this device.');
+    }
   }
 
   @override
@@ -324,30 +374,52 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
       loading = true;
       failed = false;
     });
+    var continuing = append;
     try {
-      final offset = append ? stores.length : 0;
-      final rows = await (widget.fetch?.call(offset) ?? _read(offset))
-          .timeout(const Duration(seconds: 12));
-      if (rows.any((r) =>
-          r['id'] is! String ||
-          r['store_name'] is! String ||
-          r['price_per_kg'] is! num ||
-          r['min_order_kg'] is! num ||
-          !_photos.containsKey(r['photo_key']) ||
-          !['available', 'limited', 'sold_out'].contains(r['availability']))) {
-        throw const FormatException();
-      }
-      if (mounted) {
+      // A saved grower may be several pages away. Bound each lookup to avoid
+      // draining a phone's data plan when a listing has been withdrawn.
+      for (var page = 0; page < 3; page++) {
+        final offset = continuing ? nextOffset : 0;
+        final rows = await (widget.fetch?.call(offset) ?? _read(offset))
+            .timeout(const Duration(seconds: 12));
+        if (!mounted) return;
+        if (rows.any((r) =>
+            r['id'] is! String ||
+            r['store_name'] is! String ||
+            r['price_per_kg'] is! num ||
+            r['min_order_kg'] is! num ||
+            (r['rating_average'] != null && r['rating_average'] is! num) ||
+            !_photos.containsKey(r['photo_key']) ||
+            !['available', 'limited', 'sold_out']
+                .contains(r['availability']))) {
+          throw const FormatException();
+        }
+        final merged = <String, FieldRecord>{
+          if (continuing)
+            for (final row in stores) row['id']: row,
+          for (final row in rows) row['id']: row
+        };
+        if (continuing &&
+            rows.length == 100 &&
+            merged.length == stores.length) {
+          throw const FormatException();
+        }
         setState(() {
-          stores = {
-            for (final row in [if (append) ...stores, ...rows]) row['id']: row
-          }.values.toList();
+          stores = merged.values.toList();
+          nextOffset = offset + rows.length;
           more = rows.length == 100;
           if (!stores.any((row) => row['city'] == city)) city = '';
         });
+        if (tab != 2 || !more || !missingSaved) break;
+        continuing = true;
       }
     } catch (_) {
-      if (mounted) setState(() => failed = true);
+      if (mounted) {
+        setState(() {
+          failed = true;
+          retryAppend = continuing;
+        });
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -441,6 +513,9 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                       title: Text('${store["pickup"]}, ${store["city"]}'),
                       subtitle: Text('${store["hours"] ?? ""}')),
                   Text('Minimum order · ${store["min_order_kg"]} kg'),
+                  if (harvest(store) case final date?)
+                    Text(
+                        'Next harvest · ${MaterialLocalizations.of(ctx).formatMediumDate(date.toLocal())}'),
                   const SizedBox(height: 18),
                   if (contacts.isEmpty)
                     const Text('No public contact details available.'),
@@ -560,6 +635,19 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
   void pick(int next) {
     FocusScope.of(context).unfocus();
     setState(() => tab = next);
+    if (next == 2 && more && missingSaved && !failed) load(append: true);
+  }
+
+  void clearFilters() {
+    FocusScope.of(context).unfocus();
+    search.clear();
+    setState(() {
+      query = '';
+      city = '';
+      stock = 'All';
+      homeFilter = 'All';
+      order = 'Top rated';
+    });
   }
 
   void buyingHelp() => showModalBottomSheet<void>(
@@ -706,29 +794,23 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
 
   Widget filters(
           List<String> options, String selected, ValueChanged<String> choose) =>
-      SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final label in options)
-              Padding(
-                  padding: const EdgeInsets.only(right: 7),
-                  child: ChoiceChip(
-                      label: Text(label),
-                      showCheckmark: false,
-                      selected: label == selected,
-                      onSelected: (_) => choose(label),
-                      selectedColor: FieldColors.ink,
-                      backgroundColor: Colors.white,
-                      shape: const StadiumBorder(),
-                      side: const BorderSide(color: Color(0xffdce5df)),
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      labelStyle: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: label == selected
-                              ? Colors.white
-                              : FieldColors.ink)))
-          ]));
+      Wrap(spacing: 6, runSpacing: 2, children: [
+        for (final label in options)
+          ChoiceChip(
+              label: Text(label),
+              showCheckmark: false,
+              selected: label == selected,
+              onSelected: (_) => choose(label),
+              selectedColor: FieldColors.ink,
+              backgroundColor: Colors.white,
+              shape: const StadiumBorder(),
+              side: const BorderSide(color: Color(0xffdce5df)),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              labelStyle: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: label == selected ? Colors.white : FieldColors.ink))
+      ]);
 
   Widget select(String label, String value, List<String> choices,
           ValueChanged<String> change) =>
@@ -822,7 +904,17 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
         .toList()
       ..sort();
     final account = tab == 3;
-    final empty = tab == 2 ? 'No saved growers yet' : 'No growers found';
+    final filtered = tab == 1
+        ? query.trim().isNotEmpty || city.isNotEmpty || stock != 'All'
+        : tab == 0 && homeFilter != 'All';
+    final canLoadMore = more && (tab != 2 || missingSaved);
+    final empty = tab == 2
+        ? saved.isEmpty
+            ? 'No saved growers yet'
+            : 'Saved growers unavailable'
+        : filtered
+            ? 'No growers found'
+            : 'No stores published yet';
     return PopScope(
         canPop: false,
         onPopInvokedWithResult: (popped, _) {
@@ -930,6 +1022,11 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                                         ] else ...[
                                           if (tab == 1) ...[
                                             TextField(
+                                                textInputAction:
+                                                    TextInputAction.search,
+                                                keyboardType:
+                                                    TextInputType.text,
+                                                autocorrect: false,
                                                 controller: search,
                                                 onChanged: (v) =>
                                                     setState(() => query = v),
@@ -982,11 +1079,22 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                                             const SizedBox(height: 10),
                                             if (!loading && !failed)
                                               Text(
-                                                  '${rows.length} ${rows.length == 1 ? "grower" : "growers"} found',
+                                                  '${rows.length} ${rows.length == 1 ? "grower" : "growers"} found${more ? " in loaded listings" : ""}',
                                                   style: const TextStyle(
                                                       fontSize: 12,
                                                       color: FieldColors.muted))
                                           ],
+                                          if (filtered)
+                                            Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: TextButton.icon(
+                                                    onPressed: clearFilters,
+                                                    icon: const Icon(
+                                                        Icons
+                                                            .filter_alt_off_outlined,
+                                                        size: 18),
+                                                    label: const Text(
+                                                        'Clear filters'))),
                                           if (loading)
                                             const Padding(
                                                 padding: EdgeInsets.symmetric(
@@ -998,8 +1106,9 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                                           if (failed)
                                             Card(
                                                 child: ListTile(
-                                                    title: const Text(
-                                                        'Cannot refresh growers'),
+                                                    title: Text(retryAppend
+                                                        ? 'Cannot load more growers'
+                                                        : 'Cannot refresh growers'),
                                                     subtitle: Text(stores
                                                             .isEmpty
                                                         ? 'Check your connection and try again.'
@@ -1007,19 +1116,29 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                                                     trailing: IconButton(
                                                         tooltip:
                                                             'Refresh growers',
-                                                        onPressed: () => load(),
+                                                        onPressed: () => load(
+                                                            append:
+                                                                retryAppend),
                                                         icon: const Icon(
                                                             Icons.refresh)))),
                                           if (!failed &&
                                               !loading &&
                                               rows.isEmpty) ...[
-                                            const SizedBox(height: 18),
+                                            const SizedBox(height: 12),
                                             FieldNotice(
-                                                title: empty,
-                                                message: tab == 2
-                                                    ? 'Tap the heart on a grower to keep them here.'
-                                                    : 'Try a different search or check back later.'),
-                                            if (tab != 0)
+                                                title: canLoadMore
+                                                    ? 'More growers to check'
+                                                    : empty,
+                                                message: canLoadMore
+                                                    ? 'Load the next listings to continue looking.'
+                                                    : tab == 2
+                                                        ? saved.isEmpty
+                                                            ? 'Tap the heart on a grower to keep them here.'
+                                                            : 'These stores are no longer public. Your saved choices are still on this phone.'
+                                                        : filtered
+                                                            ? 'Try another city or clear filters to see all growers.'
+                                                            : 'Approved growers will appear here when they publish a store.'),
+                                            if (tab == 2 && !canLoadMore)
                                               TextButton(
                                                   onPressed: () => pick(0),
                                                   child: const Text(
@@ -1044,7 +1163,7 @@ class _BuyerDirectoryState extends State<BuyerDirectory> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          if (more && !failed)
+                                          if (canLoadMore && !failed)
                                             OutlinedButton(
                                                 onPressed: loading
                                                     ? null

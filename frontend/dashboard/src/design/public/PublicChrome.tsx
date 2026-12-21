@@ -41,7 +41,13 @@ export function PublicHeader() {
     else if (l.to)
         navigate(l.to); };
     return (<>
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/95 backdrop-blur-md"
+        onKeyDown={(event) => {
+          if (open && event.key === "Escape") {
+            event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="public-menu"]')?.focus();
+            setOpen(false);
+          }
+        }}>
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-6">
           <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36} className="max-[360px]:[&>span:last-child]:hidden"/></button>
           <nav className="hidden items-center gap-1 rounded-full border border-line bg-white/70 p-1 md:flex" aria-label="Main">
@@ -59,10 +65,10 @@ export function PublicHeader() {
                 <Button size="sm" className="h-10 px-3 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
               </>
             )}
-            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
+            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-controls="public-menu" aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>
-        {open && (<nav className="border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
+        {open && (<nav id="public-menu" className="max-h-[calc(100dvh-4.5rem)] overflow-y-auto overscroll-contain border-t border-line bg-white px-4 py-3 md:hidden" aria-label="Mobile">
             {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">{l.label}</button>)}
             <AndroidDownloadLink onClick={() => setOpen(false)} className="block w-full rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-forest-900 hover:bg-canvas">Download mobile app</AndroidDownloadLink>
           </nav>)}

@@ -2,10 +2,11 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import { releaseStamp } from '../release';
 
 export default defineConfig({
   envDir: fileURLToPath(new URL('../../', import.meta.url)),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), releaseStamp('home')],
   build: {
     rollupOptions: {
       output: {

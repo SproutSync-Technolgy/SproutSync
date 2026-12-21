@@ -72,7 +72,7 @@ export function ShareBar({ url, title, disabled }: {
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-forest-900" title={url}>{url.replace(/^https?:\/\//, "")}</span>
         <Button size="sm" variant={copied ? "soft" : "primary"} icon={copied ? Check : Copy} disabled={disabled} onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</Button>
       </div>
-      <div className="mt-2.5 grid grid-cols-3 gap-2">
+      <div className="mt-2.5 grid grid-cols-3 gap-2 max-sm:[&>button]:flex-col max-sm:[&>button]:gap-1 max-sm:[&>button]:rounded-xl max-sm:[&>button]:px-1">
         <ShareButton label="Facebook" color="#1877F2" icon={Share} disabled={disabled} onClick={() => open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`)}/>
         <ShareButton label="Messenger" color="#0084FF" icon={MessageCircle} disabled={disabled} onClick={() => viaApp(`fb-messenger://share/?link=${encodeURIComponent(url)}`, "Messenger")}/>
         <ShareButton label="Viber" color="#7360F2" icon={PhoneCall} disabled={disabled} onClick={() => viaApp(`viber://forward?text=${encodeURIComponent(`${title} ${url}`)}`, "Viber")}/>

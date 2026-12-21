@@ -60,7 +60,10 @@ abstract class FieldDataSource {
 /// Reads through Supabase's authenticated REST API and existing RLS policies.
 class SupabaseFieldDataSource implements FieldDataSource {
   /// Uses the current authenticated client; contains no privileged credentials.
-  SupabaseFieldDataSource(this.client);
+  SupabaseFieldDataSource(this.client, {this.onCoreReady});
+
+  /// Makes independent reads usable while a sleeping workflow host wakes up.
+  final void Function(FieldSnapshot)? onCoreReady;
 
   /// Authenticated public client shared with sign-in.
   final SupabaseClient client;
@@ -100,9 +103,9 @@ class SupabaseFieldDataSource implements FieldDataSource {
           .channel('mobile-field-${DateTime.now().microsecondsSinceEpoch}');
       for (final table in [
         'batches',
-        'devices',
         'alerts',
-        'telemetry_readings'
+        'evaluations',
+        'irrigation_schedules'
       ]) {
         channel = channel.onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -138,7 +141,9 @@ class SupabaseFieldDataSource implements FieldDataSource {
       }
       final page = await client
           .from(table)
-          .select()
+          .select(table == 'batches'
+              ? '*,assigned_tray:trays(position,device_id)'
+              : '*')
           .order(order[table] ?? 'created_at', ascending: false)
           .order('id')
           .range(offset, offset + pageSize - 1)
@@ -149,66 +154,100 @@ class SupabaseFieldDataSource implements FieldDataSource {
     return rows;
   }
 
+  /// One RLS-filtered row per chamber. History averages are not live packets.
+  Future<FieldSnapshot> loadLive() async {
+    final records = <String, List<FieldRecord>>{};
+    final missing = <String>[];
+    await Future.wait([
+      () async {
+        try {
+          records['devices'] = await _records('devices');
+        } catch (_) {
+          missing.add('devices');
+        }
+      }(),
+      () async {
+        try {
+          final rows = await client
+              .from('device_live_state')
+              .select('owner_id,device_id,received_at,latest,stale_seconds')
+              .timeout(const Duration(seconds: 9));
+          records['telemetry_readings'] = currentPackets(rows);
+        } catch (_) {
+          missing.add('telemetry readings');
+        }
+      }(),
+    ]);
+    final allowed = records['devices'];
+    if (allowed == null) {
+      records.remove('telemetry_readings');
+    } else {
+      records['telemetry_readings']?.removeWhere((row) => !allowed.any((d) =>
+          d['id'] == row['device_id'] && d['owner_id'] == row['owner_id']));
+    }
+    return FieldSnapshot(records, unavailable: missing);
+  }
+
   @override
   Future<FieldSnapshot> load(int userId) async {
     final result = <String, List<FieldRecord>>{};
     final unavailable = <String>[];
-    final workflows = _api.configured
-        ? _api.load().then((items) {
-            for (final entry in items.entries) {
-              result['workflow_${entry.key}'] = entry.value;
-            }
-          }).catchError((Object error) {
-            unavailable.add('workflow history');
-          })
-        : Future<void>.value();
-    await Future.wait(
-        fieldTables.where((t) => t != 'telemetry_readings').map((table) async {
-      try {
-        result[table] =
-            await _records(table).timeout(const Duration(seconds: 15));
-      } catch (_) {
-        unavailable.add(table.replaceAll('_', ' '));
-      }
-    }));
-    // One latest raw reading per chamber, never the entire telemetry history.
-    // If any read fails, preserve the previous telemetry snapshot as stale.
-    if (result.containsKey('devices')) {
-      try {
-        final latest = await Future.wait(result['devices']!.map((device) async {
-          return await client
-              .from('telemetry_readings')
-              .select()
-              .eq('device_id', device['id'])
-              .eq('aggregation', 'raw')
-              .order('recorded_at', ascending: false)
-              .limit(1);
-        })).timeout(const Duration(seconds: 15));
-        result['telemetry_readings'] = latest.expand((rows) => rows).toList();
-      } catch (_) {
-        unavailable.add('telemetry readings');
-      }
-    } else {
-      unavailable.add('telemetry readings');
-    }
     FieldRecord? preferences;
-    try {
-      preferences = await client
-          .from('notification_preferences')
-          .select()
-          .eq('user_id', userId)
-          .maybeSingle()
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      unavailable.add('notification preferences');
+    var waiting = _api.configured;
+    final workflow = () async {
+      if (!waiting) return;
+      try {
+        final items = await _api.load();
+        for (final entry in items.entries) {
+          result['workflow_${entry.key}'] = entry.value;
+        }
+      } catch (_) {
+        unavailable.add('workflow history');
+      } finally {
+        waiting = false;
+      }
+    }();
+    await Future.wait([
+      loadLive().then((live) {
+        result.addAll(live.records);
+        unavailable.addAll(live.unavailable);
+      }),
+      () async {
+        try {
+          preferences = await client
+              .from('notification_preferences')
+              .select()
+              .eq('user_id', userId)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 9));
+        } catch (_) {
+          unavailable.add('notification preferences');
+        }
+      }(),
+      for (final table in fieldTables)
+        if (table != 'devices' && table != 'telemetry_readings')
+          () async {
+            try {
+              result[table] =
+                  await _records(table).timeout(const Duration(seconds: 15));
+            } catch (_) {
+              unavailable.add(table.replaceAll('_', ' '));
+            }
+          }(),
+    ]);
+    if (waiting) {
+      onCoreReady?.call(FieldSnapshot(
+          {
+            ...result,
+            'batches': attachTrayDetails(result['batches'] ?? [], const [])
+          },
+          preferences: preferences,
+          unavailable: [...unavailable]));
     }
-    await workflows;
-    final byId = {
-      for (final row in result['workflow_batchDetails'] ?? <FieldRecord>[])
-        row['batchId']: row
-    };
-    for (final row in result['batches'] ?? <FieldRecord>[]) {
-      row['details'] = byId['${row["id"]}'];
+    await workflow;
+    if (result.containsKey('batches')) {
+      result['batches'] = attachTrayDetails(
+          result['batches']!, result['workflow_batchDetails'] ?? []);
     }
     return FieldSnapshot(result,
         preferences: preferences, unavailable: unavailable);
@@ -257,4 +296,41 @@ String labelIdentity(String value) {
     return uri.pathSegments.join('/').trim();
   }
   return trimmed;
+}
+
+/// Normalize only the current packet of the same device. Keep zero readings intact.
+List<FieldRecord> currentPackets(List<FieldRecord> rows) {
+  final packets = <FieldRecord>[];
+  for (final row in rows) {
+    final packet = row['latest'];
+    if (packet is! Map ||
+        packet.isEmpty ||
+        packet['is_demo'] == true ||
+        packet['device_id'] != row['device_id'] ||
+        packet['aggregation'] != 'raw') {
+      continue;
+    }
+    packets.add({
+      ...Map<String, dynamic>.from(packet),
+      'owner_id': row['owner_id'],
+      'received_at': row['received_at'],
+      'stale_seconds': row['stale_seconds']
+    });
+  }
+  return packets;
+}
+
+/// A tray foreign key is not a position. Prefer the current physical assignment.
+List<FieldRecord> attachTrayDetails(
+    List<FieldRecord> batches, List<FieldRecord> details) {
+  final index = {for (final detail in details) '${detail['batchId']}': detail};
+  return batches.map((batch) {
+    final fields = <String, dynamic>{...?index['${batch['id']}']};
+    final linked = batch['assigned_tray'];
+    if (linked is Map && const [1, 2, 3].contains(linked['position'])) {
+      fields['tray'] = linked['position'];
+      fields['deviceId'] = linked['device_id'];
+    }
+    return {...batch, 'details': fields.isEmpty ? null : fields};
+  }).toList();
 }

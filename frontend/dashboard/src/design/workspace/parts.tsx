@@ -67,7 +67,7 @@ export function ConditionCard({ k, value, profile, lastAt, stale, onOpen }: {
         </div>
         <Badge tone={tone} dot>{stale && value !== null ? "Delayed" : st.word}</Badge>
       </div>
-      <p className="tabular mt-3 text-[32px] font-bold leading-none tracking-tight text-forest-900">{value === null ? "—" : value}<span className="ml-1 text-sm font-semibold text-stone-500">{m.unit}</span></p>
+      <p className="ss-metric tabular mt-3 text-[32px] font-bold leading-none tracking-tight text-forest-900">{value === null ? "—" : value}<span className="ml-1 text-sm font-semibold text-stone-500">{m.unit}</span></p>
       <div className="mt-4"><RangeBar k={k} value={value} profile={profile} tone={tone}/></div>
       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-stone-500">
         <span className="truncate">{plainRange(profile, k)}</span>
@@ -99,7 +99,7 @@ export function ConditionDrawer({ k, chamberId, onClose }: {
       <div className="space-y-4">
         <div className="rounded-[22px] bg-white p-5 ring-1 ring-line">
           <div className="flex items-start justify-between gap-3">
-            <div><p className="tabular text-[44px] font-bold leading-none tracking-tight text-forest-900">{val ?? "—"}<span className="ml-1 text-lg font-semibold text-stone-500">{m.unit}</span></p><p className="mt-2 text-xs text-stone-500">Updated {snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString(), now) : "never"}</p></div>
+            <div><p className="ss-metric tabular text-[44px] font-bold leading-none tracking-tight text-forest-900">{val ?? "—"}<span className="ml-1 text-lg font-semibold text-stone-500">{m.unit}</span></p><p className="mt-2 text-xs text-stone-500">Updated {snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString(), now) : "never"}</p></div>
             <Badge tone={levelTone(st.level)} dot className="text-xs">{st.word}</Badge>
           </div>
           <div className="mt-5"><RangeBar k={key} value={val} profile={p} tone={levelTone(st.level)}/></div>

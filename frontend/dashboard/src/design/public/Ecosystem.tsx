@@ -36,7 +36,7 @@ export const ECO_LINKS: {
     { from: "operator", to: "evaluator", label: "asks for a quality check", ly: 25 },
     { from: "evaluator", to: "buyer", label: "rating shows on store", lx: 85, ly: 56 },
     { from: "operator", to: "buyer", label: "store page · price · stock", lx: 56, ly: 63 },
-    { from: "buyer", to: "admin", label: "reports a listing", lx: 76, ly: 20 },
+    { from: "buyer", to: "admin", label: "report a listing", lx: 76, ly: 20 },
     { from: "admin", to: "operator", label: "approves accounts", lx: 32, ly: 18 },
     { from: "admin", to: "evaluator", label: "approves accounts", hide: true },
 ];
@@ -53,7 +53,7 @@ export function Ecosystem({ initial = "operator", you, showCta = true, className
     const outgoing = ECO_LINKS.filter((l) => l.from === sel);
     const incoming = ECO_LINKS.filter((l) => l.to === sel);
     const lit = (l: (typeof ECO_LINKS)[number]) => l.from === sel || l.to === sel;
-    return (<div className={cn("grid gap-5 lg:grid-cols-[1.35fr_1fr]", className)}>
+    return (<div className={cn("grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[1.35fr_1fr]", className)}>
       {/* Diagram (tablet & desktop) */}
       <div className="relative hidden aspect-[16/11] min-h-[380px] overflow-hidden rounded-[28px] border border-line bg-white ss-dots md:block">
         <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -83,7 +83,7 @@ export function Ecosystem({ initial = "operator", you, showCta = true, className
       </div>
 
       {/* Compact chain (phones) */}
-      <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 md:hidden">
+      <div className="grid min-w-0 grid-cols-2 gap-2 [&>button]:min-w-0 [&>button]:text-xs [&>button:last-child]:col-span-2 [&>button:last-child]:justify-center sm:flex sm:flex-wrap md:hidden">
         {ORDER.map((k) => (<button key={k} onClick={() => setSel(k)} aria-pressed={sel === k} className={cn("flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 text-sm font-semibold transition", sel === k ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-forest-900")}>
             <span className={cn("grid h-7 w-7 place-items-center rounded-full text-white", ECO[k].color)}>{(() => { const I = ECO[k].icon; return <I className="h-3.5 w-3.5"/>; })()}</span>{ECO[k].title}
           </button>))}
@@ -91,7 +91,7 @@ export function Ecosystem({ initial = "operator", you, showCta = true, className
 
       {/* Detail panel */}
       <AnimatePresence mode="wait">
-        <motion.div key={sel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex flex-col rounded-[28px] bg-forest-900 p-6 text-white ss-grain">
+        <motion.div key={sel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-w-0 flex-col rounded-[28px] bg-forest-900 p-4 text-white ss-grain sm:p-6">
           <div className="flex items-center gap-3">
             <span className={cn("grid h-12 w-12 place-items-center rounded-2xl text-white", n.color)}><n.icon className="h-6 w-6"/></span>
             <div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sprout-300">{n.role}</p><p className="font-display text-2xl font-semibold">{n.title}{you === sel && <span className="ml-2 align-middle text-xs font-sans font-bold text-sprout-300">(you)</span>}</p></div>
