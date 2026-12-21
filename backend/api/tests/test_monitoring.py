@@ -38,6 +38,15 @@ def ready_result():
     )
 
 
+def test_liveness_reports_only_valid_release_hashes(client, monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "a" * 40)
+    response = client.get("/api/v1/health")
+    assert response.headers["x-sproutsync-revision"] == "a" * 40
+    assert response.headers["cache-control"] == "no-store"
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "unexpected value")
+    assert "x-sproutsync-revision" not in client.get("/api/v1/health").headers
+
+
 def test_readiness_is_public_and_failure_is_503(client, monkeypatch):
     result = ready_result()
     monkeypatch.setattr(monitoring.readiness_probe, "check", lambda: result)
