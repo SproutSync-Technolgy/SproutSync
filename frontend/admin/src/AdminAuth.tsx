@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, KeyRound, Lock, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRight, KeyRound, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { supabase } from '@shared/supabase';
 import { useStore } from '@shared/design/lib/store';
 import { navigate } from '@shared/design/lib/hooks';
@@ -7,6 +7,18 @@ import { v } from '@shared/design/lib/core';
 import { Button, Callout, Field, Input, Logo, OtpInput, PasswordInput } from '@shared/design/components/kit';
 import { AuthLayout, SignInAside, StrengthMeter } from '@shared/design/auth/Layout';
 import { AuthenticatorSetup } from '@shared/design/workspace/AuthenticatorSetup';
+
+export function publicSite() {
+  const fallback = import.meta.env.DEV ? 'http://localhost:5173/' : 'https://sprout-sync-home.vercel.app/';
+  try {
+    const target = new URL(import.meta.env.VITE_PUBLIC_WEB_URL || fallback);
+    const local = import.meta.env.DEV && target.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(target.hostname);
+    if ((!local && target.protocol !== 'https:') || target.origin === location.origin) return fallback;
+    return target.origin + '/';
+  } catch {
+    return fallback;
+  }
+}
 
 export function AdminSignInPage() {
   const { mfaRequired, adminBootstrap, refresh, actions } = useStore();
@@ -94,30 +106,22 @@ export function AdminSignInPage() {
   return (
     <AuthLayout aside={<SignInAside role="admin" />}>
       <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">
-        Dedicated Admin Console · Isolated Origin
+        SproutSync Admin Console
       </p>
-      <h1 className="mt-1 font-display text-[34px] font-semibold leading-tight tracking-tight text-forest-900">
+      <h1 className="mt-1 text-balance font-display text-[27px] font-semibold leading-tight tracking-tight text-forest-900 sm:text-[34px]">
         {factorId ? 'Enter authenticator code' : 'Administrator sign-in'}
       </h1>
       <p className="mt-1 text-sm text-stone-500">
         {factorId
-          ? 'Open your authenticator app (Google Authenticator, Bitwarden, or Authy) and enter the 6-digit code.'
-          : 'Invite-only access authenticated strictly against public.admins with mandatory TOTP 2FA.'}
+          ? 'Enter the six-digit code from your authenticator app.'
+          : 'Use your invited email address and password. You’ll confirm your identity with an authenticator app.'}
       </p>
 
-      <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-line">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest-900 text-sprout-300">
-          <ShieldCheck className="h-5 w-5" />
-        </span>
-        <p className="min-w-0 flex-1 text-sm text-stone-600">
-          Signing in to <b className="font-semibold text-forest-900">SproutSync Admin Console</b>
-        </p>
-        {factorId && (
-          <button type="button" onClick={useAnotherAccount} className="text-xs font-semibold text-emerald-700">
-            Switch account
-          </button>
-        )}
-      </div>
+      {factorId && (
+        <button type="button" disabled={busy} onClick={useAnotherAccount} className="min-h-11 text-sm font-semibold text-emerald-700">
+          Switch account
+        </button>
+      )}
 
       <form onSubmit={submit} noValidate className="mt-6 space-y-4">
         {factorId ? (
@@ -269,7 +273,7 @@ export function AdminAcceptInvitePage() {
 
 export function AdminAccessDeniedBarrier() {
   const { actions } = useStore();
-  const publicUrl = (import.meta.env.VITE_PUBLIC_WEB_URL ?? 'http://localhost:5173').trim();
+  const publicUrl = publicSite();
   return (
     <main className="grid min-h-screen place-items-center bg-canvas p-6">
       <section className="max-w-md rounded-[28px] border border-line bg-white p-8 text-center">
@@ -277,7 +281,7 @@ export function AdminAccessDeniedBarrier() {
         <ShieldAlert className="mx-auto mt-6 h-10 w-10 text-amber-600" />
         <h1 className="mt-4 text-xl font-bold text-forest-900">Administrator access required</h1>
         <p className="mt-2 text-sm text-stone-500">
-          This account is not listed in the dedicated administrators table (<code>public.admins</code>). Growers and evaluators use the main SproutSync web app.
+          This account does not have administrator access. Growers and evaluators can sign in on the main SproutSync site.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button

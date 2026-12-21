@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Lock, Mail, ShieldCheck, ShoppingBasket, Sparkles, Sprout, UserRound, type LucideIcon } from "lucide-react";
 import { navigate } from "../lib/hooks";
@@ -6,6 +6,13 @@ import { useTelemetry } from "../lib/telemetry";
 import { ROLE_INFO, passwordStrength, type Role, type StaffRole } from "../lib/core";
 import { CHAMBER_IMG, Callout, Logo, PHOTOS, SproutRating, cn } from "../components/kit";
 const ROLE_ICON: Record<Role, LucideIcon> = { operator: Sprout, evaluator: ClipboardCheck, admin: ShieldCheck };
+export const AuthHome = createContext<string | undefined>(undefined);
+function HomeAction({ children, ...props }: { children: ReactNode; className: string; "aria-label"?: string }) {
+    const href = useContext(AuthHome);
+    return href
+      ? <a {...props} href={href} referrerPolicy="no-referrer">{children}</a>
+      : <button {...props} type="button" onClick={() => navigate("/")}>{children}</button>;
+}
 export function AuthLayout({ aside, children, wide }: {
     aside: ReactNode;
     children: ReactNode;
@@ -15,8 +22,8 @@ export function AuthLayout({ aside, children, wide }: {
       <aside className="relative hidden overflow-hidden bg-forest-900 ss-grain lg:block">{aside}</aside>
       <main className="flex min-h-screen flex-col">
         <div className="flex items-center justify-between px-5 py-5 sm:px-10">
-          <button onClick={() => navigate("/")} aria-label="SproutSync home" className="lg:invisible"><Logo size={36}/></button>
-          <button onClick={() => navigate("/")} className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</button>
+          <HomeAction aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:invisible"><Logo size={36}/></HomeAction>
+          <HomeAction className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 py-2 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</HomeAction>
         </div>
         <div className="flex flex-1 items-start justify-center px-5 pb-10 sm:px-10 lg:items-center">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn("w-full", wide ? "max-w-[540px]" : "max-w-[460px]")}>{children}</motion.div>
@@ -35,7 +42,7 @@ function AsideShell({ eyebrow, title, accent, children, foot }: {
     return (<div className="relative flex h-full min-h-screen flex-col justify-between p-10 xl:p-14">
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-emerald-500/20 blur-3xl"/>
       <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-sprout-300/10 blur-3xl"/>
-      <button onClick={() => navigate("/")} className="relative w-fit" aria-label="SproutSync home"><Logo size={40} light subtitle="Smart sprout growing"/></button>
+      <HomeAction className="relative w-fit" aria-label="SproutSync home"><Logo size={40} light subtitle="Smart sprout growing"/></HomeAction>
       <div className="relative">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">{eyebrow}</p>
         <h2 className="mt-3 max-w-md font-display text-[40px] font-semibold leading-[1.05] text-white xl:text-[46px]">{title} <em className="font-medium text-sprout-300">{accent}</em></h2>

@@ -56,6 +56,27 @@ test("admin sign-in does not fetch operational pages before authentication", asy
   expect(requests).toHaveLength(0);
 });
 
+test("admin home links leave the console on phones and desktop", async ({ page }) => {
+  await mock(page);
+  await page.goto(adminOrigin + "/admin/overview");
+  const back = page.getByRole("link", { name: "Back to home" });
+  const logo = page.getByRole("link", { name: "SproutSync home" });
+  await expect(back).toBeVisible();
+  const home = new URL((await back.getAttribute("href"))!);
+  expect(home.origin).not.toBe(adminOrigin);
+  if (process.env.SPROUTSYNC_TEST_BUILD === "1") expect(home.protocol).toBe("https:");
+  await expect(page.getByText(/public\.admins/)).toHaveCount(0);
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(logo).toHaveAttribute("href", home.href);
+    await expect(back).toBeInViewport();
+    await checkWidth(page);
+  }
+  await page.route(home.href, route => route.fulfill({ contentType: "text/html", body: "<h1>Public home</h1>" }));
+  await back.click();
+  await expect(page.getByRole("heading", { name: "Public home" })).toBeVisible();
+});
+
 test("a failed workspace download offers a working reload after admin verification", async ({ page }) => {
   await mock(page, "admin");
   await page.route("**/AdminWorkspace*", route => route.abort(), { times: 1 });

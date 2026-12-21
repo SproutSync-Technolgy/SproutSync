@@ -4,12 +4,14 @@ import { RefreshCw } from 'lucide-react';
 import { StoreProvider, useStore } from '@shared/design/lib/store';
 import { TelemetryProvider } from '@shared/design/lib/telemetry';
 import { navigate, useRoute } from '@shared/design/lib/hooks';
+import { AuthHome } from '@shared/design/auth/Layout';
 import { Button, Callout, ConfirmProvider, PageSkeleton, ToastProvider, useToast } from '@shared/design/components/kit';
 import {
   AdminAcceptInvitePage,
   AdminAccessDeniedBarrier,
   AdminMandatoryMfaGate,
   AdminSignInPage,
+  publicSite,
 } from './AdminAuth';
 
 const AdminWorkspace = lazy(() =>
@@ -108,7 +110,9 @@ export function AdminApp() {
             <ConfirmProvider>
               <Feedback />
               <Suspense fallback={<PageSkeleton />}>
-                <AdminRouter />
+                <AuthHome.Provider value={publicSite()}>
+                  <AdminRouter />
+                </AuthHome.Provider>
               </Suspense>
             </ConfirmProvider>
           </ToastProvider>
