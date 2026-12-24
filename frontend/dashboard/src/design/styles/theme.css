@@ -208,6 +208,17 @@
 
   html {
     font-size: var(--font-size);
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a, button, input, select, textarea, [role="button"] {
+    touch-action: manipulation;
   }
 
   h1 {

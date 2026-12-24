@@ -6,8 +6,8 @@ import { useStore } from "../lib/store";
 import { navigate, useCountdown, useSearchParam } from "../lib/hooks";
 import { v, type Role, type StaffRole } from "../lib/core";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, citiesForProvince, enabledProvinces, isSinglePilotLocation } from "../lib/phLocations";
-import { Badge, Button, Callout, Field, GoogleIcon, Input, OtpInput, PasswordInput, Select, Stepper } from "../components/kit";
-import { AuthLayout, JoinAside, RolePicker, SignInAside, SignInRoleStep, StrengthMeter } from "./Layout";
+import { Badge, Button, Callout, Field, GoogleIcon, Input, OtpInput, PasswordInput, Select } from "../components/kit";
+import { AuthLayout, JoinAside, RolePicker, SignInAside, StrengthMeter } from "./Layout";
 
 type RegistrationChallenge = {
   registration_token: string;
@@ -45,8 +45,9 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 
 export function SignInPage({ admin = false }: { admin?: boolean }) {
   const hint = useSearchParam("role");
-  const { session, profile, mfaRequired } = useStore();
-  const role: Role = admin ? "admin" : hint === "evaluator" ? "evaluator" : "operator";
+  const { session, profile } = useStore();
+  const asideRole: Role | "staff" = admin ? "admin" : hint === "evaluator" ? "evaluator" : hint === "operator" ? "operator" : "staff";
+  const registerRole: StaffRole = hint === "evaluator" ? "evaluator" : "operator";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,8 +55,6 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
   const [invalidCreds, setInvalidCreds] = useState(false);
   const [setupLinkSent, setSetupLinkSent] = useState("");
   const [touched, setTouched] = useState(false);
-  const [otp, setOtp] = useState("");
-  const [factorId, setFactorId] = useState("");
 
   useEffect(() => {
     setBusy(false);
@@ -63,29 +62,13 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
     setInvalidCreds(false);
     setSetupLinkSent("");
     setTouched(false);
-    if (!mfaRequired) {
-      setFactorId("");
-      setOtp("");
-    }
-  }, [hint, admin, session?.access_token, mfaRequired]);
+  }, [hint, admin, session?.access_token]);
 
   useEffect(() => {
     const resetBusy = () => setBusy(false);
     window.addEventListener("pageshow", resetBusy);
     return () => window.removeEventListener("pageshow", resetBusy);
   }, []);
-
-  useEffect(() => {
-    if (!mfaRequired) return;
-    let active = true;
-    supabase.auth.mfa.listFactors().then(({ data, error: failure }) => {
-      if (!active) return;
-      const factor = data?.totp.find((f) => f.status === "verified");
-      if (factor) setFactorId(factor.id);
-      else setError(failure?.message ?? "Use your configured authentication factor or contact the administrator for account recovery.");
-    });
-    return () => { active = false; };
-  }, [mfaRequired]);
 
   const errors = { email: v.email(email), password: password ? "" : "Enter your password." };
 
@@ -95,15 +78,9 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
     setError("");
     setInvalidCreds(false);
     setSetupLinkSent("");
-    if (!factorId && (errors.email || errors.password)) return;
+    if (errors.email || errors.password) return;
     setBusy(true);
     try {
-      if (factorId) {
-        const { error: mfaErr } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: otp });
-        if (mfaErr) throw mfaErr;
-        navigate(admin ? "/admin/overview" : "/workspace/overview");
-        return;
-      }
       const result = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) {
         const msg = result.error.message || "";
@@ -116,15 +93,6 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
           );
         }
         throw result.error;
-      }
-      const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (assurance.data?.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2") {
-        const factors = await supabase.auth.mfa.listFactors();
-        const factor = factors.data?.totp.find((f) => f.status === "verified");
-        if (factor) {
-          setFactorId(factor.id);
-          return;
-        }
       }
       navigate(admin ? "/admin/overview" : "/workspace/overview");
     } catch (failure) {
@@ -170,58 +138,46 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
     }
   }
 
-  async function changeAccount() {
-    if (busy) return;
-    if (mfaRequired || factorId) {
-      setBusy(true);
-      try {
-        const { error: outErr } = await supabase.auth.signOut();
-        if (outErr) await supabase.auth.signOut({ scope: "local" }).catch(() => null);
-        setFactorId("");
-        setOtp("");
-      } catch {
-        setError("Could not sign out. Check your connection and retry.");
-        return;
-      } finally {
-        setBusy(false);
-      }
-    }
-    navigate("/login");
-  }
-
-  if (!admin && !hint && !mfaRequired) return <SignInRoleStep />;
-  const Icon = admin ? ShieldCheck : role === "evaluator" ? ClipboardCheck : Sprout;
   return (
-    <AuthLayout aside={<SignInAside role={role} />}>
-      <button type="button" disabled={busy} onClick={changeAccount} className="inline-flex items-center gap-1 text-sm font-medium text-stone-500 hover:text-forest-900">
-        <ArrowLeft className="h-4 w-4" />
-        {mfaRequired || factorId ? "Use another account" : "Choose a different role"}
-      </button>
-      <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">{admin ? "Secure console" : "Step 2 of 2 · Sign in"}</p>
-      <h1 className="mt-1 font-display text-[34px] font-semibold leading-tight tracking-tight text-forest-900">{factorId ? "Verify it’s you" : admin ? "Administrator sign-in" : "Welcome back"}</h1>
-      <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-line">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest-900 text-sprout-300"><Icon className="h-5 w-5" /></span>
-        <p className="min-w-0 flex-1 text-sm text-stone-600">Signing in as <b className="font-semibold text-forest-900">{admin ? "an administrator" : role === "evaluator" ? "a quality checker" : "a grower"}</b></p>
-        <button type="button" onClick={() => navigate("/login")} className="text-xs font-semibold text-emerald-700">Change</button>
-      </div>
+    <AuthLayout aside={<SignInAside role={asideRole} />}>
+      <h1 className="font-display text-[28px] font-semibold leading-tight tracking-tight text-forest-900 text-balance sm:text-[34px]">
+        {admin ? "Administrator sign in" : "Sign in to SproutSync"}
+      </h1>
+      <p className="mt-1.5 text-sm text-stone-500">
+        {admin
+          ? "Enter your administrator credentials to continue."
+          : "We automatically open the right workspace for your approved role."}
+      </p>
+
       <form onSubmit={submit} noValidate className="mt-6 space-y-4">
-        {factorId ? (
-          <Field htmlFor="mfa-code" label="Authenticator code">
-            <Input id="mfa-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} required />
-          </Field>
-        ) : (
-          <>
-            <Field htmlFor="si-email" label="Email address" error={touched ? errors.email : ""}>
-              <Input id="si-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@gmail.com" />
-            </Field>
-            <Field htmlFor="si-password" label="Password" error={touched ? errors.password : ""}>
-              <PasswordInput id="si-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </Field>
-            <div className="flex justify-end">
-              <button type="button" onClick={() => navigate("/forgot")} className="text-xs font-semibold text-emerald-700 hover:underline">Forgot or set password?</button>
-            </div>
-          </>
-        )}
+        <Field htmlFor="si-email" label="Email address" error={touched ? errors.email : ""}>
+          <Input
+            id="si-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@gmail.com"
+            error={touched ? errors.email : ""}
+          />
+        </Field>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="si-password" className="text-xs font-semibold text-forest-900">Password</label>
+            <button type="button" onClick={() => navigate("/forgot")} className="text-xs font-semibold text-emerald-700 hover:underline">
+              Forgot or set password?
+            </button>
+          </div>
+          <PasswordInput
+            id="si-password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            error={touched ? errors.password : ""}
+          />
+          {touched && errors.password && <p className="mt-1 text-xs font-medium text-red-600">{errors.password}</p>}
+        </div>
+
         {setupLinkSent && <Callout tone="green" title="Check your email">{setupLinkSent}</Callout>}
         {error && (
           <Callout tone="red" title="Could not sign in">
@@ -241,20 +197,33 @@ export function SignInPage({ admin = false }: { admin?: boolean }) {
         {session && profile && admin && !["admin", "superadmin"].includes(profile.role) && (
           <Callout tone="amber">This account does not have administrator access. Choosing a role never changes your permissions.</Callout>
         )}
-        <Button type="submit" block loading={busy} disabled={factorId ? otp.length !== 6 : mfaRequired} iconRight={factorId ? Lock : ArrowRight}>
-          {factorId ? "Verify and continue" : admin ? "Open admin console" : "Sign in"}
+        <Button type="submit" block loading={busy} iconRight={ArrowRight} className="h-12">
+          {admin ? "Open admin console" : "Sign in"}
         </Button>
       </form>
-      {!admin && !factorId && (
+
+      {!admin && (
         <>
-          <div className="my-5 flex items-center gap-3 text-[11px] text-stone-500">
+          <div className="my-5 flex items-center gap-3 text-[11px] font-medium text-stone-500">
             <span className="h-px flex-1 bg-line" />or continue with<span className="h-px flex-1 bg-line" />
           </div>
-          <Button variant="outline" block disabled={busy} onClick={google}><GoogleIcon />Google</Button>
-          <p className="mt-6 text-center text-sm text-stone-500">
-            New to SproutSync?{" "}
-            <button type="button" onClick={() => navigate(`/register?role=${role}`)} className="font-semibold text-emerald-700 hover:underline">Create an account</button>
-          </p>
+          <Button variant="outline" block disabled={busy} onClick={google} className="h-12 bg-white">
+            <GoogleIcon />Continue with Google
+          </Button>
+          <div className="mt-6 space-y-3 text-center">
+            <p className="text-sm text-stone-500">
+              New to SproutSync?{" "}
+              <button type="button" onClick={() => navigate(`/register?role=${registerRole}`)} className="font-semibold text-emerald-700 hover:underline">
+                Create an account
+              </button>
+            </p>
+            <p className="text-xs text-stone-500">
+              Buying fresh sprouts? No account needed —{" "}
+              <button type="button" onClick={() => navigate("/products")} className="font-semibold text-emerald-700 hover:underline">
+                browse local growers
+              </button>
+            </p>
+          </div>
         </>
       )}
     </AuthLayout>
@@ -338,13 +307,6 @@ export function RegisterPage() {
   }
 
   const isGrower = role === "operator";
-  const steps = googleOnboarding
-    ? isGrower
-      ? ["Google & password", "Details & mobile", "Verify SMS OTP"]
-      : ["Google & password", "Details & ID"]
-    : isGrower
-      ? ["Email & password", "Details & mobile", "Verify SMS OTP"]
-      : ["Email & password", "Details & ID", "Verify email OTP"];
 
   const step1Errors = {
     name: v.minLen(f.name, 3, "Full name"),
@@ -501,9 +463,17 @@ export function RegisterPage() {
       return;
     }
 
-    if (!challenge || otp.replace(/\D/g, "").length !== 6) {
-      return setError("Enter the 6-digit verification code.");
+    await confirmOtpCode(otp);
+  }
+
+  async function confirmOtpCode(rawCode: string) {
+    const cleanCode = rawCode.replace(/\D/g, "");
+    if (!challenge || cleanCode.length !== 6 || busy) {
+      if (cleanCode.length !== 6) setError("Enter the 6-digit verification code.");
+      return;
     }
+    setError("");
+    setNotice("");
     setBusy(true);
     try {
       const endpoint = challenge.verification_channel === "sms"
@@ -512,7 +482,7 @@ export function RegisterPage() {
       const res = await postJson<{ status: string; message: string; can_sign_in: boolean;
         verification_channel: string; phone_verified: boolean; email_verified: boolean }>(endpoint, {
         ...(challenge.registration_token ? { registration_token: challenge.registration_token } : {}),
-        code: otp.replace(/\D/g, ""),
+        code: cleanCode,
       });
       const contactVerified = challenge.verification_channel === "sms" ? res.phone_verified : res.email_verified;
       if (!["verified", "already_verified"].includes(res.status) ||
@@ -603,16 +573,12 @@ export function RegisterPage() {
         : `Enter the 6-digit code sent to ${challenge.masked_target}.`
       : googleOnboarding
         ? "Your Google email is connected. Create your SproutSync password and enter your role details to finish registering."
-        : isGrower
-          ? "Email & password, farm details, then a quick SMS code to verify your mobile."
-          : "Email & password, accreditation details, then a quick email verification code.";
+        : "";
 
   return (
-    <AuthLayout aside={<JoinAside />} wide>
-      <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">Join SproutSync</p>
-      <h1 className="mt-1 font-display text-[34px] font-semibold tracking-tight text-forest-900">{heading}</h1>
-      <p className="mt-1 text-sm text-stone-500">{subtitle}</p>
-      <div className="mt-6"><Stepper steps={steps} current={verified ? steps.length : step} /></div>
+    <AuthLayout aside={<JoinAside role={role} />} wide>
+      <h1 className="font-display text-[34px] font-semibold tracking-tight text-forest-900">{heading}</h1>
+      {subtitle && <p className="mt-1 text-sm text-stone-500">{subtitle}</p>}
 
       {!verified && (
         <form onSubmit={submitRegistration} noValidate className="mt-6 space-y-4">
@@ -738,7 +704,7 @@ export function RegisterPage() {
               )}
 
               <Field label="Enter 6-digit code" htmlFor="reg-otp">
-                <OtpInput value={otp} onChange={setOtp} disabled={busy} error={Boolean(error)} />
+                <OtpInput value={otp} onChange={setOtp} onComplete={(code) => void confirmOtpCode(code)} disabled={busy} error={Boolean(error)} />
               </Field>
 
               <div className="flex items-center justify-between text-xs text-stone-500">
@@ -825,6 +791,10 @@ export function ForgotPage({ recovery = false }: { recovery?: boolean }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (!recovery) {
+      const emailErr = v.email(email);
+      if (emailErr) return setError(emailErr);
+    }
     if (recovery && (v.password(password) || password !== confirm)) {
       return setError(v.password(password) || "Passwords do not match.");
     }
@@ -838,9 +808,8 @@ export function ForgotPage({ recovery = false }: { recovery?: boolean }) {
   }
 
   return (
-    <AuthLayout aside={<SignInAside role="operator" />}>
-      <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">Account recovery</p>
-      <h1 className="mt-2 font-display text-[34px] font-semibold text-forest-900">
+    <AuthLayout aside={<SignInAside role="staff" />}>
+      <h1 className="font-display text-[34px] font-semibold text-forest-900">
         {sent ? (recovery ? "Password updated" : "Check your email") : recovery ? "Choose a new password" : "Forgot or set your password?"}
       </h1>
       <p className="mt-2 text-sm text-stone-500">
@@ -856,6 +825,7 @@ export function ForgotPage({ recovery = false }: { recovery?: boolean }) {
             <>
               <Field label="New password" htmlFor="reset-pass">
                 <PasswordInput id="reset-pass" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+                <StrengthMeter value={password} />
               </Field>
               <Field label="Confirm password" htmlFor="reset-confirm">
                 <PasswordInput id="reset-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />

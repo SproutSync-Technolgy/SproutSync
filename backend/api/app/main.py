@@ -36,6 +36,7 @@ from app.devices import router as device_router
 from app.marketplace import router as marketplace_router
 from app.registration import router as registration_router
 from app.workflows import router as workflow_router
+from app.admin_console import hydrate_accounts_batched, router as admin_console_router
 from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
 from app.api_documentation import API_DESCRIPTION, API_TAGS, install_openapi_docs
@@ -78,6 +79,7 @@ app.add_middleware(
 )
 app.include_router(device_router)
 app.include_router(marketplace_router)
+app.include_router(admin_console_router)
 app.include_router(registration_router)
 app.include_router(workflow_router)
 
@@ -221,6 +223,19 @@ class AdminInviteRequest(BaseModel):
     last_name: str = Field(default="", max_length=80)
     organization: str = Field(default="SproutSync Administration", max_length=160)
     admin_level: str = Field(default="admin", pattern="^(admin|superadmin)$")
+
+
+class AdminUpdateRequest(BaseModel):
+    """Payload for a superadmin to update an administrator record in public.admins."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    first_name: str | None = Field(default=None, min_length=1, max_length=80)
+    last_name: str | None = Field(default=None, max_length=80)
+    organization: str | None = Field(default=None, max_length=160)
+    phone: str | None = Field(default=None, max_length=40)
+    admin_level: str | None = Field(default=None, pattern="^(admin|superadmin)$")
+    is_active: bool | None = None
 
 
 def _serialize_user_response(principal: Principal) -> UserResponse:
@@ -643,6 +658,114 @@ async def invite_admin(
     return _serialize_admin_response(new_admin)
 
 
+@app.patch(
+    "/api/v1/admin/admins/{admin_id}",
+    response_model=AdminProfileResponse,
+    tags=["superadmin"],
+    responses={
+        403: {"description": "Only active superadmins can modify administrator accounts."},
+        404: {"description": "Administrator record not found."},
+        409: {"description": "Cannot deactivate or demote yourself or the last active superadmin."},
+    },
+)
+def update_admin_account(
+    admin_id: int,
+    payload: AdminUpdateRequest,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> AdminProfileResponse:
+    """Update an administrator's level, active status, or profile details (aal2 superadmin only).
+
+    Requires an active superadmin with verified TOTP aal2 assurance. Enforces
+    self-protection and last-active-superadmin guards (returning 409 on lockout
+    attempts, 403 for non-superadmin callers, and 404 for unknown records) and
+    writes an immutable ActivityLog entry attributed to the acting administrator.
+    """
+    if current_admin.admin_level != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only superadmins can manage administrator accounts.",
+        )
+
+    db.scalars(
+        select(Admin).where(Admin.is_active.is_(True)).order_by(Admin.id.asc()).with_for_update()
+    ).all()
+    target = db.scalar(select(Admin).where(Admin.id == admin_id).with_for_update())
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Administrator account not found.",
+        )
+
+    changes: list[str] = []
+    if payload.is_active is False and target.id == current_admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ask another superadmin to deactivate your own administrator account.",
+        )
+    if (
+        payload.admin_level is not None
+        and payload.admin_level != target.admin_level
+        and target.id == current_admin.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ask another superadmin to change your own administrator level.",
+        )
+
+    would_lose_superadmin = target.admin_level == "superadmin" and target.is_active and (
+        payload.is_active is False or payload.admin_level == "admin"
+    )
+    if would_lose_superadmin:
+        remaining = db.scalar(
+            select(func.count(Admin.id)).where(
+                Admin.admin_level == "superadmin",
+                Admin.is_active.is_(True),
+                Admin.id != target.id,
+            )
+        )
+        if not remaining or remaining <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot demote or deactivate the last active superadmin.",
+            )
+
+    if payload.first_name is not None:
+        target.first_name = payload.first_name.strip()
+        changes.append("first_name")
+    if payload.last_name is not None:
+        target.last_name = payload.last_name.strip()
+        changes.append("last_name")
+    if payload.first_name is not None or payload.last_name is not None:
+        full_name = f"{target.first_name} {target.last_name}".strip()
+        if full_name:
+            target.display_name = full_name
+    if payload.organization is not None:
+        target.organization = payload.organization.strip() or "SproutSync Administration"
+        changes.append("organization")
+    if payload.phone is not None:
+        target.phone = payload.phone.strip()
+        changes.append("phone")
+    if payload.admin_level is not None and payload.admin_level != target.admin_level:
+        changes.append(f"level:{target.admin_level}->{payload.admin_level}")
+        target.admin_level = payload.admin_level
+    if payload.is_active is not None and payload.is_active != target.is_active:
+        changes.append("reactivated" if payload.is_active else "deactivated")
+        target.is_active = payload.is_active
+
+    db.add(
+        ActivityLog(
+            owner_id=None,
+            action="admin_updated",
+            resource=f"admins:{target.id}:{target.email}:{','.join(changes) or 'noop'}",
+            **audit_actor_kwargs(current_admin),
+        )
+    )
+    db.commit()
+    db.refresh(target)
+    return _serialize_admin_response(target)
+
+
 @app.post("/api/v1/auth/profile", response_model=UserResponse, tags=["auth"])
 def update_profile(
     payload: ProfileUpdateRequest,
@@ -981,58 +1104,11 @@ def list_accounts(
 
     Includes pending users, assigned serials and linked evaluator summaries.
     Returns personal account information; ordinary operators/evaluators receive
-    403. Currently unpaginated and ordered by account ID ascending.
+    403. Uses batched SQL hydration to avoid N+1 queries and orders by account
+    ID ascending. For offset-paginated filtered queries use GET /api/v1/admin/accounts.
     """
     users = db.scalars(select(User).order_by(User.id.asc())).all()
-    accounts: list[AccountResponse] = []
-    for u in users:
-        devices = db.scalars(select(Device).where(Device.owner_id == u.id)).all()
-        serial_numbers = [d.serial_number for d in devices]
-
-        linked_evaluators: list[EvaluatorSummary] = []
-        grants = db.scalars(select(EvaluatorAccess).where(EvaluatorAccess.owner_id == u.id)).all()
-        for g in grants:
-            eval_user = None
-            if g.evaluator_id:
-                eval_user = db.scalar(select(User).where(User.id == g.evaluator_id))
-            if eval_user is None and g.evaluator_email:
-                eval_user = db.scalar(select(User).where(func.lower(User.email) == g.evaluator_email.lower().strip()))
-            if eval_user:
-                linked_evaluators.append(
-                    EvaluatorSummary(
-                        id=eval_user.id,
-                        display_name=eval_user.display_name or f"{eval_user.first_name} {eval_user.last_name}".strip() or eval_user.email,
-                        first_name=eval_user.first_name,
-                        last_name=eval_user.last_name,
-                        email=eval_user.email,
-                        is_active=eval_user.is_active,
-                        granted_at=g.granted_at or g.created_at,
-                    )
-                )
-
-        accounts.append(
-            AccountResponse(
-                id=u.id,
-                email=u.email,
-                display_name=u.display_name,
-                first_name=u.first_name,
-                last_name=u.last_name,
-                organization=u.organization,
-                phone=u.phone,
-                avatar_url=u.avatar_url,
-                role=u.role,
-                is_active=u.is_active,
-                phone_e164=u.phone_e164,
-                phone_verified=bool(u.phone_verified_at),
-                email_verified=bool(u.onboarding_email_verified_at),
-                granted_serial_count=len(serial_numbers),
-                evaluator_grant_count=len(linked_evaluators),
-                serial_numbers=serial_numbers,
-                evaluators=linked_evaluators,
-                created_at=u.created_at,
-            )
-        )
-    return accounts
+    return [AccountResponse(**row) for row in hydrate_accounts_batched(db, users)]
 
 
 @app.patch(

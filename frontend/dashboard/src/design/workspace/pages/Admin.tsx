@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, Archive, ArrowRight, Ban, BadgeCheck, Bell, BookOpen, Check, CheckCircle2, ChevronRight, ClipboardCheck, Cloud, Cpu, Database, DatabaseBackup, Download, Droplets, EyeOff, Flag, HardDrive, KeyRound, LifeBuoy, Mail, MessageSquareReply, Microscope, Minus, MonitorSmartphone, Network, RefreshCw, RotateCcw, Server, ShieldCheck, SlidersHorizontal, Sprout, Store, Thermometer, Timer, UserPlus, Users, X, XCircle, type LucideIcon, } from "lucide-react";
-import { NAV, PERMISSION_MATRIX, PLAIN, READING_KEYS, ROLE_INFO, ROLE_LABEL, ROLE_TONE, SENSOR_META, can, fmtDate, fmtDateTime, plainStatus, timeAgo, v, type AccountStatus, type Application, type BuyerReport, type Component, type DB, type Listing, type LogEvent, type OperatingProfile, type Role, type SensorKey, type StaffRole, } from "../../lib/core";
+import { AlertTriangle, Archive, ArrowRight, Ban, BadgeCheck, Bell, BookOpen, Check, CheckCircle2, ChevronRight, ClipboardCheck, Cloud, Cpu, Database, DatabaseBackup, Download, Droplets, EyeOff, Flag, HardDrive, KeyRound, LayoutGrid, LifeBuoy, List, Mail, MessageSquareReply, Microscope, Minus, MonitorSmartphone, Network, RefreshCw, RotateCcw, Server, ShieldCheck, SlidersHorizontal, Sprout, Store, Thermometer, Timer, UserPlus, Users, X, XCircle, type LucideIcon, } from "lucide-react";
+import { NAV, PERMISSION_MATRIX, PLAIN, READING_KEYS, ROLE_INFO, ROLE_LABEL, ROLE_TONE, SENSOR_META, can, downloadFile, fmtDate, fmtDateTime, plainStatus, timeAgo, toCSV, v, type AccountStatus, type Application, type BuyerReport, type Component, type DB, type Listing, type LogEvent, type OperatingProfile, type Role, type SensorKey, type StaffRole, } from "../../lib/core";
 import { navigate, useNow, useSearchParam } from "../../lib/hooks";
+import { matchesStructuredQuery, updateUrlParams, usePersistedState, useUrlTableState } from "../../lib/query";
 import { approvedProfile, chamberFor, operatorRating, publicListings, useStore, userById } from "../../lib/store";
 import { useTelemetry } from "../../lib/telemetry";
-import { Avatar, Badge, Button, Callout, Card, CardHeader, Chips, Disclosure, Drawer, EmptyState, Field, InfoTip, Input, KV, ListRow, Metric, Modal, PHOTOS, PageHeader, Pipeline, Rows, SearchInput, SectionTitle, Select, SproutRating, StatusDot, Table, Tabs, Textarea, ToneIcon, cn, levelTone, toneDot, useConfirm, useToast, type Tone, } from "../../components/kit";
-import { inviteAdministrator } from "../../../data/workspace";
+import { Avatar, Badge, BulkActionBar, Button, Callout, Card, CardHeader, Chips, DataToolbar, Disclosure, Drawer, EmptyState, Field, InfoTip, Input, KV, ListRow, Metric, Modal, PHOTOS, PageHeader, Pipeline, Rows, SearchInput, SectionTitle, Select, SortableTh, SproutRating, StatusDot, Table, TablePaginationBar, Tabs, Textarea, ToneIcon, cn, levelTone, toneDot, useConfirm, useToast, type TableDensity, type Tone, } from "../../components/kit";
+import { inviteAdministrator, updateAdministrator, type AdminProfile } from "../../../data/workspace";
 import { Ecosystem } from "../../public/Ecosystem";
 import { useWorkspace } from "../Workspace";
 import { TICKET_STATE } from "../parts";
@@ -120,10 +121,29 @@ function ApprovalsPage({ role }: {
     const [tab, setTab] = useState<Application["status"]>("pending");
     const [openId, setOpenId] = useState<string | null>(null);
     const [reject, setReject] = useState<Application | null>(null);
+    const table = useUrlTableState({ defaultLimit: 12, paramPrefix: role === "operator" ? "ga" : "ea" });
     const copy = APPROVAL_COPY[role];
     const apps = db.applications.filter((a) => a.role === role);
     const count = (s: Application["status"]) => apps.filter((a) => a.status === s).length;
-    const list = apps.filter((a) => a.status === tab).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+    const list = apps
+        .filter((a) => a.status === tab)
+        .filter((a) => {
+            const u = userById(db, a.userId);
+            const verifiedFlag = role === "operator" ? Boolean(u?.phoneVerified) : Boolean(u?.emailVerified);
+            return matchesStructuredQuery(table.parsed, {
+                text: `${u?.name ?? ""} ${u?.email ?? ""} ${a.org} ${a.city} ${a.proof}`,
+                fields: {
+                    city: a.city,
+                    serial: a.proof,
+                    status: a.status,
+                    verified: verifiedFlag ? "yes" : "no",
+                },
+                date: a.submittedAt,
+            });
+        })
+        // Pending queue sorts oldest-first (FIFO) so waiting applicants never starve at the bottom
+        .sort((a, b) => (tab === "pending" ? a.submittedAt.localeCompare(b.submittedAt) : b.submittedAt.localeCompare(a.submittedAt)));
+    const paged = list.slice((table.page - 1) * table.limit, table.page * table.limit);
     const openApp = apps.find((a) => a.id === openId) ?? null;
     const verified = apps.filter((a) => {
         const u = userById(db, a.userId);
@@ -157,8 +177,25 @@ function ApprovalsPage({ role }: {
             { label: "Approved", value: count("approved"), hint: "ID issued · can sign in", icon: BadgeCheck, tone: "green", onClick: () => setTab("approved") },
             { label: last.label, value: last.value, hint: last.hint, icon: last.icon, tone: "violet" },
         ]}/>
-      <Tabs value={tab} onChange={setTab} items={[{ id: "pending", label: "Waiting for you", count: count("pending") }, { id: "approved", label: "Approved", count: count("approved") }, { id: "rejected", label: "Rejected", count: count("rejected") }]}/>
-      {list.length ? (<div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">{list.map((a) => <ApplicationCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onApprove={() => approve(a)} onReject={() => startReject(a)}/>)}</div>) : (<Card><EmptyState icon={BadgeCheck} title={tab === "pending" ? "You're all caught up" : `No ${tab} applications`} description={tab === "pending" ? copy.empty : "Applications you review stay here for the record."}/></Card>)}
+      <Card className="overflow-hidden p-0">
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder="Search applicant, city or ID (e.g. city:caloocan)"
+          syntaxHint="Try city:caloocan, serial:ESP32, or verified:yes"
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          filterGroups={[
+            { key: "verified", label: role === "operator" ? "SMS verification" : "Email verification", options: [{ value: "yes", label: "Verified" }, { value: "no", label: "Unverified" }] },
+          ]}
+          left={<Tabs value={tab} onChange={(next) => { setTab(next); table.setPage(1); }} items={[{ id: "pending", label: "Waiting for you", count: count("pending") }, { id: "approved", label: "Approved", count: count("approved") }, { id: "rejected", label: "Rejected", count: count("rejected") }]}/>}
+        />
+        <div className="p-4">
+          {paged.length ? (<div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">{paged.map((a) => <ApplicationCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onApprove={() => approve(a)} onReject={() => startReject(a)}/>)}</div>) : (<EmptyState icon={BadgeCheck} title={table.q ? "No applications match" : tab === "pending" ? "You're all caught up" : `No ${tab} applications`} description={tab === "pending" ? copy.empty : "Applications you review stay here for the record."}/>)}
+        </div>
+        <TablePaginationBar page={table.page} limit={table.limit} total={list.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 20, 50]} noun="applications"/>
+      </Card>
       <ApplicationDrawer app={openApp} onClose={() => setOpenId(null)} onApprove={approve} onReject={startReject}/>
       <RejectModal app={reject} onClose={() => setReject(null)} onSubmit={async (reason) => {
             if (!reject)
@@ -188,7 +225,7 @@ function ApplicationCard({ a, onOpen, onApprove, onReject }: {
         <Avatar name={u.name} size={44}/>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-bold text-forest-900">{u.name}</p>
-          <p className="truncate text-xs text-stone-500">{a.org} · {a.city}</p>
+          <p className="truncate text-xs text-stone-500">{[a.org, a.city].filter(Boolean).join(" · ") || "No organization listed"}</p>
           <p className="text-[11px] text-stone-500">Applied {timeAgo(a.submittedAt)}</p>
         </div>
         <Badge tone={ROLE_TONE[a.role]} icon={ROLE_ICON[a.role]}>{op ? "Grower" : "Evaluator"}</Badge>
@@ -251,7 +288,7 @@ function ApplicationDrawer({ app, onClose, onApprove, onReject }: {
             <Rows rows={[["Email", <span className="inline-flex items-center gap-1">{u.email}{u.emailVerified && <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" aria-label="Confirmed"/>}</span>], ["Phone", u.phone || "—"], ["Organization", app.org], ["City", app.city]]}/>
           </Section>
           {app.status === "pending" ? (<section className="rounded-3xl bg-forest-900 p-5 text-white ss-grain">
-              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sprout-300">When you approve</p>
+              <p className="text-xs font-semibold text-sprout-300">When you approve</p>
               <ol className="mt-3 space-y-2.5">{steps.map((t, i) => <li key={t} className="flex gap-3 text-sm text-forest-50"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-bold text-sprout-300">{i + 1}</span>{t}</li>)}</ol>
             </section>) : (<Callout tone={app.status === "approved" ? "green" : "red"} title={app.status === "approved" ? `Approved — ID ${u.serialId}` : "Rejected"}>
               Reviewed by {app.reviewedBy ?? "an administrator"}{app.reviewedAt ? ` on ${fmtDateTime(app.reviewedAt)}` : ""}.{app.reason ? ` Reason given: ${app.reason}` : ""}
@@ -281,110 +318,365 @@ function RejectModal({ app, onClose, onSubmit }: {
 /* ================================================================== */
 /* Accounts                                                             */
 /* ================================================================== */
-export function AccountsPage() {
+export function NameCorrectionsPanel({ standalone = false }: { standalone?: boolean }) {
+    const { db, actions } = useStore();
+    const toast = useToast();
+    const names = db.nameRequests.filter((n) => n.status === "pending");
+    if (!names.length && !standalone) return null;
+    if (!names.length) {
+        return (<Card><EmptyState icon={KeyRound} title="No pending name corrections" description="When a grower or evaluator requests a legal name fix with ID proof, it appears here."/></Card>);
+    }
+    return (<Card className="border-violet-200 bg-violet-50/40">
+      <CardHeader icon={KeyRound} tone="violet" title="Name corrections waiting" description="Names are locked after sign-up so records stay trustworthy. Approve only when they've shown a matching ID or document."/>
+      <ul className="space-y-2">
+        {names.map((n) => (<li key={n.id} className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 ring-1 ring-line sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-center gap-2 text-sm text-forest-900"><span className="text-stone-500 line-through decoration-stone-300">{n.current}</span><ArrowRight className="h-3.5 w-3.5 text-violet-500"/><b className="font-semibold">{n.requested}</b></p>
+              <p className="mt-0.5 text-xs text-stone-500">{n.reason} · {timeAgo(n.at)}</p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="xs" variant="outline" onClick={async () => {
+                const r = await actions.reviewNameRequest(n.id, "rejected");
+                if (r.ok) toast({ title: r.message ?? "Declined", tone: "warning" });
+            }}>Decline</Button>
+              <Button size="xs" onClick={async () => {
+                const r = await actions.reviewNameRequest(n.id, "approved");
+                if (r.ok) toast({ title: r.message ?? "Approved" });
+            }}>Approve</Button>
+            </div>
+          </li>))}
+      </ul>
+    </Card>);
+}
+export function AccountsDirectoryView({ scope, embedded = false }: { scope: StaffRole; embedded?: boolean }) {
     const { guide } = useWorkspace();
-    const { db, me, actions, adminRoster, refresh } = useStore();
+    const { db, me } = useStore();
     const toast = useToast();
     const focus = useSearchParam("id");
-    const [q, setQ] = useState("");
-    const [role, setRole] = useState<"all" | Role>("all");
+    const table = useUrlTableState({ defaultLimit: 25, defaultSort: "name:asc", paramPrefix: scope === "operator" ? "op" : "ev" });
+    const [density, setDensity] = usePersistedState<TableDensity>("sproutsync:table-density", "comfortable");
     const [status, setStatus] = useState<"all" | AccountStatus>("all");
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [open, setOpen] = useState<string | null>(focus);
-    const [inviteOpen, setInviteOpen] = useState(false);
-    useEffect(() => {
-        if (focus)
-            setOpen(focus);
-    }, [focus]);
-    const list = db.users
-        .filter((u) => u.role !== "admin")
-        .filter((u) => role === "all" || u.role === role)
+    useEffect(() => { if (focus) setOpen(focus); }, [focus]);
+
+    const isOp = scope === "operator";
+    const scopedUsers = db.users.filter((u) => u.role === scope);
+    const hasPendingApplication = (userId: string) =>
+        db.applications.some((a) => a.userId === userId && a.status === "pending");
+    const activeCount = scopedUsers.filter((u) => u.status === "active").length;
+    const pendingCount = scopedUsers.filter((u) => u.status === "pending" && hasPendingApplication(u.id)).length;
+    const restrictedCount = scopedUsers.filter((u) => ["suspended", "deactivated", "archived", "rejected"].includes(u.status)).length;
+    const pairedCount = isOp ? scopedUsers.filter((u) => chamberFor(db, u.id)?.paired).length : 0;
+    const completedChecks = !isOp ? db.evaluations.filter((e) => e.status === "completed").length : 0;
+
+    const filtered = scopedUsers
         .filter((u) => status === "all" || u.status === status)
-        .filter((u) => `${u.name} ${u.email} ${u.serialId} ${u.org}`.toLowerCase().includes(q.toLowerCase()));
-    const names = db.nameRequests.filter((n) => n.status === "pending");
-    const ofRole = (r: Role) => r === "admin" ? [] : db.users.filter((u) => u.role === r);
-    const activeAdmins = adminRoster.filter((a) => a.is_active).length;
+        .filter((u) => {
+            const ch = isOp ? chamberFor(db, u.id) : undefined;
+            return matchesStructuredQuery(table.parsed, {
+                text: `${u.name} ${u.email} ${u.serialId} ${u.org} ${u.city} ${u.esp32Serial ?? ""} ${u.credential ?? ""} ${ch?.esp32Serial ?? ""}`,
+                fields: {
+                    role: u.role,
+                    status: u.status,
+                    city: u.city,
+                    serial: `${u.serialId} ${u.esp32Serial ?? ""} ${ch?.esp32Serial ?? ""}`,
+                    paired: ch?.paired ? "true" : "false",
+                    has: ch ? "chamber" : "none",
+                    verified: u.phoneVerified ? "phone" : u.emailVerified ? "email" : "none",
+                },
+                date: u.joinedAt,
+            });
+        });
+
+    const [sortField, sortDir] = table.sort.split(":");
+    const list = [...filtered].sort((a, b) => {
+        const dir = sortDir === "desc" ? -1 : 1;
+        if (sortField === "org") return (a.org || "").localeCompare(b.org || "") * dir || a.name.localeCompare(b.name);
+        if (sortField === "status") return a.status.localeCompare(b.status) * dir || a.name.localeCompare(b.name);
+        if (sortField === "active") return (a.lastActiveAt ?? "").localeCompare(b.lastActiveAt ?? "") * dir;
+        return a.name.localeCompare(b.name) * dir;
+    });
+    const paged = list.slice((table.page - 1) * table.limit, table.page * table.limit);
+    const allPageSelected = paged.length > 0 && paged.every((u) => selectedIds.includes(u.id));
+    const toggleRow = (id: string) => setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+    const exportCsvRows = (rowsToExport: typeof list, label: string) => {
+        downloadFile(
+            `sproutsync-${isOp ? "operators" : "evaluators"}-${label}.csv`,
+            toCSV([
+                ["ID", "Name", "Email", isOp ? "Farm / Organization" : "Institution", "City", "Status", isOp ? "Controller Serial" : "Credential", "Joined"],
+                ...rowsToExport.map((u) => [u.serialId, u.name, u.email, u.org, u.city, STATUS_LABEL[u.status], isOp ? (u.esp32Serial ?? "") : (u.credential ?? ""), u.joinedAt]),
+            ]),
+        );
+        toast({ title: `Exported ${rowsToExport.length} ${isOp ? "operator" : "evaluator"}${rowsToExport.length === 1 ? "" : "s"}` });
+    };
+
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Accounts" description="Administrators live in the dedicated admins table; growers and evaluators live in users. Records are never deleted, only deactivated or archived." actions={<div className="flex flex-wrap gap-2"><Button size="sm" icon={ShieldCheck} onClick={() => setInviteOpen(true)}>Invite administrator</Button><Button size="sm" variant="outline" icon={UserPlus} onClick={async()=>{const base=(import.meta.env.VITE_PUBLIC_WEB_URL??"http://localhost:5173").replace(/\/$/,"");try{await navigator.clipboard.writeText(base+"/register");toast({title:"Registration link copied",description:"Applicants need administrator approval before they can access a workspace."});}catch{toast({title:"Could not copy link",description:base+"/register",tone:"error"});}}}>Copy staff sign-up link</Button></div>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {(["operator", "evaluator"] as Role[]).map((r) => {
-            const all = ofRole(r);
-            const active = all.filter((u) => u.status === "active").length;
-            return <Metric key={r} label={ROLE_PLURAL[r]} value={active} hint={`active · ${all.length} total`} icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} onClick={() => setRole(r)}/>;
-        })}
-        <Metric label="Administrators" value={activeAdmins} hint={`active · ${adminRoster.length} in admins table`} icon={ShieldCheck} tone="amber"/>
-        <Metric label="Name corrections" value={names.length} icon={KeyRound} tone="violet" hint={names.length ? "Waiting for your decision" : "Nothing waiting"}/>
+      {!embedded && (
+        <PageHeader
+          guide={guide}
+          title={isOp ? "Operators (Growers)" : "Evaluators"}
+          description={isOp ? "Dedicated directory of grower accounts, their paired chambers, and account status. Records are never deleted, only deactivated or archived." : "Dedicated directory of accredited quality evaluators and institutional reviewers. Records are never deleted, only deactivated or archived."}
+          actions={
+            <Button size="sm" variant="outline" icon={UserPlus} onClick={async () => {
+              const base = (import.meta.env.VITE_PUBLIC_WEB_URL ?? "http://localhost:5173").replace(/\/$/, "");
+              try {
+                await navigator.clipboard.writeText(`${base}/register`);
+                toast({ title: "Registration link copied", description: "Applicants need administrator approval before they can access a workspace." });
+              } catch {
+                toast({ title: "Could not copy link", description: `${base}/register`, tone: "error" });
+              }
+            }}>Copy sign-up link</Button>
+          }
+        />
+      )}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <Metric label={isOp ? "Active growers" : "Active evaluators"} value={activeCount} hint={`of ${scopedUsers.length} total`} icon={ROLE_ICON[scope]} tone={ROLE_TONE[scope]} onClick={() => { setStatus("active"); table.setPage(1); }}/>
+        <Metric label="Waiting approval" value={pendingCount} icon={Timer} tone={pendingCount ? "amber" : "green"} hint={pendingCount ? "Review in approvals" : "None waiting"} onClick={() => { setStatus("pending"); table.setPage(1); }}/>
+        {isOp
+          ? <Metric label="Paired chambers" value={pairedCount} icon={Cpu} tone="cyan" hint="Controller linked"/>
+          : <Metric label="Completed checks" value={completedChecks} icon={ClipboardCheck} tone="blue" hint="Published ratings"/>}
+        <Metric label="Restricted / archived" value={restrictedCount} icon={Ban} tone="gray" hint="Suspended or inactive" onClick={() => { setStatus("suspended"); table.setPage(1); }}/>
       </div>
-      {adminRoster.length > 0 && (<Card className="overflow-hidden p-0">
-          <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-            <div><p className="text-sm font-bold text-forest-900">Administrators (dedicated admins table)</p><p className="text-xs text-stone-500">Invite-only accounts with mandatory authenticator (TOTP) protection.</p></div>
-            <Badge tone="amber" icon={ShieldCheck}>{activeAdmins} active</Badge>
-          </div>
-          <Table head={["Administrator", "Level", "MFA status", "Status"]} minWidth={640}>
-            {adminRoster.map((a) => (<tr key={a.id}>
-                <td className="px-4 py-3"><span className="flex items-center gap-3"><Avatar name={a.display_name || a.email} size={32}/><span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{a.display_name || a.email}</span><span className="block text-[11px] text-stone-500">{a.email}</span></span></span></td>
-                <td className="px-4 py-3"><Badge tone="amber">{a.admin_level}</Badge></td>
-                <td className="px-4 py-3"><Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "TOTP enrolled" : "Pending setup"}</Badge></td>
-                <td className="px-4 py-3"><Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge></td>
-              </tr>))}
-          </Table>
-        </Card>)}
-      {names.length > 0 && (<Card className="border-violet-200 bg-violet-50/40">
-          <CardHeader icon={KeyRound} tone="violet" title="Name corrections waiting" description="Names are locked after sign-up so records stay trustworthy. Approve only when they've shown a matching ID or document."/>
-          <ul className="space-y-2">
-            {names.map((n) => (<li key={n.id} className="flex flex-col gap-3 rounded-2xl bg-white p-3.5 ring-1 ring-line sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 text-sm text-forest-900"><span className="text-stone-500 line-through decoration-stone-300">{n.current}</span><ArrowRight className="h-3.5 w-3.5 text-violet-500"/><b className="font-semibold">{n.requested}</b></p>
-                  <p className="mt-0.5 text-xs text-stone-500">{n.reason} · {timeAgo(n.at)}</p>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="xs" variant="outline" onClick={async () => {
-                    const r = await actions.reviewNameRequest(n.id, "rejected");
-                    if (r.ok)
-                        toast({ title: r.message ?? "Declined", tone: "warning" });
-                }}>Decline</Button>
-                  <Button size="xs" onClick={async () => {
-                    const r = await actions.reviewNameRequest(n.id, "approved");
-                    if (r.ok)
-                        toast({ title: r.message ?? "Approved" });
-                }}>Approve</Button>
-                </div>
-              </li>))}
-          </ul>
-        </Card>)}
+      {isOp && <NameCorrectionsPanel />}
       <Card className="overflow-hidden p-0">
-        <div className="flex flex-col gap-3 border-b border-line p-4 xl:flex-row xl:items-center xl:justify-between">
-          <Chips value={role} onChange={setRole} options={[{ id: "all", label: "Everyone", count: db.users.length }, ...(["operator", "evaluator", "admin"] as Role[]).map((r) => ({ id: r, label: ROLE_PLURAL[r], count: ofRole(r).length }))]}/>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as AccountStatus | "all")} className="h-10 rounded-full text-xs sm:w-44">
-              <option value="all">Any status</option>
-              {(Object.keys(STATUS_LABEL) as AccountStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-            </Select>
-            <SearchInput value={q} onChange={setQ} placeholder="Search name, email or ID" className="sm:w-64"/>
-          </div>
-        </div>
-        {list.length ? (<Table head={["Person", "Role", "Organization", "Status", "Last active", ""]} minWidth={820}>
-            {list.map((u) => (<tr key={u.id} onClick={() => setOpen(u.id)} className="cursor-pointer transition hover:bg-emerald-50/40">
-                <td className="px-4 py-3">
-                  <span className="flex items-center gap-3"><Avatar name={u.name} size={34}/>
-                    <span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{u.name}{u.id === me?.id && <span className="ml-1.5 rounded-full bg-sprout-200 px-1.5 py-px text-[9px] font-bold text-forest-900">You</span>}</span><span className="block text-[11px] text-stone-500">{u.email}</span></span>
-                  </span>
-                </td>
-                <td className="px-4 py-3"><Badge tone={ROLE_TONE[u.role]}>{ROLE_LABEL[u.role]}</Badge><span className="mt-1 block font-mono text-[10px] text-stone-500">{u.serialId}</span></td>
-                <td className="px-4 py-3 text-forest-900">{u.org}<span className="block text-[11px] text-stone-500">{u.city}</span></td>
-                <td className="px-4 py-3"><Badge tone={statusTone(u.status)} dot>{STATUS_LABEL[u.status]}</Badge></td>
-                <td className="px-4 py-3">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : "—"}</td>
-                <td className="px-4 py-3 text-right">
-                  <button type="button" aria-label={`View account for ${u.name}`} onClick={(event) => { event.stopPropagation(); setOpen(u.id); }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
-                    View account <ChevronRight className="size-4" aria-hidden="true"/>
-                  </button>
-                </td>
-              </tr>))}
-          </Table>) : <EmptyState compact icon={Users} title="No accounts match" description="Try another role, status or search."/>}
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder={isOp ? "Search growers or filters…" : "Search evaluators or filters…"}
+          syntaxHint={isOp ? "Tokens: status:, city:, serial:, paired:no, -status:archived" : "Tokens: status:, city:, -status:archived"}
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          density={density}
+          onDensityChange={setDensity}
+          filterGroups={[
+            { key: "status", label: "Status", options: (Object.keys(STATUS_LABEL) as AccountStatus[]).map((s) => ({ value: s, label: STATUS_LABEL[s] })) },
+            ...(isOp ? [{ key: "paired", label: "Chamber pairing", options: [{ value: "yes", label: "Paired chamber" }, { value: "no", label: "Not paired" }] }] : []),
+          ]}
+          left={
+            <Chips
+              value={status}
+              onChange={(s) => { setStatus(s); table.setPage(1); }}
+              options={[
+                { id: "all", label: "All", count: scopedUsers.length },
+                { id: "active", label: "Active", count: activeCount },
+                { id: "pending", label: "Waiting", count: pendingCount },
+                { id: "suspended", label: "Suspended", count: scopedUsers.filter((u) => u.status === "suspended").length },
+                { id: "deactivated", label: "Deactivated", count: scopedUsers.filter((u) => u.status === "deactivated").length },
+              ]}
+            />
+          }
+          right={
+            <Button variant="outline" size="sm" icon={Download} className="h-10" onClick={() => exportCsvRows(list, "filtered")}>
+              CSV
+            </Button>
+          }
+        />
+        <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+          <Button size="xs" variant="outline" icon={Download} onClick={() => exportCsvRows(list.filter((u) => selectedIds.includes(u.id)), "selected")}>
+            Export selected CSV
+          </Button>
+        </BulkActionBar>
+        {paged.length ? (<>
+          <Table
+            dense={density === "compact"}
+            stickyHeader
+            head={[
+              <input key="sel-all" type="checkbox" aria-label="Select all on this page" checked={allPageSelected} onChange={(e) => setSelectedIds(e.target.checked ? paged.map((u) => u.id) : [])} className="h-4 w-4 rounded accent-emerald-600"/>,
+              <SortableTh key="s-name" label={isOp ? "Operator" : "Evaluator"} field="name" sort={table.sort} onToggle={table.toggleSort}/>,
+              isOp ? "ID & Controller" : "Evaluator ID",
+              <SortableTh key="s-org" label={isOp ? "Farm & city" : "Institution & city"} field="org" sort={table.sort} onToggle={table.toggleSort}/>,
+              <SortableTh key="s-status" label="Status" field="status" sort={table.sort} onToggle={table.toggleSort}/>,
+              <SortableTh key="s-active" label="Last active" field="active" sort={table.sort} onToggle={table.toggleSort}/>,
+              "",
+            ]}
+            minWidth={840}
+          >
+            {paged.map((u) => {
+                const ch = isOp ? chamberFor(db, u.id) : undefined;
+                return (<tr key={u.id} onClick={() => setOpen(u.id)} className={cn("cursor-pointer transition hover:bg-emerald-50/40", selectedIds.includes(u.id) && "bg-emerald-50/60")}>
+                  <td className="ss-select-cell w-10 px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" aria-label={`Select ${u.name}`} checked={selectedIds.includes(u.id)} onChange={() => toggleRow(u.id)} className="h-4 w-4 rounded accent-emerald-600"/>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="flex items-center gap-3"><Avatar name={u.name} size={density === "compact" ? 28 : 34}/>
+                      <span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{u.name}{u.id === me?.id && <span className="ml-1.5 rounded-full bg-sprout-200 px-1.5 py-px text-[9px] font-bold text-forest-900">You</span>}</span><span className="block text-[11px] text-stone-500">{u.email}</span></span>
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="block font-mono text-[11px] font-semibold text-forest-900">{u.serialId}</span>
+                    {isOp ? (
+                      <span className="mt-0.5 block font-mono text-[10px] text-stone-500">{ch?.esp32Serial || u.esp32Serial || "No controller assigned"}</span>
+                    ) : (
+                      <span className="mt-0.5 block font-mono text-[10px] text-stone-500">{u.credential || "Accredited reviewer"}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-forest-900">{u.org || "—"}<span className="block text-[11px] text-stone-500">{u.city || "—"}</span></td>
+                  <td className="px-4 py-3"><Badge tone={u.status === "pending" && !hasPendingApplication(u.id) ? "gray" : statusTone(u.status)} dot>{u.status === "pending" && !hasPendingApplication(u.id) ? "Incomplete sign-up" : STATUS_LABEL[u.status]}</Badge></td>
+                  <td className="px-4 py-3">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : "—"}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button type="button" aria-label={`View account for ${u.name}`} onClick={(event) => { event.stopPropagation(); setOpen(u.id); }}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                      View <ChevronRight className="size-3.5" aria-hidden="true"/>
+                    </button>
+                  </td>
+                </tr>);
+            })}
+          </Table>
+          <TablePaginationBar page={table.page} limit={table.limit} total={list.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 25, 50, 100]} noun={isOp ? "operators" : "evaluators"}/>
+        </>) : <EmptyState compact icon={ROLE_ICON[scope]} title={`No ${isOp ? "operators" : "evaluators"} match`} description="Try clearing a filter chip or adjusting your search."/>}
       </Card>
       <AccountDrawer userId={open} onClose={() => setOpen(null)}/>
-      <InviteAdminModal open={inviteOpen} onClose={() => setInviteOpen(false)} onInvited={() => { setInviteOpen(false); refresh(); }}/>
     </div>);
+}
+
+export function AdminTeamView({ embedded = false }: { embedded?: boolean }) {
+    const { guide } = useWorkspace();
+    const { me, adminRoster, refresh } = useStore();
+    const toast = useToast();
+    const focusAdmin = useSearchParam("adminId");
+    const inviteParam = useSearchParam("invite");
+    const table = useUrlTableState({ defaultLimit: 25, defaultSort: "name:asc", paramPrefix: "adm" });
+    const [density, setDensity] = usePersistedState<TableDensity>("sproutsync:table-density", "comfortable");
+    const [levelFilter, setLevelFilter] = useState<"all" | "superadmin" | "admin">("all");
+    const [openAdminId, setOpenAdminId] = useState<number | null>(focusAdmin ? Number(focusAdmin) : null);
+    const [inviteOpen, setInviteOpen] = useState(inviteParam === "1");
+    useEffect(() => { if (focusAdmin && Number.isFinite(Number(focusAdmin))) setOpenAdminId(Number(focusAdmin)); }, [focusAdmin]);
+    useEffect(() => { if (inviteParam === "1") setInviteOpen(true); }, [inviteParam]);
+
+    const superadmins = adminRoster.filter((a) => a.admin_level === "superadmin");
+    const regularAdmins = adminRoster.filter((a) => a.admin_level === "admin");
+    const mfaReady = adminRoster.filter((a) => a.mfa_enrolled).length;
+    const mfaPending = adminRoster.filter((a) => !a.mfa_enrolled).length;
+
+    const filtered = adminRoster
+        .filter((a) => levelFilter === "all" || a.admin_level === levelFilter)
+        .filter((a) =>
+            matchesStructuredQuery(table.parsed, {
+                text: `${a.display_name} ${a.email} ${a.organization} ${a.admin_level}`,
+                fields: {
+                    role: a.admin_level,
+                    status: a.is_active ? "active" : "inactive",
+                    "2fa": a.mfa_enrolled ? "enabled" : "pending",
+                },
+            }),
+        );
+
+    const [sortField, sortDir] = table.sort.split(":");
+    const list = [...filtered].sort((a, b) => {
+        const dir = sortDir === "desc" ? -1 : 1;
+        if (sortField === "level") return a.admin_level.localeCompare(b.admin_level) * dir;
+        if (sortField === "status") return (Number(b.is_active) - Number(a.is_active)) * dir;
+        return (a.display_name || a.email).localeCompare(b.display_name || b.email) * dir;
+    });
+    const paged = list.slice((table.page - 1) * table.limit, table.page * table.limit);
+
+    return (<div className="space-y-6">
+      {!embedded && (
+        <PageHeader
+          guide={guide}
+          title="Admins & Superadmins"
+          description="Isolated, invite-only administrator accounts stored in public.admins and protected with mandatory two-factor authentication."
+          actions={<Button size="sm" icon={ShieldCheck} onClick={() => setInviteOpen(true)}>Invite administrator</Button>}
+        />
+      )}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <Metric label="Superadmins" value={superadmins.length} icon={ShieldCheck} tone="amber" hint="Full governance access" onClick={() => { setLevelFilter((v) => (v === "superadmin" ? "all" : "superadmin")); table.setPage(1); }} className={cn(levelFilter === "superadmin" && "ring-2 ring-amber-500")}/>
+        <Metric label="Administrators" value={regularAdmins.length} icon={KeyRound} tone="blue" hint="Operational console" onClick={() => { setLevelFilter((v) => (v === "admin" ? "all" : "admin")); table.setPage(1); }} className={cn(levelFilter === "admin" && "ring-2 ring-blue-500")}/>
+        <Metric label="2FA enabled" value={mfaReady} icon={BadgeCheck} tone="green" hint="Authenticator verified"/>
+        <Metric label="Pending 2FA" value={mfaPending} icon={AlertTriangle} tone={mfaPending ? "amber" : "gray"} hint={mfaPending ? "Setup required on sign-in" : "All enrolled"}/>
+      </div>
+      <Card className="overflow-hidden p-0">
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder="Search admins or filters…"
+          syntaxHint="Tokens: status:active, status:inactive, 2fa:enabled, 2fa:pending"
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          density={density}
+          onDensityChange={setDensity}
+          filterGroups={[
+            { key: "status", label: "Account status", options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }] },
+            { key: "2fa", label: "Two-factor auth", options: [{ value: "enabled", label: "2FA enabled" }, { value: "pending", label: "Pending setup" }] },
+          ]}
+          left={
+            <Chips
+              value={levelFilter}
+              onChange={(v) => { setLevelFilter(v); table.setPage(1); }}
+              options={[
+                { id: "all", label: "All admins", count: adminRoster.length },
+                { id: "superadmin", label: "Superadmins", count: superadmins.length },
+                { id: "admin", label: "Admins", count: regularAdmins.length },
+              ]}
+            />
+          }
+          right={
+            <Button variant="outline" size="sm" icon={Download} className="h-10" onClick={() => {
+              downloadFile("sproutsync-administrators.csv", toCSV([["Name", "Email", "Level", "2FA", "Status", "Organization"], ...list.map((a) => [a.display_name, a.email, a.admin_level, a.mfa_enrolled ? "Enabled" : "Pending", a.is_active ? "Active" : "Inactive", a.organization])]));
+              toast({ title: `Exported ${list.length} administrators` });
+            }}>CSV</Button>
+          }
+        />
+        {paged.length ? (<>
+          <ul className="divide-y divide-line md:hidden">
+            {paged.map((a) => (<li key={a.id}>
+                <button type="button" onClick={() => setOpenAdminId(a.id)} className="flex w-full flex-col gap-2 px-4 py-3 text-left transition hover:bg-emerald-50/40">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={a.display_name || a.email} size={34}/>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-semibold text-forest-900">{a.display_name || a.email}{a.email.toLowerCase() === me?.email.toLowerCase() && <span className="ml-1.5 rounded-full bg-sprout-200 px-1.5 py-px text-[9px] font-bold text-forest-900">You</span>}</p>
+                      <p className="truncate text-[11px] text-stone-500">{a.email}</p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-stone-400"/>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pl-[46px]">
+                    <Badge tone={a.admin_level === "superadmin" ? "amber" : "blue"}>{a.admin_level === "superadmin" ? "Superadmin" : "Admin"}</Badge>
+                    <Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "2FA enabled" : "Pending 2FA"}</Badge>
+                    <Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge>
+                  </div>
+                </button>
+              </li>))}
+          </ul>
+          <div className="hidden md:block">
+            <Table
+              dense={density === "compact"}
+              stickyHeader
+              minWidth={680}
+              head={[
+                <SortableTh key="a-name" label="Administrator" field="name" sort={table.sort} onToggle={table.toggleSort}/>,
+                <SortableTh key="a-lvl" label="Level" field="level" sort={table.sort} onToggle={table.toggleSort}/>,
+                "2FA status",
+                <SortableTh key="a-st" label="Status" field="status" sort={table.sort} onToggle={table.toggleSort}/>,
+                "",
+              ]}
+            >
+              {paged.map((a) => (<tr key={a.id} onClick={() => setOpenAdminId(a.id)} className="cursor-pointer transition hover:bg-emerald-50/40">
+                  <td className="px-4 py-3"><span className="flex items-center gap-3"><Avatar name={a.display_name || a.email} size={density === "compact" ? 28 : 34}/><span className="min-w-0"><span className="block text-[13px] font-semibold text-forest-900">{a.display_name || a.email}{a.email.toLowerCase() === me?.email.toLowerCase() && <span className="ml-1.5 rounded-full bg-sprout-200 px-1.5 py-px text-[9px] font-bold text-forest-900">You</span>}</span><span className="block text-[11px] text-stone-500">{a.email}</span></span></span></td>
+                  <td className="px-4 py-3"><Badge tone={a.admin_level === "superadmin" ? "amber" : "blue"}>{a.admin_level === "superadmin" ? "Superadmin" : "Admin"}</Badge></td>
+                  <td className="px-4 py-3"><Badge tone={a.mfa_enrolled ? "green" : "amber"} dot>{a.mfa_enrolled ? "2FA enabled" : "Pending setup"}</Badge></td>
+                  <td className="px-4 py-3"><Badge tone={a.is_active ? "green" : "red"} dot>{a.is_active ? "Active" : "Inactive"}</Badge></td>
+                  <td className="px-4 py-3 text-right">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setOpenAdminId(a.id); }} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                      Manage <ChevronRight className="h-3.5 w-3.5"/>
+                    </button>
+                  </td>
+                </tr>))}
+            </Table>
+          </div>
+          <TablePaginationBar page={table.page} limit={table.limit} total={list.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 25, 50]} noun="administrators"/>
+        </>) : <EmptyState compact icon={ShieldCheck} title="No administrators match" description="Try clearing a filter chip or adjusting your search."/>}
+      </Card>
+      <AdminRosterDrawer admin={adminRoster.find((a) => a.id === openAdminId) ?? null} onClose={() => { setOpenAdminId(null); updateUrlParams({ adminId: null }, { replace: true }); }} onSaved={() => { refresh(); }}/>
+      <InviteAdminModal open={inviteOpen} onClose={() => { setInviteOpen(false); updateUrlParams({ invite: null }, { replace: true }); }} onInvited={() => { setInviteOpen(false); updateUrlParams({ invite: null }, { replace: true }); refresh(); }}/>
+    </div>);
+}
+
+export function AccountsPage() {
+    return <AccountsDirectoryView scope="operator" />;
 }
 function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose: () => void; onInvited: () => void }) {
     const toast = useToast();
@@ -402,7 +694,7 @@ function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose
         setBusy(true);
         try {
             const created = await inviteAdministrator({ email: email.trim(), first_name: firstName.trim(), last_name: lastName.trim(), admin_level: level });
-            toast({ title: "Administrator invited", description: `Invite link sent to ${created.email}. They will set a password and enroll TOTP on first login.` });
+            toast({ title: "Administrator invited", description: `Invite link sent to ${created.email}. They will set a password and link an authenticator app on first sign-in.` });
             onInvited();
         } catch (failure) {
             setErr(failure instanceof Error ? failure.message : "Could not send invite.");
@@ -410,7 +702,7 @@ function InviteAdminModal({ open, onClose, onInvited }: { open: boolean; onClose
             setBusy(false);
         }
     };
-    return (<Modal open={open} onClose={onClose} icon={ShieldCheck} title="Invite a new administrator" description="Creates a record in public.admins and sends a single-use invite link for the Admin Console." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" loading={busy} onClick={submit}>Send invite</Button></>}>
+    return (<Modal open={open} onClose={onClose} icon={ShieldCheck} title="Invite a new administrator" description="Sends a single-use invite link to join the Admin Console. They'll set a password and link an authenticator app on first sign-in." footer={<><Button variant="outline" size="sm" onClick={onClose}>Cancel</Button><Button size="sm" loading={busy} onClick={submit}>Send invite</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="First name" htmlFor="inv-fn" required><Input id="inv-fn" value={firstName} onChange={(e) => setFirstName(e.target.value)}/></Field>
@@ -431,7 +723,8 @@ function AccountDrawer({ userId, onClose }: {
     const confirm = useConfirm();
     const u = db.users.find((x) => x.id === userId);
     const [note, setNote] = useState("");
-    useEffect(() => setNote(""), [userId]);
+    const [noteErr, setNoteErr] = useState("");
+    useEffect(() => { setNote(""); setNoteErr(""); }, [userId]);
     const self = !!u && u.id === me?.id;
     const ch = u ? chamberFor(db, u.id) : undefined;
     const listing = u ? db.listings.find((l) => l.operatorId === u.id) : undefined;
@@ -440,9 +733,14 @@ function AccountDrawer({ userId, onClose }: {
     const setAccess = async (s: AccountStatus, label: string, danger = false) => {
         if (!u)
             return;
+        if (s !== "active" && note.trim().length < 5) {
+            setNoteErr("Enter a short reason (at least 5 characters) first.");
+            return;
+        }
+        setNoteErr("");
         if (!(await confirm({ title: `${label} ${u.name}?`, description: s === "active" ? "They can sign in again straight away." : "They lose access immediately. Their records are kept — never deleted — and their store page is hidden from buyers.", confirmLabel: label, tone: danger ? "danger" : "primary" })))
             return;
-        const r = await actions.setUserStatus(u.id, s, note);
+        const r = await actions.setUserStatus(u.id, s, note.trim());
         toast(r.ok ? { title: "Access updated", description: `${u.name} is now ${STATUS_LABEL[s].toLowerCase()}.` } : { title: "Not changed", description: r.error, tone: "error" });
     };
     const changeRole = async (r: Role) => {
@@ -453,7 +751,7 @@ function AccountDrawer({ userId, onClose }: {
         const res = await actions.setUserRole(u.id, r);
         toast(res.ok ? { title: "Role changed", description: res.message } : { title: "Not changed", description: res.error, tone: "error" });
     };
-    return (<Drawer open={!!u} onClose={onClose} title={u?.name ?? ""} subtitle={u && `${ROLE_LABEL[u.role]} · ${u.org}`}>
+    return (<Drawer open={!!u} onClose={onClose} title={u?.name ?? ""} subtitle={u && [ROLE_LABEL[u.role], u.org].filter(Boolean).join(" · ")}>
       {u && (<div className="space-y-6">
           <div className="flex items-center gap-4 rounded-3xl bg-white p-4 ring-1 ring-line">
             <Avatar name={u.name} size={56}/>
@@ -490,7 +788,7 @@ function AccountDrawer({ userId, onClose }: {
           {!self && (<section className="rounded-3xl bg-white p-4 ring-1 ring-line">
               <p className="text-sm font-bold text-forest-900">Access</p>
               <p className="mt-0.5 text-xs text-stone-500">Records are always kept. Their store page is hidden while they can't sign in.</p>
-              <Field label="Reason" htmlFor="ac-note" optional className="mt-3"><Input id="ac-note" value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Chamber sent back for repair"/></Field>
+              <Field label="Reason" htmlFor="ac-note" error={noteErr} hint="Required (at least 5 characters) when suspending, deactivating, or archiving." className="mt-3"><Input id="ac-note" value={note} maxLength={120} error={noteErr} onChange={(e) => { setNote(e.target.value); if (noteErr && e.target.value.trim().length >= 5) setNoteErr(""); }} placeholder="e.g. Chamber sent back for repair"/></Field>
               <div className="mt-3 space-y-2">
                 {u.status !== "active" && u.status !== "pending" && <ListRow icon={RotateCcw} tone="green" title="Give access back" sub="They can sign in again straight away." onClick={() => setAccess("active", "Reactivate")} chevron/>}
                 {u.status === "active" && <ListRow icon={ShieldCheck} tone="amber" title="Suspend" sub="Temporary — e.g. while you look into a report." onClick={() => setAccess("suspended", "Suspend", true)} chevron/>}
@@ -507,13 +805,144 @@ function AccountDrawer({ userId, onClose }: {
         </div>)}
     </Drawer>);
 }
-export function RolesPage() {
+function AdminRosterDrawer({ admin, onClose, onSaved }: {
+    admin: AdminProfile | null;
+    onClose: () => void;
+    onSaved: () => void;
+}) {
+    const { adminBootstrap } = useStore();
+    const toast = useToast();
+    const confirm = useConfirm();
+    const [firstNameVal, setFirstNameVal] = useState("");
+    const [lastNameVal, setLastNameVal] = useState("");
+    const [orgVal, setOrgVal] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    useEffect(() => {
+        if (!admin) return;
+        setFirstNameVal(admin.first_name || admin.display_name || "");
+        setLastNameVal(admin.last_name || "");
+        setOrgVal(admin.organization || "SproutSync Administration");
+        setErr("");
+    }, [admin?.id]);
+    const isSelf = !!admin && admin.id === adminBootstrap?.id;
+    const isSuper = adminBootstrap?.admin_level === "superadmin";
+    const saveDetails = async () => {
+        if (!admin || !firstNameVal.trim()) return setErr("First name is required.");
+        setBusy(true);
+        setErr("");
+        try {
+            await updateAdministrator(admin.id, {
+                first_name: firstNameVal.trim(),
+                last_name: lastNameVal.trim(),
+                organization: orgVal.trim() || "SproutSync Administration",
+            });
+            toast({ title: "Administrator updated", description: "Saved to the administrator roster." });
+            onSaved();
+        } catch (failure) {
+            setErr(failure instanceof Error ? failure.message : "Could not update administrator.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    const changeLevel = async (nextLevel: "admin" | "superadmin") => {
+        if (!admin || admin.admin_level === nextLevel) return;
+        if (!(await confirm({
+            title: `Change ${admin.display_name || admin.email} to ${nextLevel === "superadmin" ? "Superadmin" : "Administrator"}?`,
+            description: nextLevel === "superadmin" ? "Superadmins can invite and manage other administrators." : "Administrators can manage growers, evaluators, and operations, but cannot modify other administrators.",
+            confirmLabel: "Update level",
+            tone: nextLevel === "admin" ? "danger" : "primary",
+        }))) return;
+        setBusy(true);
+        setErr("");
+        try {
+            await updateAdministrator(admin.id, { admin_level: nextLevel });
+            toast({ title: "Admin level updated", description: `${admin.display_name || admin.email} is now ${nextLevel}.` });
+            onSaved();
+        } catch (failure) {
+            setErr(failure instanceof Error ? failure.message : "Could not change admin level.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    const toggleActive = async () => {
+        if (!admin) return;
+        const nextActive = !admin.is_active;
+        if (!(await confirm({
+            title: `${nextActive ? "Reactivate" : "Deactivate"} ${admin.display_name || admin.email}?`,
+            description: nextActive ? "They will regain Admin Console access on their next sign-in." : "They will immediately lose Admin Console access. Their audit history is preserved.",
+            confirmLabel: nextActive ? "Reactivate" : "Deactivate",
+            tone: nextActive ? "primary" : "danger",
+        }))) return;
+        setBusy(true);
+        setErr("");
+        try {
+            await updateAdministrator(admin.id, { is_active: nextActive });
+            toast({ title: nextActive ? "Administrator reactivated" : "Administrator deactivated" });
+            onSaved();
+        } catch (failure) {
+            setErr(failure instanceof Error ? failure.message : "Could not update administrator status.");
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (<Drawer open={!!admin} onClose={onClose} title={admin?.display_name || admin?.email || ""} subtitle={admin && `${admin.admin_level === "superadmin" ? "Superadmin" : "Administrator"} · ${admin.email}`}>
+      {admin && (<div className="space-y-6">
+          <div className="flex items-center gap-4 rounded-3xl bg-white p-4 ring-1 ring-line">
+            <Avatar name={admin.display_name || admin.email} size={52}/>
+            <div className="min-w-0">
+              <div className="flex flex-wrap gap-1.5">
+                <Badge tone="amber" icon={ShieldCheck}>{admin.admin_level}</Badge>
+                <Badge tone={admin.mfa_enrolled ? "green" : "amber"} dot>{admin.mfa_enrolled ? "2FA enabled" : "Pending 2FA"}</Badge>
+                <Badge tone={admin.is_active ? "green" : "red"} dot>{admin.is_active ? "Active" : "Inactive"}</Badge>
+              </div>
+              <p className="mt-1.5 text-xs text-stone-500">Added {admin.created_at ? fmtDate(admin.created_at) : "—"}</p>
+            </div>
+          </div>
+          {!isSuper && <Callout tone="blue">Only superadmins can edit administrator levels or deactivate administrator accounts.</Callout>}
+          {err && <Callout tone="red">{err}</Callout>}
+          {isSuper && (<>
+            <section className="rounded-3xl bg-white p-4 ring-1 ring-line">
+              <p className="text-sm font-bold text-forest-900">Profile details</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field label="First name" htmlFor="adm-fn" required><Input id="adm-fn" value={firstNameVal} onChange={(e) => setFirstNameVal(e.target.value)}/></Field>
+                <Field label="Last name" htmlFor="adm-ln"><Input id="adm-ln" value={lastNameVal} onChange={(e) => setLastNameVal(e.target.value)}/></Field>
+              </div>
+              <Field label="Organization" htmlFor="adm-org" className="mt-3"><Input id="adm-org" value={orgVal} onChange={(e) => setOrgVal(e.target.value)}/></Field>
+              <div className="mt-4 flex justify-end"><Button size="sm" loading={busy} onClick={saveDetails}>Save details</Button></div>
+            </section>
+            <section className="rounded-3xl bg-white p-4 ring-1 ring-line">
+              <p className="text-sm font-bold text-forest-900">Administrator level</p>
+              <p className="mt-0.5 text-xs text-stone-500">{isSelf ? "Ask another superadmin to change your own level." : "Controls who can invite and manage other administrators."}</p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {(["admin", "superadmin"] as const).map((lvl) => {
+                  const on = admin.admin_level === lvl;
+                  return (<button key={lvl} type="button" disabled={isSelf || busy} onClick={() => changeLevel(lvl)} aria-pressed={on} className={cn("flex flex-col items-center gap-1 rounded-2xl border px-3 py-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50", on ? "border-forest-900 bg-forest-900 text-white" : "border-line text-forest-800 hover:border-emerald-300")}>
+                      <ShieldCheck className={cn("h-4 w-4", on && "text-sprout-300")}/>{lvl === "superadmin" ? "Superadmin" : "Administrator"}
+                    </button>);
+                })}
+              </div>
+            </section>
+            {!isSelf && (<section className="rounded-3xl bg-white p-4 ring-1 ring-line">
+                <p className="text-sm font-bold text-forest-900">Console access</p>
+                <p className="mt-0.5 text-xs text-stone-500">Deactivated administrators are blocked immediately while keeping their audit trail intact.</p>
+                <div className="mt-3">
+                  {admin.is_active
+                    ? <ListRow icon={Ban} tone="red" title="Deactivate administrator" sub="Immediately revokes Admin Console access." onClick={toggleActive} chevron/>
+                    : <ListRow icon={RotateCcw} tone="green" title="Reactivate administrator" sub="Restores Admin Console access." onClick={toggleActive} chevron/>}
+                </div>
+              </section>)}
+          </>)}
+        </div>)}
+    </Drawer>);
+}
+export function RolesPage({ embedded = false }: { embedded?: boolean }) {
     const { guide } = useWorkspace();
     const { db } = useStore();
     const roles: Role[] = ["operator", "evaluator", "admin"];
     const groups = Array.from(new Set(PERMISSION_MATRIX.map((p) => p.group)));
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Roles & access" description="Review grower and evaluator applications here. Buyers browse without an account. Only administrators can add another administrator."/>
+      {!embedded && <PageHeader guide={guide} title="Roles & access" description="Review grower and evaluator applications here. Buyers browse without an account. Only administrators can add another administrator."/>}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {roles.map((r) => {
             const info = ROLE_INFO[r];
@@ -572,26 +1001,54 @@ const OUTCOMES: {
     { id: "hide", label: "Hide listing", text: "Store leaves the directory and app until it's fixed or you reinstate it.", icon: EyeOff, tone: "red" },
     { id: "suspend", label: "Suspend the grower", text: "For serious cases. They can't sign in and their store is hidden.", icon: Ban, tone: "red" },
 ];
-export function ModerationPage() {
+export function ModerationPage({ embedded = false }: { embedded?: boolean }) {
     const { guide } = useWorkspace();
     const { db } = useStore();
     const [tab, setTab] = useState<"open" | "closed" | "listings">("open");
     const [openId, setOpenId] = useState<string | null>(null);
+    const table = useUrlTableState({ defaultLimit: 12, paramPrefix: "mod" });
     const openCount = db.reports.filter((r) => r.status === "open").length;
-    const reports = db.reports.filter((r) => (tab === "open" ? r.status === "open" : r.status !== "open")).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const reports = db.reports
+        .filter((r) => (tab === "open" ? r.status === "open" : r.status !== "open"))
+        .filter((r) => {
+            const l = db.listings.find((x) => x.operatorId === r.operatorId);
+            const u = userById(db, r.operatorId);
+            return matchesStructuredQuery(table.parsed, {
+                text: `${r.id} ${r.reason} ${r.details} ${l?.storeName ?? ""} ${u?.name ?? ""} ${u?.org ?? ""}`,
+                fields: { status: r.status, city: l?.city ?? u?.city },
+                date: r.createdAt,
+            });
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const pagedReports = reports.slice((table.page - 1) * table.limit, table.page * table.limit);
     const pub = publicListings(db);
     const warned = db.listings.filter((l) => l.moderation === "warned").length;
     const hidden = db.listings.filter((l) => l.moderation === "hidden").length;
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Listings & reports" description="Buyers can flag a store page that looks wrong. Read the report, then pick the lightest fix that solves it — every step can be undone."/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Open reports" value={openCount} icon={Flag} tone={openCount ? "red" : "green"} hint={openCount ? "Waiting for a decision" : "Nothing to review"} onClick={() => setTab("open")}/>
-        <Metric label="Public store pages" value={pub.length} icon={Store} hint={`of ${db.listings.length} stores`} onClick={() => setTab("listings")}/>
-        <Metric label="Warned" value={warned} icon={AlertTriangle} tone="amber" hint="Still shown to buyers" onClick={() => setTab("listings")}/>
-        <Metric label="Hidden" value={hidden} icon={EyeOff} tone="gray" hint="Not shown to buyers" onClick={() => setTab("listings")}/>
+      {!embedded && <PageHeader guide={guide} title="Listings & reports" description="Buyers can flag a store page that looks wrong. Read the report, then pick the lightest fix that solves it — every step can be undone."/>}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <Metric label="Open reports" value={openCount} icon={Flag} tone={openCount ? "red" : "green"} hint={openCount ? "Waiting for a decision" : "Nothing to review"} onClick={() => { setTab("open"); table.setPage(1); }}/>
+        <Metric label="Public store pages" value={pub.length} icon={Store} hint={`of ${db.listings.length} stores`} onClick={() => { setTab("listings"); table.setPage(1); }}/>
+        <Metric label="Warned" value={warned} icon={AlertTriangle} tone="amber" hint="Still shown to buyers" onClick={() => { setTab("listings"); table.setPage(1); }}/>
+        <Metric label="Hidden" value={hidden} icon={EyeOff} tone="gray" hint="Not shown to buyers" onClick={() => { setTab("listings"); table.setPage(1); }}/>
       </div>
-      <Tabs value={tab} onChange={setTab} items={[{ id: "open", label: "Open reports", count: openCount }, { id: "closed", label: "Closed reports", count: db.reports.length - openCount }, { id: "listings", label: "All store pages", count: db.listings.length }]}/>
-      {tab === "listings" ? <ListingsTable /> : reports.length ? (<div className="grid gap-4 lg:grid-cols-2">{reports.map((r) => <ReportCard key={r.id} r={r} onOpen={() => setOpenId(r.id)}/>)}</div>) : (<Card><EmptyState icon={Flag} title={tab === "open" ? "No open reports" : "No closed reports yet"} description="When a buyer flags a store page from the website or the app, it shows up here."/></Card>)}
+      <Tabs value={tab} onChange={(next) => { setTab(next); table.setPage(1); }} items={[{ id: "open", label: "Open reports", count: openCount }, { id: "closed", label: "Closed reports", count: db.reports.length - openCount }, { id: "listings", label: "All store pages", count: db.listings.length }]}/>
+      {tab === "listings" ? <ListingsTable /> : (
+        <Card className="overflow-hidden p-0">
+          <DataToolbar
+            q={table.q}
+            onQChange={table.setQ}
+            placeholder="Search store, grower or reason (e.g. city:caloocan)"
+            onAddToken={table.addToken}
+            onRemoveToken={table.removeToken}
+            onClearAll={table.clearQuery}
+          />
+          <div className="p-4">
+            {pagedReports.length ? (<div className="grid gap-4 lg:grid-cols-2">{pagedReports.map((r) => <ReportCard key={r.id} r={r} onOpen={() => setOpenId(r.id)}/>)}</div>) : (<EmptyState icon={Flag} title={table.q ? "No reports match" : tab === "open" ? "No open reports" : "No closed reports yet"} description="When a buyer flags a store page from the website or the app, it shows up here."/>)}
+          </div>
+          <TablePaginationBar page={table.page} limit={table.limit} total={reports.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 20, 50]} noun="reports"/>
+        </Card>
+      )}
       <ReportDrawer report={db.reports.find((r) => r.id === openId) ?? null} onClose={() => setOpenId(null)}/>
     </div>);
 }
@@ -691,67 +1148,231 @@ function ListingsTable() {
     const { db, actions } = useStore();
     const toast = useToast();
     const pub = publicListings(db);
+    const table = useUrlTableState({ defaultLimit: 25, paramPrefix: "lst" });
+    const [density, setDensity] = usePersistedState<TableDensity>("sproutsync:table-density", "comfortable");
+    const filtered = db.listings.filter((l) => {
+        const u = userById(db, l.operatorId);
+        return matchesStructuredQuery(table.parsed, {
+            text: `${l.storeName} ${l.city} ${u?.name ?? ""} ${u?.serialId ?? ""}`,
+            fields: { status: l.moderation, city: l.city },
+            date: l.updatedAt,
+        });
+    });
+    const paged = filtered.slice((table.page - 1) * table.limit, table.page * table.limit);
     return (<Card className="overflow-hidden p-0">
-      <Table head={["Store", "Grower", "Stock", "Price", "Quality", "Shown to buyers", "Moderation", ""]} minWidth={940}>
-        {db.listings.map((l) => {
-            const u = userById(db, l.operatorId);
-            const isPublic = pub.some((p) => p.operatorId === l.operatorId);
-            return (<tr key={l.operatorId}>
-              <td className="px-4 py-3"><span className="flex items-center gap-3"><img src={PHOTOS[l.photo]} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover"/><span><span className="block text-[13px] font-semibold text-forest-900">{l.storeName}</span><span className="block text-[11px] text-stone-500">{l.city} · updated {timeAgo(l.updatedAt)}</span></span></span></td>
-              <td className="px-4 py-3 text-forest-900">{u?.name}<span className="block font-mono text-[10px] text-stone-500">{u?.serialId}</span></td>
-              <td className="px-4 py-3"><Badge tone={l.availability === "available" ? "green" : l.availability === "limited" ? "amber" : "gray"}>{AVAIL[l.availability]}</Badge></td>
-              <td className="px-4 py-3 font-semibold text-forest-900">₱{l.pricePerKg}/kg</td>
-              <td className="px-4 py-3"><SproutRating value={operatorRating(db, l.operatorId).avg} size={11}/></td>
-              <td className="px-4 py-3"><Badge tone={isPublic ? "green" : "gray"} dot>{isPublic ? "Shown" : "Not shown"}</Badge></td>
-              <td className="px-4 py-3"><Badge tone={l.moderation === "ok" ? "green" : l.moderation === "warned" ? "amber" : "red"}>{MOD[l.moderation]}</Badge></td>
-              <td className="px-4 py-3 text-right">{l.moderation !== "ok" && <Button size="xs" variant="soft" icon={RotateCcw} onClick={async () => {
-                        const r = await actions.reinstateListing(l.operatorId);
-                        if (r.ok)
-                            toast({ title: r.message ?? "Store reinstated" });
-                    }}>Reinstate</Button>}</td>
-            </tr>);
-        })}
-      </Table>
+      <DataToolbar
+        q={table.q}
+        onQChange={table.setQ}
+        placeholder="Search stores or type status:hidden city:caloocan"
+        syntaxHint="Try status:warned, status:hidden, or city:caloocan"
+        onAddToken={table.addToken}
+        onRemoveToken={table.removeToken}
+        onClearAll={table.clearQuery}
+        density={density}
+        onDensityChange={setDensity}
+        filterGroups={[
+          { key: "status", label: "Moderation", options: [{ value: "ok", label: "No issues" }, { value: "warned", label: "Warned" }, { value: "hidden", label: "Hidden" }] },
+        ]}
+      />
+      {paged.length ? (<>
+        <Table head={["Store", "Grower", "Stock", "Price", "Quality", "Shown to buyers", "Moderation", ""]} minWidth={940} dense={density === "compact"} stickyHeader>
+          {paged.map((l) => {
+              const u = userById(db, l.operatorId);
+              const isPublic = pub.some((p) => p.operatorId === l.operatorId);
+              return (<tr key={l.operatorId}>
+                <td className="px-4 py-3"><span className="flex items-center gap-3"><img src={PHOTOS[l.photo]} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover"/><span><span className="block text-[13px] font-semibold text-forest-900">{l.storeName}</span><span className="block text-[11px] text-stone-500">{l.city} · updated {timeAgo(l.updatedAt)}</span></span></span></td>
+                <td className="px-4 py-3 text-forest-900">{u?.name}<span className="block font-mono text-[10px] text-stone-500">{u?.serialId}</span></td>
+                <td className="px-4 py-3"><Badge tone={l.availability === "available" ? "green" : l.availability === "limited" ? "amber" : "gray"}>{AVAIL[l.availability]}</Badge></td>
+                <td className="px-4 py-3 font-semibold text-forest-900">₱{l.pricePerKg}/kg</td>
+                <td className="px-4 py-3"><SproutRating value={operatorRating(db, l.operatorId).avg} size={11}/></td>
+                <td className="px-4 py-3"><Badge tone={isPublic ? "green" : "gray"} dot>{isPublic ? "Shown" : "Not shown"}</Badge></td>
+                <td className="px-4 py-3"><Badge tone={l.moderation === "ok" ? "green" : l.moderation === "warned" ? "amber" : "red"}>{MOD[l.moderation]}</Badge></td>
+                <td className="px-4 py-3 text-right">{l.moderation !== "ok" && <Button size="xs" variant="soft" icon={RotateCcw} onClick={async () => {
+                          const r = await actions.reinstateListing(l.operatorId);
+                          if (r.ok)
+                              toast({ title: r.message ?? "Store reinstated" });
+                      }}>Reinstate</Button>}</td>
+              </tr>);
+          })}
+        </Table>
+        <TablePaginationBar page={table.page} limit={table.limit} total={filtered.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 25, 50]} noun="stores"/>
+      </>) : <EmptyState compact icon={Store} title="No store pages match" description="Try clearing a filter chip or search term."/>}
     </Card>);
 }
 /* ================================================================== */
-/* Chambers & devices                                                   */
+/* Chambers & devices (Scalable Fleet Control Plane)                    */
 /* ================================================================== */
 export function ChambersPage() {
-    const { guide } = useWorkspace();
+    const { guide, go } = useWorkspace();
     const { db } = useStore();
     const tel = useTelemetry();
+    const toast = useToast();
     useNow(5000);
     const [open, setOpen] = useState<string | null>(null);
-    const [q, setQ] = useState("");
-    const rows = db.chambers
-        .map((c) => ({ c, snap: tel.snapshotFor(c.id), op: userById(db, c.operatorId), alerts: db.alerts.filter((a) => a.chamberId === c.id && a.state !== "resolved").length }))
-        .filter(({ c, op }) => `${c.name} ${c.id} ${op?.name ?? ""} ${op?.org ?? ""} ${c.location}`.toLowerCase().includes(q.toLowerCase()));
-    const live = db.chambers.filter((c) => tel.snapshotFor(c.id).state === "live").length;
+    const [statusFilter, setStatusFilter] = useState<"all" | "live" | "delayed" | "offline" | "unpaired">("all");
+    const [viewMode, setViewMode] = usePersistedState<"table" | "cards">("sproutsync:chambers-view", "table");
+    const [density, setDensity] = usePersistedState<TableDensity>("sproutsync:table-density", "comfortable");
+    const table = useUrlTableState({ defaultLimit: 25, defaultSort: "attention:asc" });
+
+    const enriched = db.chambers.map((c) => {
+        const snap = tel.snapshotFor(c.id);
+        const op = userById(db, c.operatorId);
+        const alerts = db.alerts.filter((a) => a.chamberId === c.id && a.state !== "resolved").length;
+        const connKey: "live" | "delayed" | "offline" | "unpaired" = !c.paired ? "unpaired" : snap.state === "live" ? "live" : snap.state === "stale" ? "delayed" : "offline";
+        return { c, snap, op, alerts, connKey };
+    });
+
+    const countState = (s: "live" | "delayed" | "offline" | "unpaired") => enriched.filter((r) => r.connKey === s).length;
+    const filtered = enriched
+        .filter((r) => statusFilter === "all" || r.connKey === statusFilter)
+        .filter(({ c, op, alerts, connKey }) =>
+            matchesStructuredQuery(table.parsed, {
+                text: `${c.name} ${c.id} ${c.esp32Serial} ${c.gateway} ${op?.name ?? ""} ${op?.org ?? ""} ${c.location} ${connKey}`,
+                fields: {
+                    status: connKey,
+                    paired: c.paired ? "true" : "false",
+                    serial: `${c.esp32Serial} ${c.id}`,
+                    city: c.location,
+                    has: alerts > 0 ? "alerts" : "none",
+                },
+            }),
+        );
+
+    const rank: Record<string, number> = { offline: 0, delayed: 1, unpaired: 2, live: 3 };
+    const [sortField, sortDir] = table.sort.split(":");
+    const rows = [...filtered].sort((a, b) => {
+        const dir = sortDir === "desc" ? -1 : 1;
+        if (sortField === "name") return a.c.name.localeCompare(b.c.name) * dir;
+        if (sortField === "alerts") return (a.alerts - b.alerts) * dir || a.c.name.localeCompare(b.c.name);
+        if (sortField === "grower") return (a.op?.org || a.op?.name || "").localeCompare(b.op?.org || b.op?.name || "") * dir;
+        return ((rank[a.connKey] - rank[b.connKey]) || (b.alerts - a.alerts) || a.c.name.localeCompare(b.c.name)) * dir;
+    });
+    const paged = rows.slice((table.page - 1) * table.limit, table.page * table.limit);
+    const toggleKpi = (next: "live" | "delayed" | "offline" | "unpaired") => {
+        setStatusFilter((cur) => (cur === next ? "all" : next));
+        table.setPage(1);
+    };
+
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Chambers & devices" description="Every registered chamber, who runs it and whether its readings are arriving. A chamber is added automatically when you approve a grower." actions={<SearchInput value={q} onChange={setQ} placeholder="Search chamber or grower" className="w-full sm:w-64"/>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Registered chambers" value={db.chambers.length} icon={Cpu}/>
-        <Metric label="Paired" value={db.chambers.filter((c) => c.paired).length} icon={Network} tone="green" hint="Controller linked to its gateway" info="A paired chamber's controller (ESP32) is linked to its local gateway (Raspberry Pi), so readings can reach SproutSync."/>
-        <Metric label="Sending readings now" value={live} icon={RefreshCw} tone="cyan" hint="In the last 15 minutes"/>
-        <Metric label="Parts on record" value={db.components.length} icon={HardDrive} tone="gray" hint="Parts reported for the permitted chambers"/>
+      <PageHeader guide={guide} title="Chambers & devices" description="Monitor every registered IoT chamber across the fleet. Unhealthy and offline units surface first by default." actions={<div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" icon={Download} onClick={() => { downloadFile("sproutsync-chambers-fleet.csv", toCSV([["Chamber", "Serial", "Grower", "Location", "Status", "Open Alerts", "Air Temp", "Humidity", "Fresh Tank"], ...rows.map(({ c, snap, op, alerts, connKey }) => [c.name, c.esp32Serial, op?.org || op?.name || "Unassigned", c.location, connKey, alerts, fmtReading("airTemp", snap.reading.airTemp), fmtReading("humidity", snap.reading.humidity), fmtReading("freshTank", snap.reading.freshTank)])])); toast({ title: `Exported ${rows.length} chambers` }); }}>Export CSV</Button><Button size="sm" variant="outline" icon={Cpu} onClick={() => go("accounts", "?tab=roles")}>Assign controller</Button></div>}/>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">
+        <Metric label="Total fleet" value={enriched.length} icon={Cpu} onClick={() => { setStatusFilter("all"); table.setPage(1); }} className={cn(statusFilter === "all" && "ring-2 ring-emerald-500/40")}/>
+        <Metric label="Live now" value={countState("live")} icon={RefreshCw} tone="green" hint="Last 15 min" onClick={() => toggleKpi("live")} className={cn(statusFilter === "live" && "ring-2 ring-emerald-500")}/>
+        <Metric label="Delayed" value={countState("delayed")} icon={Timer} tone="amber" hint="Needs check" onClick={() => toggleKpi("delayed")} className={cn(statusFilter === "delayed" && "ring-2 ring-amber-500")}/>
+        <Metric label="Offline" value={countState("offline")} icon={AlertTriangle} tone="red" hint="Pinned first" onClick={() => toggleKpi("offline")} className={cn(statusFilter === "offline" && "ring-2 ring-red-500")}/>
+        <Metric label="Not paired" value={countState("unpaired")} icon={Network} tone="gray" hint="Awaiting setup" onClick={() => toggleKpi("unpaired")} className={cn("col-span-2 sm:col-span-1", statusFilter === "unpaired" && "ring-2 ring-stone-400")}/>
       </div>
-      {rows.length ? (<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {rows.map(({ c, snap, op, alerts }) => (<Card key={c.id} onClick={() => setOpen(c.id)} label={`Open ${c.name}`} className="overflow-hidden p-0">
-              <div className="flex items-center justify-between gap-2 border-b border-line bg-canvas/60 px-4 py-2.5">
-                <span className="flex items-center gap-2 text-xs font-semibold text-forest-900"><StatusDot tone={connTone(snap.state, c.paired)} pulse={c.paired && snap.state === "live"}/>{connWord(snap.state, c.paired)}</span>
-                {alerts > 0 ? <Badge tone="red" icon={Bell}>{alerts} alert{alerts === 1 ? "" : "s"}</Badge> : <Badge tone="green">No alerts</Badge>}
-              </div>
-              <div className="p-4">
-                <p className="text-[15px] font-bold text-forest-900">{c.name}</p>
-                <p className="truncate text-xs text-stone-500">{op?.org} · {c.location}</p>
-                <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
-                  {(["airTemp", "humidity", "freshTank"] as SensorKey[]).map((k) => (<div key={k} className="rounded-xl bg-canvas py-2"><p className="tabular text-sm font-bold text-forest-900">{fmtReading(k, snap.reading[k])}<span className="text-[10px] font-medium text-stone-500">{snap.reading[k] === null ? "" : SENSOR_META[k].unit}</span></p><p className="text-[10px] text-stone-500">{PLAIN[k].name}</p></div>))}
-                </div>
-                <div className="mt-3 flex items-center justify-between text-[11px] text-stone-500"><span>Last reading {snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString()) : "—"}</span><span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">Details<ChevronRight className="h-3.5 w-3.5"/></span></div>
-              </div>
-            </Card>))}
-        </div>) : <Card><EmptyState icon={Cpu} title="No chambers match" description="Try another name or place."/></Card>}
+      <Card className="overflow-hidden p-0">
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder="Search chambers, serials, or filters…"
+          syntaxHint="Tokens: status:offline, status:delayed, paired:no, has:alerts, serial:ESP32, city:"
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          density={viewMode === "table" ? density : undefined}
+          onDensityChange={viewMode === "table" ? setDensity : undefined}
+          filterGroups={[
+            { key: "status", label: "Connection", options: [{ value: "offline", label: "Offline" }, { value: "delayed", label: "Delayed" }, { value: "unpaired", label: "Not paired" }, { value: "live", label: "Live" }] },
+            { key: "has", label: "Alerts", options: [{ value: "alerts", label: "Has open alerts" }] },
+          ]}
+          left={
+            <Chips
+              value={statusFilter}
+              onChange={(v) => { setStatusFilter(v); table.setPage(1); }}
+              options={[
+                { id: "all", label: "All", count: enriched.length },
+                { id: "offline", label: "Offline", count: countState("offline") },
+                { id: "delayed", label: "Delayed", count: countState("delayed") },
+                { id: "unpaired", label: "Unpaired", count: countState("unpaired") },
+                { id: "live", label: "Live", count: countState("live") },
+              ]}
+            />
+          }
+          right={
+            <div className="inline-flex h-10 items-center rounded-full border border-line bg-white p-1" role="radiogroup" aria-label="View layout">
+              <button type="button" role="radio" aria-checked={viewMode === "table"} title="Table view" onClick={() => setViewMode("table")} className={cn("inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition", viewMode === "table" ? "bg-forest-900 text-white" : "text-stone-500 hover:text-forest-900")}>
+                <List className="h-3.5 w-3.5"/><span className="hidden sm:inline">Table</span>
+              </button>
+              <button type="button" role="radio" aria-checked={viewMode === "cards"} title="Card view" onClick={() => setViewMode("cards")} className={cn("inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition", viewMode === "cards" ? "bg-forest-900 text-white" : "text-stone-500 hover:text-forest-900")}>
+                <LayoutGrid className="h-3.5 w-3.5"/><span className="hidden sm:inline">Cards</span>
+              </button>
+            </div>
+          }
+        />
+        {paged.length ? (
+          viewMode === "table" ? (
+            <Table
+              dense={density === "compact"}
+              stickyHeader
+              minWidth={900}
+              head={[
+                <SortableTh key="c-att" label="Status" field="attention" sort={table.sort} onToggle={table.toggleSort}/>,
+                <SortableTh key="c-name" label="Chamber" field="name" sort={table.sort} onToggle={table.toggleSort}/>,
+                <SortableTh key="c-grower" label="Grower & location" field="grower" sort={table.sort} onToggle={table.toggleSort}/>,
+                "Conditions",
+                <SortableTh key="c-al" label="Alerts" field="alerts" sort={table.sort} onToggle={table.toggleSort}/>,
+                "Last reading",
+                "",
+              ]}
+            >
+              {paged.map(({ c, snap, op, alerts }) => (
+                <tr key={c.id} onClick={() => setOpen(c.id)} className="cursor-pointer transition hover:bg-emerald-50/40">
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-forest-900">
+                      <StatusDot tone={connTone(snap.state, c.paired)} pulse={c.paired && snap.state === "live"}/>
+                      {connWord(snap.state, c.paired)}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="block text-[13px] font-semibold text-forest-900">{c.name}</span>
+                    <span className="block font-mono text-[10px] text-stone-500">{c.esp32Serial || c.id}</span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="block text-forest-900">{op?.org || op?.name || "Unassigned"}</span>
+                    <span className="block text-[11px] text-stone-500">{c.location || "—"}</span>
+                  </td>
+                  <td className="px-4 py-3 tabular">
+                    <span className="font-semibold text-forest-900">{fmtReading("airTemp", snap.reading.airTemp)}°C</span>
+                    <span className="mx-1.5 text-stone-300">·</span>
+                    <span>{fmtReading("humidity", snap.reading.humidity)}%</span>
+                    <span className="mx-1.5 text-stone-300">·</span>
+                    <span>Water {fmtReading("freshTank", snap.reading.freshTank)}%</span>
+                  </td>
+                  <td className="px-4 py-3">
+                    {alerts > 0 ? <Badge tone="red" icon={Bell}>{alerts}</Badge> : <Badge tone="green">0</Badge>}
+                  </td>
+                  <td className="px-4 py-3 text-stone-500">{snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString()) : "—"}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(c.id); }} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                      Inspect <ChevronRight className="h-3.5 w-3.5"/>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          ) : (
+            <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+              {paged.map(({ c, snap, op, alerts }) => (<Card key={c.id} onClick={() => setOpen(c.id)} label={`Open ${c.name}`} className="overflow-hidden p-0">
+                  <div className="flex items-center justify-between gap-2 border-b border-line bg-canvas/60 px-4 py-2.5">
+                    <span className="flex items-center gap-2 text-xs font-semibold text-forest-900"><StatusDot tone={connTone(snap.state, c.paired)} pulse={c.paired && snap.state === "live"}/>{connWord(snap.state, c.paired)}</span>
+                    {alerts > 0 ? <Badge tone="red" icon={Bell}>{alerts} alert{alerts === 1 ? "" : "s"}</Badge> : <Badge tone="green">No alerts</Badge>}
+                  </div>
+                  <div className="p-4">
+                    <p className="text-[15px] font-bold text-forest-900">{c.name}</p>
+                    <p className="truncate text-xs text-stone-500">{[op?.org || op?.name, c.location].filter(Boolean).join(" · ") || "Unassigned"}</p>
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-center">
+                      {(["airTemp", "humidity", "freshTank"] as SensorKey[]).map((k) => (<div key={k} className="rounded-xl bg-canvas py-2"><p className="tabular text-sm font-bold text-forest-900">{fmtReading(k, snap.reading[k])}<span className="text-[10px] font-medium text-stone-500">{snap.reading[k] === null ? "" : SENSOR_META[k].unit}</span></p><p className="text-[10px] text-stone-500">{PLAIN[k].name}</p></div>))}
+                    </div>
+                    <div className="mt-3 flex items-center justify-between text-[11px] text-stone-500"><span>Last reading {snap.lastAt ? timeAgo(new Date(snap.lastAt).toISOString()) : "—"}</span><span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">Details<ChevronRight className="h-3.5 w-3.5"/></span></div>
+                  </div>
+                </Card>))}
+            </div>
+          )
+        ) : <div className="p-6"><EmptyState icon={Cpu} title="No chambers match" description="Try another status filter, serial, or grower name."/></div>}
+        <TablePaginationBar page={table.page} limit={table.limit} total={rows.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 25, 50, 100]} noun="chambers"/>
+      </Card>
       <ChamberDrawer id={open} onClose={() => setOpen(null)}/>
     </div>);
 }
@@ -768,7 +1389,7 @@ function ChamberDrawer({ id, onClose }: {
     const alerts = ch ? db.alerts.filter((a) => a.chamberId === ch.id && a.state !== "resolved") : [];
     const events = ch ? db.logs.filter((l) => l.chamberId === ch.id).slice(0, 6) : [];
     const profile = approvedProfile(db);
-    return (<Drawer open={!!ch} onClose={onClose} title={ch?.name ?? ""} subtitle={ch && `${op?.org ?? ""} · ${ch.location}`}>
+    return (<Drawer open={!!ch} onClose={onClose} title={ch?.name ?? ""} subtitle={ch && ([op?.org || op?.name, ch.location].filter(Boolean).join(" · ") || "Unassigned")}>
       {ch && snap && (<div className="space-y-6">
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-2xl bg-white p-3 ring-1 ring-line"><p className="text-[11px] text-stone-500">Connection</p><p className="mt-1 flex items-center gap-1.5 text-sm font-bold text-forest-900"><StatusDot tone={connTone(snap.state, ch.paired)} pulse={ch.paired && snap.state === "live"}/>{!ch.paired ? "Not paired" : snap.state === "live" ? "Live" : snap.state === "stale" ? "Delayed" : "Offline"}</p></div>

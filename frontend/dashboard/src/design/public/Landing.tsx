@@ -5,7 +5,7 @@ import { navigate } from "../lib/hooks";
 import { useStore, publicListings } from "../lib/store";
 import { FAQ } from "../lib/core";
 import { Badge, Button, CHAMBER_IMG, cn } from "../components/kit";
-import marketPhoto from "../../assets/brand/market-handoff.jpg";
+import marketPhoto from "../../assets/brand/market-handoff.webp";
 import { AndroidDownloadLink, PublicLayout } from "./PublicChrome";
 import { ProducerCard } from "./Products";
 import { Ecosystem } from "./Ecosystem";
@@ -98,8 +98,7 @@ export function Landing() {
       <section aria-labelledby="android-title" className="bg-forest-950 ss-grain text-white">
         <div className="mx-auto grid max-w-7xl items-center gap-9 px-4 py-14 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:py-20">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">Android app</p>
-            <h2 id="android-title" className="mt-3 font-display text-[38px] font-semibold leading-[1.08] sm:text-[46px]">
+            <h2 id="android-title" className="font-display text-[34px] font-semibold leading-[1.08] sm:text-[46px]">
               SproutSync <em className="font-medium text-sprout-300">on your phone.</em>
             </h2>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-forest-100">
@@ -111,7 +110,7 @@ export function Landing() {
               </AndroidDownloadLink>
             </div>
           </div>
-          <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" loading="lazy"
+          <img src={marketPhoto} alt="A grower handing fresh sprouts to a buyer" decoding="async"
             className="aspect-[16/9] w-full rounded-[28px] object-cover"/>
         </div>
       </section>
@@ -138,15 +137,14 @@ export function Landing() {
 
     </PublicLayout>);
 }
-function SectionTitle({ eyebrow, title, text, align = "center" }: {
-    eyebrow: string;
+function SectionTitle({ title, text, align = "center" }: {
+    eyebrow?: string;
     title: string;
     text?: string;
     align?: "center" | "left";
 }) {
     return (<div className={cn(align === "center" ? "mx-auto max-w-2xl text-center" : "max-w-xl")}>
-      <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">{eyebrow}</p>
-      <h2 className="mt-3 font-display text-[34px] font-semibold leading-[1.1] tracking-tight text-forest-900 sm:text-[42px]">{title}</h2>
-      {text && <p className="mt-4 text-[15px] leading-relaxed text-stone-600">{text}</p>}
+      <h2 className="font-display text-[32px] font-semibold leading-[1.1] tracking-tight text-forest-900 sm:text-[42px]">{title}</h2>
+      {text && <p className="mt-3 text-[15px] leading-relaxed text-stone-600 sm:mt-4">{text}</p>}
     </div>);
 }

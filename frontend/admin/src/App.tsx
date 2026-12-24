@@ -8,6 +8,7 @@ import { Button, Callout, ConfirmProvider, PageSkeleton, ToastProvider, useToast
 import {
   AdminAcceptInvitePage,
   AdminAccessDeniedBarrier,
+  AdminForgotPasswordPage,
   AdminMandatoryMfaGate,
   AdminSignInPage,
 } from './AdminAuth';
@@ -58,6 +59,9 @@ function AdminRouter() {
   }, [path]);
 
   if (seg[0] === 'accept-invite') return <AdminAcceptInvitePage />;
+  if (seg[0] === 'forgot' || seg[0] === 'reset-password') {
+    return <AdminForgotPasswordPage recovery={seg[0] === 'reset-password'} />;
+  }
 
   if (checking) return <PageSkeleton />;
   if (!session) return <AdminSignInPage />;
@@ -65,21 +69,23 @@ function AdminRouter() {
   if (adminDenied) return <AdminAccessDeniedBarrier />;
   if (error && !adminBootstrap && !profile) {
     return (
-      <main className="grid min-h-screen place-items-center bg-canvas p-6">
-        <Callout
-          tone="red"
-          title="Could not verify administrator session"
-          action={
-            <div className="flex gap-2">
-              <Button size="sm" icon={RefreshCw} onClick={refresh}>Try again</Button>
-              <Button size="sm" variant="outline" onClick={async () => { await actions.signOut('user'); navigate('/'); }}>
-                Sign out
-              </Button>
-            </div>
-          }
-        >
-          {error}
-        </Callout>
+      <main className="grid min-h-dvh place-items-center bg-[#091C15] p-6">
+        <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+          <Callout
+            tone="red"
+            title="Could not verify administrator session"
+            action={
+              <div className="flex gap-2">
+                <Button size="sm" icon={RefreshCw} onClick={refresh}>Try again</Button>
+                <Button size="sm" variant="outline" onClick={async () => { await actions.signOut('user'); navigate('/'); }}>
+                  Sign out
+                </Button>
+              </div>
+            }
+          >
+            {error}
+          </Callout>
+        </div>
       </main>
     );
   }

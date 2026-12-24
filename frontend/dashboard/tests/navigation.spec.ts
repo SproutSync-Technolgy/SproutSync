@@ -8,8 +8,8 @@ test("public layout and every primary destination",async({page})=>{
   await page.screenshot({path:"../../.tools/design-home-desktop.png",fullPage:true});
   await page.getByRole("button",{name:"Browse fresh sprouts",exact:true}).first().click();await expect(page.getByRole("heading",{name:"Green Valley",exact:true})).toBeVisible();
   await page.getByRole("button",{name:/Fresh mung bean sprouts from Green Valley/}).click();await expect(page.getByRole("heading",{name:"Green Valley",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Sign in",exact:true}).first().click();await expect(page.getByRole("heading",{name:"Welcome back",exact:true})).toBeVisible();
-  await page.getByRole("list",{name:"Choose your role"}).getByRole("listitem").filter({hasText:/^Grower/}).click();await expect(page.getByLabel("Email address",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Sign in",exact:true}).first().click();await expect(page.getByRole("heading",{name:"Sign in to SproutSync",exact:true})).toBeVisible();
+  await expect(page.getByLabel("Email address",{exact:true})).toBeVisible();
   expect(errors).toEqual([]);
 });
 test("Get started and header Sign up open registration, Sign in opens login", async ({ page }) => {
@@ -35,7 +35,7 @@ test("Get started and header Sign up open registration, Sign in opens login", as
     }
     await signIn.click();
     await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to SproutSync" })).toBeVisible();
   }
 });
 
@@ -61,7 +61,7 @@ for(const [role,base,pages] of [
 test("mobile menu, buyer flow and responsive canvas",async({page})=>{
  await mock(page);await page.setViewportSize({width:390,height:844});await page.goto("/");await page.getByRole("button",{name:"Open menu",exact:true}).click();await page.getByRole("navigation",{name:"Mobile",exact:true}).getByRole("button",{name:"Fresh sprouts",exact:true}).click();await expect(page.getByRole("heading",{name:"Green Valley",exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:"../../.tools/design-directory-mobile.png",fullPage:true});
 });
-test("unknown and protected URLs have a recovery path",async({page})=>{await mock(page);await page.goto("/does-not-exist");await expect(page.getByRole("heading",{name:"This page doesn’t exist"})).toBeVisible();await page.goto("/workspace/batches");await expect(page.getByRole("heading",{name:"Welcome back"})).toBeVisible();});
+test("unknown and protected URLs have a recovery path",async({page})=>{await mock(page);await page.goto("/does-not-exist");await expect(page.getByRole("heading",{name:"This page doesn’t exist"})).toBeVisible();await page.goto("/workspace/batches");await expect(page.getByRole("heading",{name:"Sign in to SproutSync"})).toBeVisible();});
 test("public and staff pages omit design-only banners and navigation",async({page})=>{
  await mock(page); await page.goto("/system"); await expect(page).toHaveURL(/\/$/);
  await expect(page.getByRole("heading",{level:1})).toBeVisible();

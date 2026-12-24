@@ -2,68 +2,95 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, Flag, Hourglass, LifeBuoy, MessageSquareReply, RotateCcw, ScrollText, Send, XCircle } from "lucide-react";
 import { ROLE_LABEL, fmtDateTime, timeAgo, type Ticket } from "../../lib/core";
 import { useSearchParam } from "../../lib/hooks";
+import { matchesStructuredQuery, useUrlTableState } from "../../lib/query";
 import { publicListings, ticketActivity, useStore, userById, type Result } from "../../lib/store";
 import { fmtHours } from "../../lib/insights";
-import { Avatar, Badge, Button, Callout, Card, Drawer, EmptyState, Field, Metric, PHOTOS, PageHeader, Rows, SearchInput, Tabs, Textarea, useToast } from "../../components/kit";
+import { Avatar, Badge, Button, Callout, Card, DataToolbar, Drawer, EmptyState, Field, Metric, PHOTOS, PageHeader, Rows, TablePaginationBar, Tabs, Textarea, useToast } from "../../components/kit";
 import { useWorkspace } from "../Workspace";
 import { TICKET_STATE, TicketThread } from "../parts";
 type STab = "open" | "appeals" | "answered" | "closed";
 const MOD_WORD = { ok: "No issues", warned: "Warned · still shown", hidden: "Hidden from buyers" } as const;
 const lastText = (t: Ticket) => (t.replies.length ? t.replies[t.replies.length - 1].text : t.message);
 /** /admin/support — support requests and moderation appeals, kept apart from the audit trail. */
-export function SupportPage() {
+export function SupportPage({ embedded = false }: { embedded?: boolean }) {
     const { guide, go } = useWorkspace();
     const { db } = useStore();
     const focus = useSearchParam("id");
     const [tab, setTab] = useState<STab>("open");
-    const [q, setQ] = useState("");
+    const table = useUrlTableState({ defaultLimit: 20, paramPrefix: "tk" });
     const [openId, setOpenId] = useState<string | null>(focus);
     useEffect(() => { if (focus)
         setOpenId(focus); }, [focus]);
     const all = [...db.tickets].sort((a, b) => ticketActivity(b).localeCompare(ticketActivity(a)));
     const match = (t: Ticket, s: STab) => (s === "open" ? t.status === "open" : s === "appeals" ? t.kind === "appeal" && t.status !== "closed" : s === "answered" ? t.status === "answered" : t.status === "closed");
-    const list = all.filter((t) => match(t, tab)).filter((t) => { const u = userById(db, t.userId); return `${t.id} ${t.subject} ${t.message} ${u?.name} ${u?.org}`.toLowerCase().includes(q.trim().toLowerCase()); });
+    const list = all
+        .filter((t) => match(t, tab))
+        .filter((t) => {
+            const u = userById(db, t.userId);
+            return matchesStructuredQuery(table.parsed, {
+                text: `${t.id} ${t.subject} ${t.message} ${u?.name ?? ""} ${u?.org ?? ""} ${u?.email ?? ""}`,
+                fields: { kind: t.kind, status: t.status, role: u?.role },
+                date: ticketActivity(t),
+            });
+        });
+    const ordered = tab === "open" ? [...list].reverse() : list;
+    const paged = ordered.slice((table.page - 1) * table.limit, table.page * table.limit);
     const firstReplies = all.flatMap((t) => { const r = t.replies.find((x) => x.role === "admin"); return r ? [(new Date(r.at).getTime() - new Date(t.at).getTime()) / 3.6e6] : []; });
     const avgReply = firstReplies.length ? firstReplies.reduce((a, x) => a + x, 0) / firstReplies.length : null;
     const count = (s: STab) => all.filter((t) => match(t, s)).length;
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Support inbox" description="Questions from growers and evaluators, plus appeals against moderation decisions. Kept apart from the audit trail so nothing waits unseen." actions={<Button variant="outline" icon={ScrollText} onClick={() => go("audit")}>Audit trail</Button>}/>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric label="Need a reply" value={count("open")} icon={LifeBuoy} tone={count("open") ? "amber" : "green"} hint={count("open") ? "Oldest first in the list" : "All answered"} onClick={() => setTab("open")}/>
-        <Metric label="Open appeals" value={count("appeals")} icon={Flag} tone={count("appeals") ? "red" : "green"} hint="From warned or hidden stores" onClick={() => setTab("appeals")}/>
-        <Metric label="Waiting on them" value={count("answered")} icon={Hourglass} tone="blue" hint="You replied · they haven't yet" onClick={() => setTab("answered")}/>
+      {!embedded && <PageHeader guide={guide} title="Support inbox" description="Questions from growers and evaluators, plus appeals against moderation decisions. Kept apart from the audit trail so nothing waits unseen." actions={<Button variant="outline" icon={ScrollText} onClick={() => go("audit")}>Audit trail</Button>}/>}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+        <Metric label="Need a reply" value={count("open")} icon={LifeBuoy} tone={count("open") ? "amber" : "green"} hint={count("open") ? "Oldest first in the list" : "All answered"} onClick={() => { setTab("open"); table.setPage(1); }}/>
+        <Metric label="Open appeals" value={count("appeals")} icon={Flag} tone={count("appeals") ? "red" : "green"} hint="From warned or hidden stores" onClick={() => { setTab("appeals"); table.setPage(1); }}/>
+        <Metric label="Waiting on them" value={count("answered")} icon={Hourglass} tone="blue" hint="You replied · they haven't yet" onClick={() => { setTab("answered"); table.setPage(1); }}/>
         <Metric label="First reply" value={fmtHours(avgReply)} icon={Clock} tone="violet" hint="Average time to your first answer" info="From when a request arrives to the administrator's first reply."/>
       </div>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <Tabs value={tab} onChange={setTab} items={[{ id: "open", label: "Needs a reply", count: count("open") }, { id: "appeals", label: "Appeals", count: count("appeals") }, { id: "answered", label: "Waiting on them", count: count("answered") }, { id: "closed", label: "Closed", count: count("closed") }]}/>
-        <SearchInput value={q} onChange={setQ} placeholder="Name, store or request" className="lg:w-64"/>
-      </div>
-      {list.length ? (<ul className="space-y-2.5">
-          {(tab === "open" ? [...list].reverse() : list).map((t) => {
-                const u = userById(db, t.userId);
-                const st = TICKET_STATE[t.status];
-                return (<li key={t.id}>
-                <button onClick={() => setOpenId(t.id)} className="flex w-full items-start gap-3 rounded-[20px] border border-line bg-white p-4 text-left transition hover:border-emerald-200 hover:bg-emerald-50/30">
-                  <Avatar name={u?.name ?? "User"} size={40}/>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={t.kind === "appeal" ? "red" : "blue"} icon={t.kind === "appeal" ? Flag : LifeBuoy}>{t.kind === "appeal" ? "Appeal" : "Support"}</Badge>
-                      <span className="font-mono text-[11px] text-stone-500">{t.id}</span>
-                      {t.kind === "support" && t.category && <span className="truncate text-[11px] text-stone-500">· {t.category}</span>}
+      <Card className="overflow-hidden p-0">
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder="Search name, store or filter (kind:appeal)"
+          syntaxHint="Try kind:appeal, role:grower, or after:2026-12-01"
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          filterGroups={[
+            { key: "kind", label: "Type", options: [{ value: "support", label: "Support" }, { value: "appeal", label: "Appeal" }] },
+            { key: "role", label: "Sender role", options: [{ value: "grower", label: "Grower" }, { value: "evaluator", label: "Evaluator" }] },
+          ]}
+          left={<Tabs value={tab} onChange={(next) => { setTab(next); table.setPage(1); }} items={[{ id: "open", label: "Needs a reply", count: count("open") }, { id: "appeals", label: "Appeals", count: count("appeals") }, { id: "answered", label: "Waiting on them", count: count("answered") }, { id: "closed", label: "Closed", count: count("closed") }]}/>}
+        />
+        {paged.length ? (<>
+          <ul className="divide-y divide-line">
+            {paged.map((t) => {
+                  const u = userById(db, t.userId);
+                  const st = TICKET_STATE[t.status];
+                  return (<li key={t.id}>
+                  <button onClick={() => setOpenId(t.id)} className="flex w-full items-start gap-3 px-4 py-3.5 text-left transition hover:bg-emerald-50/35">
+                    <Avatar name={u?.name ?? "User"} size={40}/>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={t.kind === "appeal" ? "red" : "blue"} icon={t.kind === "appeal" ? Flag : LifeBuoy}>{t.kind === "appeal" ? "Appeal" : "Support"}</Badge>
+                        <span className="font-mono text-[11px] text-stone-500">{t.id}</span>
+                        {t.kind === "support" && t.category && <span className="truncate text-[11px] text-stone-500">· {t.category}</span>}
+                      </div>
+                      <p className="mt-1 truncate text-sm font-bold text-forest-900">{t.subject}</p>
+                      <p className="line-clamp-1 text-xs text-stone-600">{lastText(t)}</p>
+                      <p className="mt-1 truncate text-[11px] text-stone-500">{u?.name} · {u ? ROLE_LABEL[u.role] : "User"} · {u?.org}</p>
                     </div>
-                    <p className="mt-1 truncate text-sm font-bold text-forest-900">{t.subject}</p>
-                    <p className="line-clamp-1 text-xs text-stone-600">{lastText(t)}</p>
-                    <p className="mt-1 truncate text-[11px] text-stone-500">{u?.name} · {u ? ROLE_LABEL[u.role] : "User"} · {u?.org}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <Badge tone={t.status === "closed" && t.outcome === "upheld" ? "gray" : st.tone} dot>{t.status === "closed" && t.outcome ? (t.outcome === "reinstated" ? "Reinstated" : "Decision kept") : st.admin}</Badge>
-                    <span className="text-[11px] text-stone-500">{timeAgo(ticketActivity(t))}</span>
-                    {t.replies.length > 0 && <span className="text-[11px] text-stone-500">{t.replies.length} repl{t.replies.length === 1 ? "y" : "ies"}</span>}
-                  </div>
-                </button>
-              </li>);
-            })}
-        </ul>) : (<Card><EmptyState icon={LifeBuoy} title={q ? "Nothing matches" : tab === "closed" ? "No closed requests yet" : "You're all caught up"} description={tab === "appeals" ? "Growers can appeal from their store's moderation notice." : "Messages from anyone's “Ask for help” button land here."}/></Card>)}
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <Badge tone={t.status === "closed" && t.outcome === "upheld" ? "gray" : st.tone} dot>{t.status === "closed" && t.outcome ? (t.outcome === "reinstated" ? "Reinstated" : "Decision kept") : st.admin}</Badge>
+                      <span className="text-[11px] text-stone-500">{timeAgo(ticketActivity(t))}</span>
+                      {t.replies.length > 0 && <span className="text-[11px] text-stone-500">{t.replies.length} repl{t.replies.length === 1 ? "y" : "ies"}</span>}
+                    </div>
+                  </button>
+                </li>);
+              })}
+          </ul>
+          <TablePaginationBar page={table.page} limit={table.limit} total={ordered.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 20, 50]} noun="requests"/>
+        </>) : (<div className="p-6"><EmptyState icon={LifeBuoy} title={table.q ? "Nothing matches" : tab === "closed" ? "No closed requests yet" : "You're all caught up"} description={tab === "appeals" ? "Growers can appeal from their store's moderation notice." : "Messages from anyone's “Ask for help” button land here."}/></div>)}
+      </Card>
       <TicketDrawer t={db.tickets.find((t) => t.id === openId) ?? null} onClose={() => setOpenId(null)}/>
     </div>);
 }

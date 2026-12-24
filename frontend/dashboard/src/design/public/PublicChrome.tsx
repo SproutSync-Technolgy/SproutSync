@@ -1,5 +1,6 @@
 import { useStore } from "../lib/store";
 import { useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Menu, MessageCircle, Phone, X } from "lucide-react";
 import { navigate, useRoute } from "../lib/hooks";
 import { Button, Logo, Modal, cn } from "../components/kit";
@@ -61,8 +62,8 @@ export function PublicHeader() {
               <Button size="sm" onClick={() => navigate("/workspace/overview")}>Workspace</Button>
             ) : (
               <>
-                <Button size="sm" variant="ghost" className="h-10 px-2 sm:px-3.5" onClick={() => navigate("/login")}>Sign in</Button>
-                <Button size="sm" className="h-10 px-3 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
+                <Button size="sm" variant="ghost" className="h-11 px-2.5 sm:h-10 sm:px-3.5" onClick={() => navigate("/login")}>Sign in</Button>
+                <Button size="sm" className="h-11 px-3.5 sm:h-10 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
               </>
             )}
             <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-controls="public-menu" aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
@@ -110,7 +111,7 @@ export function PublicLayout({ children }: {
     children: ReactNode;
 }) {
     const {directory} = useStore();
-    return (<div className="min-h-screen bg-canvas">
+    return (<div className="min-h-dvh bg-canvas">
       <a className="sr-only focus:not-sr-only focus:fixed focus:z-[100] focus:bg-white focus:p-4" href="#public-content">Skip to content</a><PublicHeader />
       <main id="public-content" tabIndex={-1}>{directory.error && <div className="mx-auto max-w-7xl px-4 pt-5"><p role="alert" className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">{directory.error} <button className="font-bold underline" onClick={directory.retry}>Try again</button></p></div>}{children}</main>
       <PublicFooter />

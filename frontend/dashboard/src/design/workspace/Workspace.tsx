@@ -2,12 +2,14 @@ import { AccessManagement } from "./AccessManagement";
 import { RecordedEvidence } from "./RecordedEvidence";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, Boxes, CheckCheck, ChevronDown, ChevronRight, CloudOff, Cpu, HardDrive, KeyRound, LifeBuoy, Lock, LogOut, Menu, RefreshCw, Search, Settings, ShieldCheck, Timer, Users, Wifi, X, type LucideIcon, } from "lucide-react";
-import { NAV, PAGE_GUIDES, ROLE_INFO, ROLE_LABEL, ROLE_TONE, can, navItems, pageAllowed, pageLabel, passwordStrength, timeAgo, v, type PageGuide, type Role } from "../lib/core";
+import { Bell, Boxes, CheckCheck, ChevronDown, ChevronRight, CloudOff, Cpu, HardDrive, KeyRound, LifeBuoy, Lock, LogOut, Menu, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Timer, Users, Wifi, X, type LucideIcon, } from "lucide-react";
+import { NAV, PAGE_GUIDES, ROLE_INFO, ROLE_LABEL, ROLE_TONE, can, canonicalNavKey, navItems, pageAllowed, pageLabel, passwordStrength, timeAgo, v, type PageGuide, type Role } from "../lib/core";
 import { navigate, useHotkey, useIdleTimer, useNow, useOutside } from "../lib/hooks";
-import { chamberFor, isRead, noticesFor, scopeBatches, useStore, userById } from "../lib/store";
+import { usePersistedState } from "../lib/query";
+import { chamberFor, isRead, noticesFor, scopeBatches, useStore } from "../lib/store";
 import { LIVE_CHAMBER, useTelemetry } from "../lib/telemetry";
-import { Avatar, Badge, Button, Callout, EmptyState, Field, IconButton, Kbd, Logo, Modal, PageSkeleton, PasswordInput, Progress, StatusDot, Switch, ToneIcon, cn, useConfirm, useToast } from "../components/kit";
+import { Avatar, Badge, Button, Callout, EmptyState, Field, IconButton, Logo, Modal, PageSkeleton, PasswordInput, Progress, StatusDot, ToneIcon, cn, useConfirm, useToast } from "../components/kit";
+import { CommandPalette } from "./CommandPalette";
 import { EvaluatorOverview, OperatorOverview } from "./pages/Overview";
 import { AlertsPage, DevicesPage, IrrigationPage, ReadingsPage } from "./pages/Monitoring";
 import { BatchesPage, EvaluationsPage, ListingPage, ProducersPage } from "./pages/Production";
@@ -103,14 +105,109 @@ function useBadges() {
     const chId = chamberFor(db, me?.id)?.id;
     const badges: Record<string, number> = { alerts: db.alerts.filter((a) => a.state === "active" && (role !== "operator" || a.chamberId === chId)).length };
     if (role === "admin") {
-        badges.verification = db.applications.filter((a) => a.status === "pending" && a.role === "operator").length;
-        badges.accreditation = db.applications.filter((a) => a.status === "pending" && a.role === "evaluator").length;
-        badges.moderation = db.reports.filter((r) => r.status === "open").length;
-        badges.support = db.tickets.filter((t) => t.status === "open").length;
+        const growerPending = db.applications.filter((a) => a.status === "pending" && a.role === "operator").length;
+        const evalPending = db.applications.filter((a) => a.status === "pending" && a.role === "evaluator").length;
+        const namePending = db.nameRequests.filter((n) => n.status === "pending").length;
+        const openReports = db.reports.filter((r) => r.status === "open").length;
+        const openTickets = db.tickets.filter((t) => t.status === "open").length;
+        badges.approvals = growerPending + evalPending + namePending;
+        badges.trust = openReports + openTickets;
+        badges.verification = growerPending;
+        badges.accreditation = evalPending;
+        badges.moderation = openReports;
+        badges.support = openTickets;
     }
     if (role === "evaluator")
         badges.evaluations = db.evaluations.filter((e) => (e.status === "pending" && (!e.evaluatorId || e.evaluatorId === me?.id)) || (e.status === "in_progress" && e.evaluatorId === me?.id)).length;
     return badges;
+}
+const MOBILE_TABS: Record<Role, { key: string; short: string }[]> = {
+    operator: [
+        { key: "overview", short: "Home" },
+        { key: "batches", short: "Trays" },
+        { key: "readings", short: "Monitor" },
+        { key: "listing", short: "Store" },
+    ],
+    evaluator: [
+        { key: "overview", short: "Home" },
+        { key: "evaluations", short: "Checks" },
+        { key: "producers", short: "Growers" },
+        { key: "readings", short: "Readings" },
+    ],
+    admin: [
+        { key: "overview", short: "Home" },
+        { key: "verification", short: "Approvals" },
+        { key: "accounts", short: "Accounts" },
+        { key: "chambers", short: "Chambers" },
+    ],
+};
+function MobileBottomNav({ onMore }: { onMore: () => void }) {
+    const { role, page, go } = useWorkspace();
+    const badges = useBadges();
+    const items = navItems(role);
+    const tabs = MOBILE_TABS[role]
+        .map((t) => {
+            const match = items.find((i) => i.key === t.key);
+            return match ? { ...t, icon: match.icon } : null;
+        })
+        .filter((x): x is { key: string; short: string; icon: LucideIcon } => Boolean(x));
+    const activeHub = canonicalNavKey(role, page);
+    const tabKeys = new Set(tabs.map((t) => t.key));
+    const moreActive = !tabKeys.has(activeHub);
+    return (
+      <nav
+        aria-label="Primary mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_-18px_rgba(14,42,32,0.28)] backdrop-blur-md lg:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 px-1 py-1">
+          {tabs.map((t) => {
+            const active = activeHub === t.key || (t.key === "verification" && activeHub === "accreditation");
+            const count = t.key === "verification" && role === "admin"
+                ? (badges.verification ?? 0) + (badges.accreditation ?? 0)
+                : (badges[t.key] ?? 0);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => go(t.key)}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 transition",
+                  active ? "text-emerald-800" : "text-stone-500 active:bg-canvas",
+                )}
+              >
+                <span className={cn("relative grid h-7 w-11 place-items-center rounded-full transition", active && "bg-emerald-50")}>
+                  <t.icon className={cn("h-[19px] w-[19px]", active ? "text-emerald-700" : "text-stone-500")} />
+                  {count > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-white">
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  )}
+                </span>
+                <span className={cn("text-[10px] leading-tight", active ? "font-bold text-forest-900" : "font-medium")}>
+                  {t.short}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={onMore}
+            className={cn(
+              "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 transition",
+              moreActive ? "text-emerald-800" : "text-stone-500 active:bg-canvas",
+            )}
+          >
+            <span className={cn("grid h-7 w-11 place-items-center rounded-full transition", moreActive && "bg-emerald-50")}>
+              <Menu className={cn("h-[19px] w-[19px]", moreActive ? "text-emerald-700" : "text-stone-500")} />
+            </span>
+            <span className={cn("text-[10px] leading-tight", moreActive ? "font-bold text-forest-900" : "font-medium")}>
+              More
+            </span>
+          </button>
+        </div>
+      </nav>
+    );
 }
 function Shell({ children }: {
     children: ReactNode;
@@ -118,8 +215,20 @@ function Shell({ children }: {
     const { role, page, sub, go } = useWorkspace();
     const { workflowError, error, refresh } = useStore();
     const [drawer, setDrawer] = useState(false);
+    const [collapsed, setCollapsed] = usePersistedState("sproutsync:sidebar-collapsed", false);
     const sidebar = useRef<HTMLElement>(null);
     const menuToggle = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "[" || e.metaKey || e.ctrlKey || e.altKey) return;
+            const tag = (document.activeElement?.tagName ?? "").toLowerCase();
+            if (tag === "input" || tag === "textarea" || tag === "select" || (document.activeElement as HTMLElement | null)?.isContentEditable) return;
+            e.preventDefault();
+            setCollapsed((c) => !c);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [setCollapsed]);
     useEffect(() => {
         if (!drawer) return;
         const previous = document.body.style.overflow;
@@ -140,13 +249,14 @@ function Shell({ children }: {
         };
     }, [drawer]);
     useEffect(() => { setDrawer(false); }, [page]);
+    const rail = collapsed && !drawer;
     return (<div className="min-h-screen bg-canvas text-forest-900">
       <AnimatePresence>{drawer && <motion.button aria-hidden="true" tabIndex={-1} className="fixed inset-0 z-40 bg-forest-950/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
-      <aside ref={sidebar} id="workspace-menu" className={cn("ss-sidebar fixed inset-y-0 left-0 z-50 w-[272px] flex-col bg-forest-900 ss-grain text-forest-100 lg:flex", drawer ? "flex" : "hidden")} aria-label="Workspace navigation">
-        <SidebarNav onClose={() => setDrawer(false)}/>
+      <aside ref={sidebar} id="workspace-menu" className={cn("ss-sidebar fixed inset-y-0 left-0 z-50 flex-col bg-forest-900 ss-grain text-forest-100 transition-[width] duration-200 lg:flex", rail ? "w-[74px]" : "w-[252px]", drawer ? "flex w-[264px]" : "hidden")} aria-label="Workspace navigation">
+        <SidebarNav onClose={() => setDrawer(false)} collapsed={rail} onToggleCollapse={() => setCollapsed((c) => !c)}/>
       </aside>
 
-      <div inert={drawer} className="lg:pl-[272px]">
+      <div inert={drawer} className={cn("transition-[padding] duration-200", rail ? "lg:pl-[74px]" : "lg:pl-[252px]")}>
         <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
           <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-3 px-3 sm:px-6 lg:px-8">
             <button ref={menuToggle} type="button" aria-label="Open navigation" aria-controls="workspace-menu" aria-expanded={drawer} onClick={() => setDrawer(true)} className="grid size-11 shrink-0 place-items-center rounded-full text-forest-900 hover:bg-forest-900/5 lg:hidden"><Menu className="size-5"/></button>
@@ -157,7 +267,7 @@ function Shell({ children }: {
                 {sub ? <><button onClick={() => go(page)} className="hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="text-stone-600">{sub}</span></> : <span className="text-stone-600">{pageLabel(role, page)}</span>}
               </p>
             </div>
-            <GlobalSearch />
+            <CommandPalette />
             <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
               {role === "operator" && <SyncStatus />}
               <Notifications />
@@ -165,8 +275,9 @@ function Shell({ children }: {
             </div>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8"><GooglePasswordPrompt />{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:py-8"><GooglePasswordPrompt />{(workflowError || error) && <Callout className="mb-5" tone="amber" title="Some records could not be loaded" action={<Button size="sm" variant="outline" onClick={refresh}>Try again</Button>}>{workflowError || error}</Callout>}{children}</main>
       </div>
+      <MobileBottomNav onMore={() => setDrawer(true)} />
     </div>);
 }
 function GooglePasswordPrompt() {
@@ -242,44 +353,140 @@ function GooglePasswordPrompt() {
       </Modal>
     );
 }
-function SidebarNav({ onClose }: {
+function SidebarNav({ onClose, collapsed, onToggleCollapse }: {
     onClose: () => void;
+    collapsed: boolean;
+    onToggleCollapse: () => void;
 }) {
     const { role, page, go } = useWorkspace();
     const badges = useBadges();
+    const activeKey = canonicalNavKey(role, page);
+    const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
+
+    const toggleGroup = (section: string) =>
+        setClosedGroups((prev) => ({ ...prev, [section]: !prev[section] }));
+
     return (<>
-      <div className="flex h-[72px] shrink-0 items-center gap-2 px-5">
-        <button onClick={() => { onClose(); go("overview"); }} aria-label="Go to home"><Logo size={36} light subtitle={WORKSPACE_NAME[role]}/></button>
+      <div className={cn("flex h-[68px] shrink-0 items-center gap-2", collapsed ? "justify-center px-2" : "px-4")}>
+        <button onClick={() => { onClose(); go("overview"); }} aria-label="Go to home" title={collapsed ? "SproutSync · Overview" : undefined}>
+          <Logo size={34} light withText={!collapsed} subtitle={collapsed ? undefined : WORKSPACE_NAME[role]}/>
+        </button>
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Collapse sidebar ([)"
+            aria-label="Collapse sidebar"
+            className="ml-auto hidden h-8 w-8 place-items-center rounded-full text-forest-300 transition hover:bg-white/10 hover:text-white lg:grid"
+          >
+            <PanelLeftClose className="h-4 w-4"/>
+          </button>
+        )}
         <button onClick={onClose} className="ml-auto grid h-9 w-9 place-items-center rounded-full text-forest-200 hover:bg-white/10 lg:hidden" aria-label="Close navigation"><X className="h-5 w-5"/></button>
       </div>
-      <nav className="no-scrollbar flex-1 overflow-y-auto px-3 pb-4 pt-2">
-        {NAV[role].map((g) => (<div key={g.section} className="mb-4">
-            <p className="mb-1.5 pl-[42px] pr-3 text-[11px] font-bold uppercase tracking-[0.1em] text-forest-300/80">{g.section}</p>
-            <div className="space-y-0.5">
-              {g.items.filter((i) => !i.perm || can(role, i.perm)).map((i) => {
-                const on = page === i.key;
-                const n = badges[i.key];
-                return (<button key={i.key} onClick={() => { onClose(); go(i.key); }} aria-current={on ? "page" : undefined} className={cn("group flex w-full items-center gap-3 rounded-full px-3 py-2.5 text-left text-sm font-semibold transition", on ? "bg-sprout-300 text-forest-900 shadow-[0_8px_20px_-12px_rgba(212,242,122,0.8)]" : "text-forest-100/85 hover:bg-white/[0.06] hover:text-white")}>
-                    <i.icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-forest-900" : "text-forest-300 group-hover:text-sprout-300")}/>
-                    <span className="truncate">{i.label}</span>
-                    {n ? <span className={cn("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold", on ? "bg-forest-900 text-sprout-300" : i.key === "alerts" ? "bg-red-600 text-white" : "bg-white/15 text-white")}>{n}</span> : null}
-                  </button>);
-            })}
-            </div>
-          </div>))}
+      <nav className={cn("no-scrollbar overscroll-contain flex-1 overflow-y-auto pb-3 pt-1", collapsed ? "px-2" : "px-3")}>
+        {NAV[role].map((g) => {
+          const visibleItems = g.items.filter((i) => !i.perm || can(role, i.perm));
+          if (!visibleItems.length) return null;
+          const hasActive = visibleItems.some((i) => i.key === activeKey);
+          const isGroupClosed = Boolean(g.section && closedGroups[g.section] && !hasActive && !collapsed);
+          return (<div key={g.section || "top"} className={cn(g.section ? "mb-3" : "mb-2.5")}>
+            {g.section && !collapsed && (
+              <button
+                type="button"
+                onClick={() => toggleGroup(g.section)}
+                aria-expanded={!isGroupClosed}
+                className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-0.5 text-left text-[10px] font-bold uppercase tracking-[0.1em] text-forest-300/75 transition hover:text-forest-100"
+              >
+                <span>{g.section}</span>
+                <ChevronDown className={cn("h-3 w-3 transition-transform", isGroupClosed && "-rotate-90")}/>
+              </button>
+            )}
+            {g.section && collapsed && <div className="mx-2 my-2 border-t border-white/10" aria-hidden="true"/>}
+            {!isGroupClosed && (
+              <div className="space-y-0.5">
+                {visibleItems.map((i) => {
+                  const on = activeKey === i.key;
+                  const n = badges[i.key];
+                  return (<button
+                      key={i.key}
+                      onClick={() => { onClose(); go(i.key); }}
+                      aria-current={on ? "page" : undefined}
+                      title={collapsed ? `${i.label}${n ? ` (${n})` : ""}` : undefined}
+                      className={cn(
+                        "group relative flex w-full items-center rounded-full text-left text-[13.5px] font-semibold transition",
+                        collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2",
+                        on ? "bg-sprout-300 text-forest-900 shadow-[0_8px_20px_-12px_rgba(212,242,122,0.8)]" : "text-forest-100/85 hover:bg-white/[0.06] hover:text-white",
+                      )}
+                    >
+                      <i.icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-forest-900" : "text-forest-300 group-hover:text-sprout-300")}/>
+                      {!collapsed && <span className="truncate">{i.label}</span>}
+                      {n ? (
+                        collapsed ? (
+                          <span className={cn("absolute right-2 top-1.5 h-2 w-2 rounded-full", i.key === "alerts" ? "bg-red-500" : "bg-sprout-300")} />
+                        ) : (
+                          <span className={cn("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold", on ? "bg-forest-900 text-sprout-300" : i.key === "alerts" ? "bg-red-600 text-white" : "bg-white/15 text-white")}>{n > 99 ? "99+" : n}</span>
+                        )
+                      ) : null}
+                    </button>);
+                })}
+              </div>
+            )}
+          </div>);
+        })}
       </nav>
-      <SidebarFooter />
+      <SidebarFooter collapsed={collapsed} onToggleCollapse={onToggleCollapse}/>
     </>);
 }
-function SidebarFooter() {
+function SidebarFooter({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse: () => void }) {
     const { role, go, page } = useWorkspace();
     const { me, db } = useStore();
     const tel = useTelemetry();
     const card = (children: ReactNode, onClick: () => void) => <button onClick={onClick} className="mx-3 mb-2 block w-[calc(100%-24px)] rounded-[20px] bg-white/[0.06] p-3.5 text-left ring-1 ring-white/10 transition hover:bg-white/10">{children}</button>;
-    let body: ReactNode;
-    if (role === "operator") {
+
+    if (role === "admin") {
+      return (
+        <div className={cn("shrink-0 border-t border-white/10 py-2.5", collapsed ? "flex flex-col items-center gap-1.5 px-2" : "flex items-center gap-1 px-3")}>
+          <button
+            type="button"
+            onClick={() => go("help")}
+            title={collapsed ? "Help & guide" : undefined}
+            className={cn(
+              "flex items-center rounded-full text-[13px] font-semibold transition",
+              collapsed ? "h-9 w-9 justify-center" : "flex-1 gap-2.5 px-3 py-2",
+              page === "help" ? "bg-white/10 text-white" : "text-forest-200 hover:bg-white/[0.06] hover:text-white",
+            )}
+          >
+            <LifeBuoy className="h-[17px] w-[17px] shrink-0"/>
+            {!collapsed && <span className="truncate">Help &amp; guide</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => go("audit")}
+            title="All admin actions are recorded in the audit trail"
+            aria-label="Audited console — open audit trail"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sprout-300/90 transition hover:bg-white/10 hover:text-sprout-300"
+          >
+            <ShieldCheck className="h-4 w-4"/>
+          </button>
+          {collapsed && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Expand sidebar ([)"
+              aria-label="Expand sidebar"
+              className="hidden h-9 w-9 place-items-center rounded-full text-forest-200 transition hover:bg-white/10 hover:text-white lg:grid"
+            >
+              <PanelLeftOpen className="h-4 w-4"/>
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    let body: ReactNode = null;
+    if (!collapsed && role === "operator") {
         const ch = chamberFor(db, me?.id);
-        const live = ch?.id === LIVE_CHAMBER;
         const open = db.alerts.filter((a) => a.chamberId === ch?.id && a.state !== "resolved").length;
         const ok = !!ch?.paired && tel.snapshotFor(ch.id).state === "live";
         body = card(<>
@@ -288,83 +495,17 @@ function SidebarFooter() {
         <span className="mt-0.5 block text-[11px] text-forest-200">{!ch?.paired ? "Not connected yet" : open ? `${open} thing${open === 1 ? "" : "s"} need${open === 1 ? "s" : ""} a look` : ch && tel.snapshotFor(ch.id).state === "offline" ? "Offline · no packet" : !ok ? "Signal delayed" : "Running normally"}</span>
       </>, () => go("devices"));
     }
-    else if (role === "evaluator") {
+    else if (!collapsed && role === "evaluator") {
         const pending = db.evaluations.filter((e) => e.status === "pending").length;
         body = card(<><span className="text-[11px] font-semibold text-forest-200">Waiting for you</span><span className="mt-1 block text-sm font-bold text-white">{pending} check request{pending === 1 ? "" : "s"}</span><span className="mt-0.5 block text-[11px] text-forest-200">Your ratings update growers' store pages.</span></>, () => go("evaluations"));
     }
-    else {
-        body = card(<><span className="flex items-center gap-1.5 text-[11px] font-semibold text-sprout-300"><ShieldCheck className="h-3.5 w-3.5"/>Governance mode</span><span className="mt-1 block text-[11px] text-forest-200">Every admin action is written to the audit trail.</span></>, () => go("audit"));
-    }
     return (<div className="shrink-0 border-t border-white/10 pt-3">
       {body}
-      <button onClick={() => go("help")} className={cn("mx-3 mb-3 flex w-[calc(100%-24px)] items-center gap-3 rounded-full px-3 py-2.5 text-[13px] font-semibold transition", page === "help" ? "bg-white/10 text-white" : "text-forest-200 hover:bg-white/[0.06] hover:text-white")}><LifeBuoy className="h-[18px] w-[18px]"/>Help & guide</button>
-    </div>);
-}
-/* ---------------- Global search (Ctrl/⌘ K) ---------------- */
-function GlobalSearch() {
-    const { role, go } = useWorkspace();
-    const { db, me } = useStore();
-    const [q, setQ] = useState("");
-    const [open, setOpen] = useState(false);
-    const [mobile, setMobile] = useState(false);
-    const input = useRef<HTMLInputElement>(null);
-    const close = useCallback(() => { setOpen(false); setMobile(false); }, []);
-    const ref = useOutside<HTMLDivElement>(open, close);
-    useHotkey("k", (e) => {
-        e.preventDefault();
-        if (window.innerWidth < 768)
-            setMobile(true);
-        else {
-            input.current?.focus();
-            setOpen(true);
-        }
-    });
-    const results = useMemo(() => {
-        const s = q.trim().toLowerCase();
-        if (!s)
-            return [] as {
-                group: string;
-                label: string;
-                sub: string;
-                onPick: () => void;
-            }[];
-        const out: {
-            group: string;
-            label: string;
-            sub: string;
-            onPick: () => void;
-        }[] = [];
-        navItems(role).filter((n) => !n.perm || can(role, n.perm)).filter((n) => n.label.toLowerCase().includes(s)).forEach((n) => out.push({ group: "Pages", label: n.label, sub: "Open page", onPick: () => go(n.key) }));
-        if (can(role, "batch.view"))
-            scopeBatches(db, me).filter((b) => `${b.code ?? b.id} ${b.id} tray ${b.tray} ${userById(db, b.operatorId)?.org}`.toLowerCase().includes(s)).slice(0, 5).forEach((b) => out.push({ group: "Batches", label: `${b.code ?? b.id} · ${b.tray ? `Tray ${b.tray}` : "Tray unassigned"}`, sub: userById(db, b.operatorId)?.org ?? "", onPick: () => go(`batches/${b.id}`) }));
-        if (can(role, "alert.view"))
-            db.alerts.filter((a) => (role !== "operator" || a.chamberId === chamberFor(db, me?.id)?.id) && `${a.id} ${a.title}`.toLowerCase().includes(s)).slice(0, 4).forEach((a) => out.push({ group: "Alerts", label: a.title, sub: a.state === "active" ? "Needs action" : a.state === "acknowledged" ? "Being handled" : "Fixed", onPick: () => go("alerts") }));
-        if (can(role, "accounts.manage"))
-            db.users.filter((u) => `${u.name} ${u.email} ${u.serialId} ${u.org}`.toLowerCase().includes(s)).slice(0, 5).forEach((u) => out.push({ group: "Accounts", label: u.name, sub: `${u.serialId} · ${ROLE_LABEL[u.role]}`, onPick: () => go("accounts", `?id=${u.id}`) }));
-        if (can(role, "producers.view") && role !== "admin")
-            db.users.filter((u) => u.role === "operator" && u.status === "active" && `${u.org} ${u.serialId} ${u.city}`.toLowerCase().includes(s)).slice(0, 4).forEach((u) => out.push({ group: "Growers", label: u.org, sub: u.city, onPick: () => go("producers") }));
-        return out.slice(0, 12);
-    }, [q, role, db, me, go]);
-    const pick = (fn: () => void) => { fn(); setQ(""); close(); input.current?.blur(); };
-    const list = (<div className="max-h-[60vh] overflow-y-auto p-2">
-      {!q.trim() ? <p className="px-3 py-6 text-center text-xs text-stone-500">Search pages, batches, alerts{can(role, "accounts.manage") ? ", accounts" : ""}{can(role, "producers.view") ? " and growers" : ""}.</p> : results.length ? (Object.entries(results.reduce<Record<string, typeof results>>((a, r) => { (a[r.group] ||= []).push(r); return a; }, {})).map(([g, rs]) => (<div key={g} className="mb-1"><p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-stone-500">{g}</p>{rs.map((r) => <button key={g + r.label + r.sub} onClick={() => pick(r.onPick)} className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-emerald-50"><span className="truncate text-sm font-semibold text-forest-900">{r.label}</span><span className="shrink-0 text-[11px] text-stone-500">{r.sub}</span></button>)}</div>))) : <EmptyState compact icon={Search} title="Nothing found" description="Try a batch code like B-014 or a page name."/>}
-    </div>);
-    return (<>
-      <div ref={ref} className="relative mx-auto hidden w-full max-w-md md:block">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500"/>
-        <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={(e) => {
-            if (e.key === "Enter" && results[0])
-                pick(results[0].onPick);
-        }} placeholder="Search…" aria-label="Search your workspace" className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-16 text-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10"/>
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Kbd>Ctrl K</Kbd></span>
-        {open && <div className="absolute inset-x-0 top-12 z-50 rounded-2xl border border-line bg-white shadow-2xl">{list}</div>}
+      <div className={cn("mb-3 flex items-center gap-1", collapsed ? "flex-col px-2" : "px-3")}>
+        <button onClick={() => go("help")} title={collapsed ? "Help & guide" : undefined} className={cn("flex items-center rounded-full text-[13px] font-semibold transition", collapsed ? "h-9 w-9 justify-center" : "flex-1 gap-3 px-3 py-2.5", page === "help" ? "bg-white/10 text-white" : "text-forest-200 hover:bg-white/[0.06] hover:text-white")}><LifeBuoy className="h-[18px] w-[18px]"/>{!collapsed && "Help & guide"}</button>
+        {collapsed && <button type="button" onClick={onToggleCollapse} title="Expand sidebar ([)" aria-label="Expand sidebar" className="hidden h-9 w-9 place-items-center rounded-full text-forest-200 hover:bg-white/10 hover:text-white lg:grid"><PanelLeftOpen className="h-4 w-4"/></button>}
       </div>
-      <IconButton icon={Search} label="Search" onClick={() => setMobile(true)} className="md:hidden"/>
-      <Modal open={mobile} onClose={close} title="Search">
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your workspace…" aria-label="Search your workspace" className="h-11 w-full rounded-full border border-line px-4 text-sm outline-none focus:border-emerald-500"/>
-        <div className="-mx-2 mt-2">{list}</div>
-      </Modal>
-    </>);
+    </div>);
 }
 /* ---------------- Connection status ---------------- */
 function SyncStatus() {

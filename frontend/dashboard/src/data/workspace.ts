@@ -542,3 +542,166 @@ export async function inviteAdministrator(payload: {
   }
   return body as AdminProfile;
 }
+
+export async function updateAdministrator(
+  adminId: number,
+  payload: {
+    first_name?: string;
+    last_name?: string;
+    organization?: string;
+    phone?: string;
+    admin_level?: "admin" | "superadmin";
+    is_active?: boolean;
+  },
+): Promise<AdminProfile> {
+  const res = await apiFetch(`/api/v1/admin/admins/${adminId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Could not update administrator account.");
+  }
+  return body as AdminProfile;
+}
+
+export interface OffsetPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  total_pages: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
+export interface PaginatedAccountsResult {
+  items: UserAccount[];
+  pagination: OffsetPaginationMeta;
+  facets: { role: Record<string, number>; status: Record<string, number> };
+  sort: string;
+}
+
+export interface AdminChamberSummary {
+  id: number;
+  name: string;
+  serial_number: string;
+  status: string;
+  connection_state: "live" | "delayed" | "offline" | "unpaired";
+  paired: boolean;
+  owner_id: number;
+  owner_name: string;
+  owner_organization: string;
+  firmware_version: string | null;
+  open_alert_count: number;
+  last_seen_at: string | null;
+  created_at: string | null;
+}
+
+export interface PaginatedChambersResult {
+  items: AdminChamberSummary[];
+  pagination: OffsetPaginationMeta;
+  facets: Record<string, number>;
+  sort: string;
+}
+
+export interface CursorAuditResult {
+  items: {
+    id: number;
+    action: string;
+    resource: string;
+    owner_id: number | null;
+    actor_id: number | null;
+    actor_admin_id: number | null;
+    actor_name: string;
+    actor_role: string;
+    created_at: string;
+  }[];
+  pagination: { limit: number; next_cursor: string | null; has_more: boolean };
+}
+
+export interface AdminUnifiedSearchResult {
+  query: string;
+  accounts: { id: string; kind: string; title: string; subtitle: string; route: string }[];
+  admins: { id: string; kind: string; title: string; subtitle: string; route: string }[];
+  chambers: { id: string; kind: string; title: string; subtitle: string; route: string }[];
+  audit: { id: string; kind: string; title: string; subtitle: string; route: string }[];
+}
+
+export async function fetchAdminAccountsPage(params: {
+  page?: number;
+  limit?: number;
+  q?: string;
+  role?: string;
+  status?: string;
+  sort?: string;
+}): Promise<PaginatedAccountsResult> {
+  const sp = new URLSearchParams();
+  if (params.page) sp.set("page", String(params.page));
+  if (params.limit) sp.set("limit", String(params.limit));
+  if (params.q) sp.set("q", params.q);
+  if (params.role && params.role !== "all") sp.set("role", params.role);
+  if (params.status && params.status !== "all") sp.set("status", params.status);
+  if (params.sort) sp.set("sort", params.sort);
+  return parseJsonResponse(
+    await apiFetch(`/api/v1/admin/accounts?${sp.toString()}`, { signal: AbortSignal.timeout(15000) }),
+    "Could not load paginated accounts.",
+  );
+}
+
+export async function fetchAdminChambersPage(params: {
+  page?: number;
+  limit?: number;
+  q?: string;
+  status?: string;
+  sort?: string;
+}): Promise<PaginatedChambersResult> {
+  const sp = new URLSearchParams();
+  if (params.page) sp.set("page", String(params.page));
+  if (params.limit) sp.set("limit", String(params.limit));
+  if (params.q) sp.set("q", params.q);
+  if (params.status && params.status !== "all") sp.set("status", params.status);
+  if (params.sort) sp.set("sort", params.sort);
+  return parseJsonResponse(
+    await apiFetch(`/api/v1/admin/chambers?${sp.toString()}`, { signal: AbortSignal.timeout(15000) }),
+    "Could not load chamber fleet.",
+  );
+}
+
+export async function fetchAdminAuditCursor(params: {
+  cursor?: string | null;
+  limit?: number;
+  q?: string;
+  action?: string;
+}): Promise<CursorAuditResult> {
+  const sp = new URLSearchParams();
+  if (params.cursor) sp.set("cursor", params.cursor);
+  if (params.limit) sp.set("limit", String(params.limit));
+  if (params.q) sp.set("q", params.q);
+  if (params.action && params.action !== "all") sp.set("action", params.action);
+  return parseJsonResponse(
+    await apiFetch(`/api/v1/admin/audit?${sp.toString()}`, { signal: AbortSignal.timeout(15000) }),
+    "Could not load audit trail.",
+  );
+}
+
+export async function searchAdminConsole(q: string, scope: "all" | "people" | "chambers" | "audit" = "all"): Promise<AdminUnifiedSearchResult> {
+  const sp = new URLSearchParams({ q, scope, limit: "5" });
+  return parseJsonResponse(
+    await apiFetch(`/api/v1/admin/search?${sp.toString()}`, { signal: AbortSignal.timeout(10000) }),
+    "Admin search failed.",
+  );
+}
+
+export async function bulkAcknowledgeAlerts(alertIds: number[]): Promise<{ updated_count: number; alert_ids: number[] }> {
+  return parseJsonResponse(
+    await apiFetch("/api/v1/admin/alerts/bulk-acknowledge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alert_ids: alertIds }),
+      signal: AbortSignal.timeout(15000),
+    }),
+    "Could not acknowledge selected alerts.",
+  );
+}

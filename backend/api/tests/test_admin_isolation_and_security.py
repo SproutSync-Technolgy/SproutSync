@@ -443,3 +443,94 @@ def test_phase_1_migrations_compile_security_sms_and_admins_table(monkeypatch):
     assert "users_non_admin_role_check" in sql
     assert "public.ensure_admin_profile()" in sql
     assert "public.current_admin_id()" in sql
+
+
+def test_admin_roster_update_enforces_superadmin_and_last_superadmin_guards(isolated_db):
+    lead = Admin(
+        auth_user_id="lead-superadmin-uuid",
+        email="lead@sproutsync.test",
+        display_name="Lead Superadmin",
+        first_name="Lead",
+        last_name="Superadmin",
+        admin_level="superadmin",
+        is_active=True,
+        mfa_enrolled_at=datetime.now(UTC),
+    )
+    ops = Admin(
+        auth_user_id="ops-admin-uuid",
+        email="ops@sproutsync.test",
+        display_name="Ops Admin",
+        first_name="Ops",
+        last_name="Admin",
+        admin_level="admin",
+        is_active=True,
+        mfa_enrolled_at=datetime.now(UTC),
+    )
+    isolated_db.add_all([lead, ops])
+    isolated_db.commit()
+
+    app.dependency_overrides[get_db] = lambda: isolated_db
+    try:
+        with TestClient(app) as client:
+            # Regular admin cannot modify admin roster (403)
+            app.dependency_overrides[get_current_user] = lambda: ops
+            app.dependency_overrides[get_current_admin] = lambda: ops
+            assert (
+                client.patch(
+                    f"/api/v1/admin/admins/{lead.id}",
+                    json={"is_active": False},
+                ).status_code
+                == 403
+            )
+
+            # Switch to superadmin
+            app.dependency_overrides[get_current_user] = lambda: lead
+            app.dependency_overrides[get_current_admin] = lambda: lead
+
+            # Cannot deactivate or demote self (409)
+            assert (
+                client.patch(
+                    f"/api/v1/admin/admins/{lead.id}",
+                    json={"is_active": False},
+                ).status_code
+                == 409
+            )
+            assert (
+                client.patch(
+                    f"/api/v1/admin/admins/{lead.id}",
+                    json={"admin_level": "admin"},
+                ).status_code
+                == 409
+            )
+
+            # Can update details, promote to superadmin, deactivate, and reactivate another admin
+            promoted = client.patch(
+                f"/api/v1/admin/admins/{ops.id}",
+                json={
+                    "first_name": "Operations",
+                    "last_name": "Lead",
+                    "organization": "SproutSync Ops",
+                    "admin_level": "superadmin",
+                },
+            )
+            assert promoted.status_code == 200
+            body = promoted.json()
+            assert body["display_name"] == "Operations Lead"
+            assert body["organization"] == "SproutSync Ops"
+            assert body["admin_level"] == "superadmin"
+
+            deactivated = client.patch(
+                f"/api/v1/admin/admins/{ops.id}",
+                json={"is_active": False},
+            )
+            assert deactivated.status_code == 200
+            assert deactivated.json()["is_active"] is False
+
+            reactivated = client.patch(
+                f"/api/v1/admin/admins/{ops.id}",
+                json={"is_active": True},
+            )
+            assert reactivated.status_code == 200
+            assert reactivated.json()["is_active"] is True
+    finally:
+        app.dependency_overrides.clear()
