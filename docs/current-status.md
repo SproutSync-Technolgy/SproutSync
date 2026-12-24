@@ -1,5 +1,7 @@
 # Current Development Status
 
+For the 21 December 2026 baseline, use the [release QA](qa-2026-12-21.md), [readiness tracker](readiness-2026-12-21.md) and [release checks](release-verification.md). The handoff below is historical.
+
 Updated: 2026-10-26
 
 ## Repository handoff summary

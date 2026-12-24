@@ -157,6 +157,10 @@ class WorkflowApi {
         }
         (result[key] ??= []).addAll(rows.cast<Map<String, dynamic>>());
       }
+      if (route == 'state' && page['people'] is List) {
+        result['people'] =
+            (page['people'] as List).cast<Map<String, dynamic>>();
+      }
       final cursor = page['nextCursor'];
       if (cursor == null) break;
       if (cursor is! String || !seen.add(cursor)) {

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -40,6 +41,8 @@ if not anon.startswith("sb_publishable_"):
         raise SystemExit("Refusing to package a privileged Supabase key.")
 parser = argparse.ArgumentParser()
 parser.add_argument("--usb", action="store_true", help="Pin a local checkout certificate for Android USB testing")
+parser.add_argument("--arm64", action="store_true", help="Build a smaller ARM64 phone package outside the universal download directory")
+parser.add_argument("--no-pub", action="store_true", help="Use the already resolved Flutter dependencies")
 options = parser.parse_args()
 pin = ""
 # Use the same HTTPS deployment as the web dashboard on a phone away from a PC.
@@ -55,9 +58,10 @@ if api:
     if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
         raise SystemExit("SPROUTSYNC_API_URL must be a trusted HTTPS origin.")
 else:
-    print("No HTTPS API configured. Android will use public and authenticated Supabase reads only for work records.")
+    raise SystemExit("An HTTPS API origin is required for mobile registration and staff workflows.")
 environment = dict(os.environ)
 environment.pop("DEBUG", None)
+arm64_only = bool(pin) or options.arm64
 java = list((root / ".tools/java").glob("jdk*"))
 if java and not environment.get("JAVA_HOME"):
     environment["JAVA_HOME"] = str(java[0])
@@ -81,19 +85,50 @@ with tempfile.TemporaryDirectory(
     )
     command = [
         str(flutter),
+        "--no-version-check",
         "build",
         "apk",
         "--release",
-        "--no-tree-shake-icons",
+        *(["--no-pub"] if options.no_pub else []),
+        *(["--split-per-abi"] if arm64_only else []),
+        "--tree-shake-icons",
         "--target-platform",
-        "android-arm64" if pin else "android-arm,android-arm64,android-x64",
+        "android-arm64" if arm64_only else "android-arm,android-arm64,android-x64",
         "--dart-define-from-file=" + str(config),
     ]
     subprocess.run(command, cwd=root / "mobile", env=environment, check=True)
-apk = root / "mobile/build/app/outputs/flutter-apk/app-release.apk"
+apk = root / "mobile/build/app/outputs/flutter-apk" / (
+    "app-arm64-v8a-release.apk" if arm64_only else "app-release.apk"
+)
+# Catch ABI-specific version offsets before distributing an APK that would
+# block the next universal update on the same phone.
+gradle_output = root / "mobile/build/app/outputs/apk/release/output-metadata.json"
+artifacts = json.loads(gradle_output.read_text(encoding="utf-8"))["elements"]
+artifact = next((item for item in artifacts if item["outputFile"] == apk.name), None)
+if (
+    not artifact
+    or artifact["versionCode"] != int(version_match[2])
+    or artifact["versionName"] != version_match[1]
+):
+    raise SystemExit("Android release version does not match mobile/pubspec.yaml.")
+with zipfile.ZipFile(apk) as package:
+    # Reject packages where a plugin advertises a CPU without a Flutter runtime.
+    native = {
+        path.split("/")[1]
+        for path in package.namelist()
+        if path.startswith("lib/") and path.endswith(".so")
+    }
+    expected = {"arm64-v8a"} if arm64_only else {"arm64-v8a", "armeabi-v7a", "x86_64"}
+    if native != expected:
+        raise SystemExit(f"Unexpected Android architectures: {sorted(native)}")
+    for abi in native:
+        for lib in ("libapp.so", "libflutter.so"):
+            if not package.getinfo(f"lib/{abi}/{lib}").file_size:
+                raise SystemExit(f"Missing Android runtime for {abi}")
 # Machine-specific USB packages and alternate environments never overwrite
 # the checked-in deployment artifact.
 target = (tool_root / "usb-downloads" if pin else
+          tool_root / "arm64-downloads" if options.arm64 else
           tool_root / "custom-downloads" if api != default_api else
           root / "frontend/dashboard/public/downloads")
 target.mkdir(parents=True, exist_ok=True)
@@ -103,12 +138,12 @@ metadata = {
     "available": True,
     "version": version_match[1],
     "build_number": int(version_match[2]),
-    "platform": "Android 7.0+ (ARM64)" if pin else "Android 7.0+ (ARM and x86-64)",
+    "platform": "Android 7.0+ (ARM64)" if arm64_only else "Android 7.0+ (ARM and x86-64)",
     "filename": destination.name,
     "url": "/downloads/" + destination.name,
     "size_bytes": destination.stat().st_size,
     "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
-    "channel": "Internal USB build" if pin else "Internal Android build" if api else "Internal Android build · workflow server unavailable",
+    "channel": "Internal USB build" if pin else "Internal Android build",
 }
 (target / "mobile-release.json").write_text(
     json.dumps(metadata, indent=2), encoding="utf-8"

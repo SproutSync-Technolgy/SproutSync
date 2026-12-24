@@ -1,11 +1,11 @@
 {
   "available": true,
-  "version": "0.4.0",
-  "build_number": 8,
+  "version": "0.5.2",
+  "build_number": 11,
   "platform": "Android 7.0+ (ARM and x86-64)",
   "filename": "sproutsync-preview.apk",
   "url": "/downloads/sproutsync-preview.apk",
-  "size_bytes": 37209827,
-  "sha256": "85e7e1b725929b7d7954dc33247e3825d52186670942b23c9334e0079ef0bca4",
+  "size_bytes": 35054261,
+  "sha256": "4c79cb8b119e886088e3f3bf3cda5a35055b7c78214b19ac1a5b234d3bd9b912",
   "channel": "Internal Android build"
 }

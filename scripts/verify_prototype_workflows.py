@@ -1,4 +1,4 @@
-"""Verify 0027 on the configured PostgreSQL database inside an outer rollback.
+"""Verify staff workflows on the configured PostgreSQL database inside an outer rollback.
 
 Schema, synthetic records, roles and business changes are rolled back. PostgreSQL
 sequences may advance. No email, MQTT command or real-user update is performed.
@@ -33,14 +33,18 @@ def verify():
                 spec.loader.exec_module(migration)
                 with Operations.context(MigrationContext.configure(connection)):
                     migration.upgrade()
-            elif original not in {"0027_prototype_workflows","0028_workspace_integrity", "0029_session_assurance"}:
-                raise RuntimeError("Expected revision 0026 through 0029; no changes committed")
-            if original not in {"0028_workspace_integrity", "0029_session_assurance"}:
+            elif original not in {
+                "0027_prototype_workflows", "0028_workspace_integrity",
+                "0029_session_assurance", "0030_security_advisor_fixes",
+                "0031_phone_sms_verification", "0032_separate_admins_table",
+            }:
+                raise RuntimeError("Expected revision 0026 through 0032. No changes committed.")
+            if original in {"0026_store_directory", "0027_prototype_workflows"}:
                 path = Path(__file__).resolve().parents[1] / "backend/api/migrations/versions/0028_workspace_integrity.sql"
                 connection.exec_driver_sql(path.read_text(encoding="utf-8").replace("%", "%%"))
             with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
                 actors = {}
-                for label, role in [("grower", "operator"), ("qa", "evaluator"), ("admin", "admin")]:
+                for label, role in [("grower", "operator"), ("qa", "evaluator")]:
                     ident = str(uuid4())
                     actor = User(google_subject=ident, email=f"{ident}@example.invalid", display_name="Synthetic workflow verification", role=role, is_active=True)
                     db.add(actor)
@@ -82,8 +86,10 @@ def verify():
                 try:
                     connection.exec_driver_sql(f"SET LOCAL ROLE {database_role}")
                     connection.execute(text("select * from public.workflow_records limit 1"))
-                except DBAPIError:
+                except DBAPIError as error:
                     point.rollback()
+                    if getattr(error.orig, "sqlstate", None) != "42501":
+                        raise
                 else:
                     point.rollback()
                     raise AssertionError("Direct workflow-table access must be denied")

@@ -1,4 +1,4 @@
-import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { Children, Fragment, cloneElement, isValidElement, createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as Popover from "@radix-ui/react-popover";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Eye, EyeOff, Info, Loader2, Search, X, XCircle, type LucideIcon } from "lucide-react";
@@ -297,7 +297,7 @@ export function Metric({ label, value, unit, icon: Icon, tone = "green", hint, f
         <p className="flex items-center gap-1 text-xs font-semibold leading-snug text-stone-500">{label}{info && <InfoTip>{info}</InfoTip>}</p>
         {Icon && <ToneIcon icon={Icon} tone={tone} size="sm" />}
       </div>
-      <p className="tabular mt-1 text-[22px] font-bold leading-tight tracking-tight text-forest-900 sm:text-[26px]">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
+      <p className="ss-metric tabular mt-1 text-[22px] font-bold leading-tight tracking-tight text-forest-900 sm:text-[26px]">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
       {hint && <div className="mt-0.5 text-[11px] leading-snug text-stone-500">{hint}</div>}
       {footer && <div className="mt-3 border-t border-line pt-2.5 text-[11px] text-stone-500">{footer}</div>}
     </Card>
@@ -501,8 +501,8 @@ export function SearchInput({ value, onChange, placeholder = "Search…", classN
   return (
     <div className={cn("relative", className)}>
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
-      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-9 text-sm outline-none transition placeholder:text-stone-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
-      {value && <button onClick={() => onChange("")} aria-label="Clear search" className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100 hover:text-stone-700"><X className="h-3.5 w-3.5" /></button>}
+      <input type="search" enterKeyHint="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-12 text-sm outline-none transition placeholder:text-stone-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
+      {value && <button onClick={() => onChange("")} aria-label="Clear search" className="absolute right-0.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100 hover:text-stone-700"><X className="h-3.5 w-3.5" /></button>}
     </div>
   );
 }
@@ -632,8 +632,20 @@ export function OtpInput({ value, onChange, onComplete, length = 6, error, autoF
           inputMode="numeric"
           autoComplete={i === 0 ? "one-time-code" : "off"}
           aria-label={`Digit ${i + 1}`}
-          maxLength={1}
-          onChange={(e) => { const d = e.target.value.replace(/\D/g, "").slice(-1); set(i, d); if (d && i < length - 1) refs.current[i + 1]?.focus(); }}
+          maxLength={i === 0 ? length : 1}
+          enterKeyHint={i === length - 1 ? "done" : "next"}
+          onFocus={e => e.currentTarget.select()}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, "");
+            // Mobile OTP autofill sends the full code in a single input event.
+            if (i === 0 && digits.length > 1) {
+              onChange(digits.slice(0, length));
+              refs.current[Math.min(digits.length, length - 1)]?.focus();
+              return;
+            }
+            set(i, digits);
+            if (digits && i < length - 1) refs.current[i + 1]?.focus();
+          }}
           onKeyDown={(e) => { if (e.key === "Backspace" && !value[i]?.trim() && i > 0) refs.current[i - 1]?.focus(); if (e.key === "ArrowLeft" && i > 0) refs.current[i - 1]?.focus(); if (e.key === "ArrowRight" && i < length - 1) refs.current[i + 1]?.focus(); }}
           onPaste={(e) => { const p = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, length); if (p) { e.preventDefault(); onChange(p); refs.current[Math.min(p.length, length - 1)]?.focus(); triggerIfComplete(p); } }}
           className={cn("h-12 w-full min-w-0 rounded-xl border bg-white text-center font-mono text-lg font-semibold text-forest-900 outline-none transition focus:ring-4", error ? "border-red-400 focus:ring-red-500/10" : "border-line focus:border-emerald-500 focus:ring-emerald-500/10")}
@@ -644,14 +656,35 @@ export function OtpInput({ value, onChange, onComplete, length = 6, error, autoF
 }
 
 /* ---------------- Tables ---------------- */
+// Keep the same cells, actions and focus order when the table stacks on phones.
+// Permission groups use keyed fragments and a full-width heading row.
+function labelCells(rows: ReactNode, head: ReactNode[]): ReactNode {
+  return Children.map(rows, row => {
+    if (!isValidElement<{children?: ReactNode}>(row)) return row;
+    if (row.type === Fragment) return cloneElement(row, {}, labelCells(row.props.children, head));
+    if (row.type !== 'tr') return row;
+    let column = 0;
+    const cells = Children.map(row.props.children, cell => {
+      if (!isValidElement<{children?: ReactNode; colSpan?: number}>(cell) || cell.type !== 'td') return cell;
+      const label = head[column];
+      column += cell.props.colSpan ?? 1;
+      if (cell.props.colSpan || !label) return cell;
+      return cloneElement(cell, {},
+        <span className="ss-column" aria-hidden="true">{label}</span>,
+        <div className="ss-value">{cell.props.children}</div>);
+    });
+    return cloneElement(row, {}, cells);
+  });
+}
+
 export function Table({ head, children, minWidth = 640, className }: { head: ReactNode[]; children: ReactNode; minWidth?: number; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]", className)} role="region" aria-label="Scrollable table" tabIndex={0}>
+    <div className={cn("ss-records overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]", className)} role="region" aria-label={head.filter(Boolean).join(", ")} tabIndex={0}>
       <table className="w-full text-left text-xs" style={{ minWidth }}>
         <thead className="bg-canvas/70 text-[10px] uppercase tracking-[0.08em] text-stone-500">
           <tr>{head.map((h, i) => <th key={i} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">{h}</th>)}</tr>
         </thead>
-        <tbody className="divide-y divide-line text-stone-600">{children}</tbody>
+        <tbody className="divide-y divide-line text-stone-600">{labelCells(children, head)}</tbody>
       </table>
     </div>
   );
@@ -704,7 +737,7 @@ export function Modal({ open, onClose, title, description, icon: Icon, iconTone 
               <button data-close type="button" onClick={onClose} aria-label="Close dialog" className="-mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-2 sm:px-6">{children}</div>
-            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">{footer}</div>}
+            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -729,7 +762,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
               <button data-close onClick={onClose} aria-label="Close panel" className="grid h-11 w-11 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{hero}<div className="px-5 py-5">{children}</div></div>
-            {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5">{footer}</div>}
+            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -754,7 +787,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-3 bottom-20 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:w-96 lg:bottom-5">
+      <div aria-live="polite" className="ss-toasts pointer-events-none fixed inset-x-3 bottom-20 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:w-96 lg:bottom-5">
         <AnimatePresence>
           {items.map((t) => {
             const I = icon[t.tone];

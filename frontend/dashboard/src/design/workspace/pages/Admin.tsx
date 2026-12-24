@@ -391,7 +391,12 @@ export function AccountsPage() {
                 <td className="px-4 py-3 text-forest-900">{u.org}<span className="block text-[11px] text-stone-500">{u.city}</span></td>
                 <td className="px-4 py-3"><Badge tone={statusTone(u.status)} dot>{STATUS_LABEL[u.status]}</Badge></td>
                 <td className="px-4 py-3">{u.lastActiveAt ? timeAgo(u.lastActiveAt) : "—"}</td>
-                <td className="px-4 py-3 text-right"><ChevronRight className="ml-auto h-4 w-4 text-stone-300"/></td>
+                <td className="px-4 py-3 text-right">
+                  <button type="button" aria-label={`View account for ${u.name}`} onClick={(event) => { event.stopPropagation(); setOpen(u.id); }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100">
+                    View account <ChevronRight className="size-4" aria-hidden="true"/>
+                  </button>
+                </td>
               </tr>))}
           </Table>) : <EmptyState compact icon={Users} title="No accounts match" description="Try another role, status or search."/>}
       </Card>
@@ -526,14 +531,14 @@ export function RolesPage() {
     const roles: Role[] = ["operator", "evaluator", "admin"];
     const groups = Array.from(new Set(PERMISSION_MATRIX.map((p) => p.group)));
     return (<div className="space-y-6">
-      <PageHeader guide={guide} title="Roles & access" description="Three fixed roles, each seeing only what it needs. Growers and evaluators choose a role when they apply — you confirm it. Administrators are never created through public sign-up."/>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <PageHeader guide={guide} title="Roles & access" description="Review grower and evaluator applications here. Buyers browse without an account. Only administrators can add another administrator."/>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {roles.map((r) => {
             const info = ROLE_INFO[r];
             const active = r === "admin"
                 ? adminRoster.filter((a) => a.is_active).length
                 : db.users.filter((u) => u.role === r && u.status === "active").length;
-            return (<Card key={r} className="flex flex-col">
+            return (<Card key={r} className="flex min-w-0 flex-col">
               <div className="flex items-center gap-3">
                 <ToneIcon icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} size="lg"/>
                 <div className="min-w-0"><p className="text-base font-bold text-forest-900">{info.title}</p><p className="text-xs text-stone-500">{info.short} · {active} active</p></div>
@@ -544,7 +549,7 @@ export function RolesPage() {
               <div className="mt-1.5 flex flex-wrap gap-1">{NAV[r].flatMap((g) => g.items).map((i) => <span key={i.key} className="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-stone-600 ring-1 ring-line">{i.label}</span>)}</div>
               <p className="mt-auto border-t border-line pt-3 text-[11px] leading-relaxed text-stone-500">
                 <b className="font-semibold text-forest-900">How they join: </b>
-                {r === "admin" ? "Added by another administrator — never through public sign-up." : r === "operator" ? `Sign up, verify their mobile number by SMS, then wait for your approval. Proof: ${info.proof?.toLowerCase()}.` : `Sign up, confirm their email code, then wait for your approval. Proof: ${info.proof?.toLowerCase()}.`}
+                {r === "admin" ? "A current administrator adds the account." : r === "operator" ? "Growers provide a controller serial, verify their phone by SMS and wait for approval." : "Evaluators provide an institutional ID, verify their email and wait for approval."}
               </p>
             </Card>);
         })}

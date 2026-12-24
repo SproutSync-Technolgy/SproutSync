@@ -164,6 +164,10 @@ Future<void> _launch(WidgetTester tester, _MemoryFieldSource source,
 
 Future<void> _screenshot(WidgetTester tester, String name) async {
   if (!_capture) return;
+  for (final element in find.byType(Image).evaluate().toList()) {
+    final provider = (element.widget as Image).image;
+    await tester.runAsync(() => precacheImage(provider, element));
+  }
   await tester.pumpAndSettle();
   await tester.runAsync(() async {
     final image = await (_boundary.currentContext!.findRenderObject()
@@ -178,9 +182,133 @@ Future<void> _screenshot(WidgetTester tester, String name) async {
 }
 
 void main() {
+  test(
+      'latest packets retain zero and ignore aggregate and mismatched readings',
+      () {
+    Map<String, dynamic> row(int device, String aggregation) => {
+          'owner_id': 20,
+          'device_id': 7,
+          'received_at': '2026-12-21T01:00:00Z',
+          'stale_seconds': 30,
+          'latest': {
+            'device_id': device,
+            'aggregation': aggregation,
+            'light_lux': 0
+          }
+        };
+    final records =
+        currentPackets([row(7, 'raw'), row(99, 'raw'), row(7, 'minute')]);
+    expect(records.single['light_lux'], 0);
+    expect(records.single['stale_seconds'], 30);
+    expect(records.single['owner_id'], 20);
+  });
+
+  test('batch display uses actual position and retains workflow notes', () {
+    final result = attachTrayDetails([
+      {
+        'id': 11,
+        'tray_id': 42,
+        'assigned_tray': {'position': 2, 'device_id': 7}
+      },
+      {'id': 12, 'tray_id': 94},
+    ], [
+      {'batchId': '11', 'tray': 3, 'notes': 'check label'}
+    ]);
+    expect(result.first['details'], containsPair('tray', 2));
+    expect(result.first['details'], containsPair('notes', 'check label'));
+    expect(result.last['details'], isNull);
+  });
+
+  testWidgets(
+      'checker profile and history use own verified application and scores',
+      (tester) async {
+    final source = _MemoryFieldSource();
+    source.records['workflow_applications'] = [
+      {
+        'userId': '40',
+        'status': 'approved',
+        'role': 'evaluator',
+        'org': 'Another',
+        'proof': 'HIDDEN'
+      },
+      {
+        'userId': '20',
+        'status': 'approved',
+        'role': 'evaluator',
+        'org': 'River Lab',
+        'city': 'Caloocan',
+        'proof': 'LAB-0022',
+        'submittedAt': '2026-10-12T12:00:00Z'
+      }
+    ];
+    source.records['workflow_evaluations']!.addAll([
+      {
+        'id': 'mine',
+        'status': 'completed',
+        'evaluatorId': '20',
+        'batchId': '12',
+        'rating': 4,
+        'completedAt': '2026-12-19T12:00:00Z'
+      },
+      {
+        'id': 'theirs',
+        'status': 'completed',
+        'evaluatorId': '99',
+        'batchId': '11',
+        'rating': 1
+      }
+    ]);
+    await _launch(tester, source, role: 'evaluator', width: 360);
+    await tester.pumpAndSettle();
+    await _screenshot(tester, 'checker-home-v052');
+    await tester.tap(find.text('Account').last);
+    await tester.pumpAndSettle();
+    expect(find.text('River Lab'), findsOneWidget);
+    expect(find.text('LAB-0022'), findsOneWidget);
+    expect(find.text('HIDDEN'), findsNothing);
+    expect(find.text('4.0'), findsOneWidget);
+    await _screenshot(tester, 'checker-profile-v052');
+    await tester.tap(find.text('4.0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Batch MB-012'), findsOneWidget);
+    expect(find.text('Batch MB-011'), findsNothing);
+    await tester.tap(find.text('To check'));
+    await tester.pumpAndSettle();
+    expect(find.text('MB-011 · In progress'), findsOneWidget);
+    await _screenshot(tester, 'checker-queue-v052');
+    await tester.tap(find.text('Batches').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Shared batches'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no controller shows the linking action without inventing trays',
+      (tester) async {
+    final source = _MemoryFieldSource();
+    source.records['devices'] = [];
+    await _launch(tester, source, width: 360);
+    await tester.pumpAndSettle();
+    expect(find.text('No chamber linked'), findsOneWidget);
+    await tester.tap(find.text('Trays').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Unavailable'), findsNothing);
+    expect(find.text('Start a batch'), findsNothing);
+    expect(find.text('MB-011'), findsOneWidget);
+    await tester.tap(find.text('View registration'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chamber registration'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Help & app details'), 190);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Help & app details'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Help & app details'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   WidgetController.hitTestWarningShouldBeFatal = true;
   setUpAll(() async {
-    for (final name in ['Figtree-500', 'Fraunces-600', 'JetBrainsMono-400']) {
+    for (final name in ['Figtree-500', 'Fraunces-600']) {
       final font = FontLoader(name.split('-').first)
         ..addFont(File('assets/$name.ttf')
             .readAsBytes()
@@ -458,6 +586,19 @@ void main() {
       await tester.ensureVisible(find.text('Save'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<FilledButton>(
+                  find.widgetWithText(FilledButton, 'Publish'))
+              .onPressed,
+          isNull);
+      expect(find.text('4/5'), findsNWidgets(5));
+      final inspected =
+          find.text('I inspected a physical sample of this batch.');
+      await tester.ensureVisible(inspected);
+      await tester.pumpAndSettle();
+      await tester.tap(inspected);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Publish'));
       await tester.pumpAndSettle();

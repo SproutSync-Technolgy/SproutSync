@@ -205,22 +205,43 @@ function Shell({ children }: {
     const { role, page, sub, go } = useWorkspace();
     const { workflowError, error, refresh } = useStore();
     const [drawer, setDrawer] = useState(false);
+    const sidebar = useRef<HTMLElement>(null);
+    const menuToggle = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+        if (!drawer) return;
+        const previous = document.body.style.overflow;
+        const desktop = window.matchMedia("(min-width: 64rem)");
+        const close = () => setDrawer(false);
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") close();
+        };
+        document.body.style.overflow = "hidden";
+        sidebar.current?.querySelector<HTMLButtonElement>("button[aria-label='Close navigation']")?.focus({preventScroll: true});
+        desktop.addEventListener("change", close);
+        document.addEventListener("keydown", escape);
+        return () => {
+            document.body.style.overflow = previous;
+            desktop.removeEventListener("change", close);
+            document.removeEventListener("keydown", escape);
+            if (!desktop.matches) menuToggle.current?.focus({preventScroll:true});
+        };
+    }, [drawer]);
     useEffect(() => { setDrawer(false); }, [page]);
     return (<div className="min-h-dvh bg-canvas text-forest-900">
-      <AnimatePresence>{drawer && <motion.button aria-label="Close navigation" className="fixed inset-0 z-40 bg-forest-950/50 backdrop-blur-[2px] lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
-      <aside className={cn("fixed inset-y-0 left-0 z-50 flex w-[272px] max-w-[85vw] flex-col pb-[env(safe-area-inset-bottom)] ss-grain text-forest-100 transition-transform duration-300 ease-out lg:translate-x-0", role === "admin" ? "bg-[#081B14]" : "bg-forest-900", drawer ? "translate-x-0" : "-translate-x-full")} aria-label="Workspace navigation">
+      <AnimatePresence>{drawer && <motion.button aria-hidden="true" tabIndex={-1} className="fixed inset-0 z-40 bg-forest-950/50 backdrop-blur-[2px] lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
+      <aside ref={sidebar} id="workspace-menu" className={cn("ss-sidebar fixed inset-y-0 left-0 z-50 w-[272px] max-w-[85vw] flex-col pb-[env(safe-area-inset-bottom)] ss-grain text-forest-100 lg:flex", role === "admin" ? "bg-[#081B14]" : "bg-forest-900", drawer ? "flex" : "hidden")} aria-label="Workspace navigation">
         <SidebarNav onClose={() => setDrawer(false)}/>
       </aside>
 
-      <div className="lg:pl-[272px]">
+      <div inert={drawer} className="lg:pl-[272px]">
         <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
           <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
-            <IconButton icon={Menu} label="Open navigation" onClick={() => setDrawer(true)} className="lg:hidden"/>
+            <button ref={menuToggle} type="button" aria-label="Open navigation" aria-controls="workspace-menu" aria-expanded={drawer} onClick={() => setDrawer(true)} className="grid size-11 shrink-0 place-items-center rounded-full text-forest-900 hover:bg-forest-900/5 lg:hidden"><Menu className="size-5"/></button>
             <div className="min-w-0 flex-1 sm:flex-initial">
-              <p className="flex items-center gap-1 truncate text-sm font-semibold text-forest-900 sm:text-[11px] sm:text-stone-500">
-                <span className="hidden sm:inline">{WORKSPACE_NAME[role]}</span>
-                <ChevronRight className="hidden h-3 w-3 shrink-0 sm:inline"/>
-                {sub ? <><button onClick={() => go(page)} className="truncate hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="truncate text-stone-600">{sub}</span></> : <span className="truncate text-forest-900 sm:text-stone-600">{pageLabel(role, page)}</span>}
+              <p className="truncate text-sm font-bold text-forest-900 sm:hidden">{pageLabel(role, page)}</p>
+              <p className="hidden items-center gap-1 truncate text-[11px] font-semibold text-stone-500 sm:flex">
+                {WORKSPACE_NAME[role]}<ChevronRight className="h-3 w-3 shrink-0"/>
+                {sub ? <><button onClick={() => go(page)} className="hover:text-emerald-700 hover:underline">{pageLabel(role, page)}</button><ChevronRight className="h-3 w-3 shrink-0"/><span className="text-stone-600">{sub}</span></> : <span className="text-stone-600">{pageLabel(role, page)}</span>}
               </p>
             </div>
             <GlobalSearch />
@@ -316,17 +337,17 @@ function SidebarNav({ onClose }: {
     const badges = useBadges();
     return (<>
       <div className="flex h-[72px] shrink-0 items-center gap-2 px-5">
-        <button onClick={() => go("overview")} aria-label="Go to home"><Logo size={36} light subtitle={WORKSPACE_NAME[role]}/></button>
+        <button onClick={() => { onClose(); go("overview"); }} aria-label="Go to home"><Logo size={36} light subtitle={WORKSPACE_NAME[role]}/></button>
         <button onClick={onClose} className="ml-auto grid h-9 w-9 place-items-center rounded-full text-forest-200 hover:bg-white/10 lg:hidden" aria-label="Close navigation"><X className="h-5 w-5"/></button>
       </div>
       <nav className="no-scrollbar overscroll-contain flex-1 overflow-y-auto px-3 pb-4 pt-2">
         {NAV[role].map((g) => (<div key={g.section} className="mb-4">
-            <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-forest-300/80">{g.section}</p>
+            <p className="mb-1.5 pl-[42px] pr-3 text-[11px] font-bold uppercase tracking-[0.1em] text-forest-300/80">{g.section}</p>
             <div className="space-y-0.5">
               {g.items.filter((i) => !i.perm || can(role, i.perm)).map((i) => {
                 const on = page === i.key;
                 const n = badges[i.key];
-                return (<button key={i.key} onClick={() => go(i.key)} aria-current={on ? "page" : undefined} className={cn("group flex w-full items-center gap-3 rounded-full px-3 py-2.5 text-left text-[13.5px] font-semibold transition", on ? "bg-sprout-300 text-forest-900 shadow-[0_8px_20px_-12px_rgba(212,242,122,0.8)]" : "text-forest-100/85 hover:bg-white/[0.06] hover:text-white")}>
+                return (<button key={i.key} onClick={() => { onClose(); go(i.key); }} aria-current={on ? "page" : undefined} className={cn("group flex w-full items-center gap-3 rounded-full px-3 py-2.5 text-left text-sm font-semibold transition", on ? "bg-sprout-300 text-forest-900 shadow-[0_8px_20px_-12px_rgba(212,242,122,0.8)]" : "text-forest-100/85 hover:bg-white/[0.06] hover:text-white")}>
                     <i.icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-forest-900" : "text-forest-300 group-hover:text-sprout-300")}/>
                     <span className="truncate">{i.label}</span>
                     {n ? <span className={cn("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-bold", on ? "bg-forest-900 text-sprout-300" : i.key === "alerts" ? "bg-red-600 text-white" : "bg-white/15 text-white")}>{n}</span> : null}

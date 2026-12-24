@@ -273,7 +273,14 @@ class EntryChoices extends StatelessWidget {
                                         'Score samples with a simple guided form',
                                         'Publish fair ratings buyers can trust'
                                       ]),
-                                  const SizedBox(height: 22),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                      onPressed: () => onSelect('register'),
+                                      icon: const Icon(
+                                          Icons.person_add_alt_1_outlined,
+                                          size: 19),
+                                      label: const Text('Create an account')),
+                                  const SizedBox(height: 14),
                                   Container(
                                       padding: const EdgeInsets.all(13),
                                       decoration: BoxDecoration(

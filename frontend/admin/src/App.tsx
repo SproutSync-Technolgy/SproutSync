@@ -4,7 +4,6 @@ import { RefreshCw } from 'lucide-react';
 import { StoreProvider, useStore } from '@shared/design/lib/store';
 import { TelemetryProvider } from '@shared/design/lib/telemetry';
 import { navigate, useRoute } from '@shared/design/lib/hooks';
-import type { Role } from '@shared/design/lib/core';
 import { Button, Callout, ConfirmProvider, PageSkeleton, ToastProvider, useToast } from '@shared/design/components/kit';
 import {
   AdminAcceptInvitePage,
@@ -14,34 +13,21 @@ import {
 } from './AdminAuth';
 
 // Route-level code-splitting: Admin login never downloads workspace pages or Recharts.
-const Workspace = lazy(() => import('@shared/design/workspace/Workspace').then((m) => ({ default: m.Workspace })));
-const AccessManagement = lazy(() => import('@shared/design/workspace/AccessManagement').then((m) => ({ default: m.AccessManagement })));
-const RecordedEvidence = lazy(() => import('@shared/design/workspace/RecordedEvidence').then((m) => ({ default: m.RecordedEvidence })));
-const AdminOverview = lazy(() => import('@shared/design/workspace/pages/Overview').then((m) => ({ default: m.AdminOverview })));
-const AlertsPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.AlertsPage })));
-const DevicesPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.DevicesPage })));
-const IrrigationPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.IrrigationPage })));
-const ReadingsPage = lazy(() => import('@shared/design/workspace/pages/Monitoring').then((m) => ({ default: m.ReadingsPage })));
-const BatchesPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.BatchesPage })));
-const EvaluationsPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.EvaluationsPage })));
-const ListingPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.ListingPage })));
-const ProducersPage = lazy(() => import('@shared/design/workspace/pages/Production').then((m) => ({ default: m.ProducersPage })));
-const AuditPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.AuditPage })));
-const EvidencePage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.EvidencePage })));
-const LogsPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.LogsPage })));
-const ReportsPage = lazy(() => import('@shared/design/workspace/pages/Records').then((m) => ({ default: m.ReportsPage })));
-const AccountsPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.AccountsPage })));
-const AccreditationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.AccreditationPage })));
-const ChambersPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.ChambersPage })));
-const ModerationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.ModerationPage })));
-const RolesPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.RolesPage })));
-const VerificationPage = lazy(() => import('@shared/design/workspace/pages/Admin').then((m) => ({ default: m.VerificationPage })));
-const ServicesPage = lazy(() => import('@shared/design/workspace/pages/Services').then((m) => ({ default: m.ServicesPage })));
-const ConfigPage = lazy(() => import('@shared/design/workspace/pages/Configuration').then((m) => ({ default: m.ConfigPage })));
-const HelpPage = lazy(() => import('@shared/design/workspace/pages/Account').then((m) => ({ default: m.HelpPage })));
-const ProfilePage = lazy(() => import('@shared/design/workspace/pages/Account').then((m) => ({ default: m.ProfilePage })));
-const BatchDetailPage = lazy(() => import('@shared/design/workspace/pages/BatchDetail').then((m) => ({ default: m.BatchDetailPage })));
-const SupportPage = lazy(() => import('@shared/design/workspace/pages/Support').then((m) => ({ default: m.SupportPage })));
+const AdminWorkspace = lazy(() =>
+  import('./AdminWorkspace').catch(() => ({
+    default: () => (
+      <main className="mx-auto max-w-lg p-6">
+        <Callout
+          tone="red"
+          title="Could not load the admin workspace"
+          action={<Button icon={RefreshCw} onClick={() => window.location.reload()}>Reload</Button>}
+        >
+          Check your connection and reload to try again.
+        </Callout>
+      </main>
+    ),
+  })),
+);
 
 function Feedback() {
   const toast = useToast();
@@ -61,36 +47,6 @@ function Feedback() {
 function Redirect({ to }: { to: string }) {
   useEffect(() => navigate(to, { replace: true }), [to]);
   return <PageSkeleton />;
-}
-
-function renderAdminPage(_role: Role, page: string, sub?: string) {
-  switch (page) {
-    case 'overview': return <AdminOverview />;
-    case 'verification': return <VerificationPage />;
-    case 'accreditation': return <AccreditationPage />;
-    case 'accounts': return <AccountsPage />;
-    case 'roles': return <div className="space-y-6"><RolesPage /><AccessManagement /></div>;
-    case 'moderation': return <ModerationPage />;
-    case 'support': return <SupportPage />;
-    case 'chambers': return <ChambersPage />;
-    case 'batches': return sub ? <BatchDetailPage id={sub} /> : <BatchesPage />;
-    case 'readings': return <ReadingsPage />;
-    case 'alerts': return <AlertsPage />;
-    case 'devices': return <DevicesPage />;
-    case 'irrigation': return <IrrigationPage />;
-    case 'evaluations': return <EvaluationsPage />;
-    case 'producers': return <ProducersPage />;
-    case 'listing': return <ListingPage />;
-    case 'config': return <ConfigPage />;
-    case 'services': return <ServicesPage />;
-    case 'audit': return <AuditPage />;
-    case 'reports': return <ReportsPage />;
-    case 'logs': return <LogsPage />;
-    case 'evidence': return <div className="space-y-6"><EvidencePage /><RecordedEvidence /></div>;
-    case 'profile': return <ProfilePage />;
-    case 'help': return <HelpPage />;
-    default: return null;
-  }
 }
 
 function AdminRouter() {
@@ -146,7 +102,7 @@ function AdminRouter() {
   return (
     <TelemetryProvider>
       <Suspense fallback={<PageSkeleton />}>
-        <Workspace page={seg[1]} sub={seg[2]} renderCustomPage={renderAdminPage} />
+        <AdminWorkspace page={seg[1]} sub={seg[2]} />
       </Suspense>
     </TelemetryProvider>
   );

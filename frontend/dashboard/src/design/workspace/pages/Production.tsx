@@ -122,7 +122,7 @@ export function ListingPage() {
         set("city", nextCities.includes(f.city) ? f.city : nextCities[0] ?? DEFAULT_CITY);
     };
     const e = { storeName: v.minLen(f.storeName, 3, "Store name"), pricePerKg: v.range(f.pricePerKg, 1, 1000, "Price per kg"), minOrderKg: v.range(f.minOrderKg, 0.5, 50, "Minimum order"), phone: v.phone(f.phone), email: v.email(f.email), pickup: v.minLen(f.pickup, 4, "Pickup point"), hours: v.minLen(f.hours, 4, "Pickup hours"), description: v.minLen(f.description, 20, "Description") };
-    const dirty = JSON.stringify(f) !== JSON.stringify(listing);
+    const dirty = JSON.stringify(f) !== JSON.stringify({ ...listing, city: listing.city || DEFAULT_CITY });
     const rating = operatorRating(db, me.id);
     const reports = db.reports.filter((r) => r.operatorId === me.id);
     const preview: PublicListing = { ...f, operator: me, rating, lastHarvest: undefined };
@@ -133,9 +133,15 @@ export function ListingPage() {
     const isPublic = listing.visible && listing.moderation !== "hidden" && Boolean(listing.publicId);
     const traffic = growerTrends(db, me.id);
     const save = async () => {
+        if (busy) return;
         setTouched(true);
-        if (Object.values(e).some(Boolean))
-            return toast({ title: "Please check the form", description: "Some details need fixing.", tone: "error" });
+        const ids = { storeName: "ls-name", pricePerKg: "ls-price", minOrderKg: "ls-min", phone: "ls-phone",
+            email: "ls-email", pickup: "ls-pick", hours: "ls-hours", description: "ls-desc" };
+        const first = (Object.keys(ids) as (keyof typeof ids)[]).find(key => !!e[key]);
+        if (first) {
+            document.getElementById(ids[first])?.focus();
+            return toast({ title: "Please check the form", description: e[first], tone: "error" });
+        }
         setBusy(true);
         const { operatorId: _o, updatedAt: _u, moderation: _m, ...patch } = f;
         const r = await actions.updateListing(patch);
@@ -145,14 +151,14 @@ export function ListingPage() {
             setTouched(false);
         }
     };
-    return (<div className="space-y-6 pb-20">
+    return (<div className={cn("space-y-6", dirty && "ss-store-editor")}>
       <PageHeader title="My store" guide={guide} description="The page buyers see in the SproutSync directory and mobile app. Buyers contact you directly — there's no online payment." actions={<Button variant="outline" icon={ExternalLink} onClick={() => window.open(`/products/${listing.publicId ?? me.serialId}`, "_blank")}>Open my store page</Button>}/>
       {listing.moderation !== "ok" && (<Callout tone={listing.moderation === "hidden" ? "red" : "amber"} icon={Flag} title={listing.moderation === "hidden" ? "Your store is hidden for now" : "Your store is under review"} action={canAppeal ? <Button size="sm" variant="outline" icon={MessageSquareReply} className="shrink-0 bg-white" onClick={() => setAppealing(modReport!)}>{appeal ? "Appeal again" : "Respond or appeal"}</Button> : undefined}>
           After buyer report {modReport ? `${modReport.id} (${modReport.reason.toLowerCase()})` : ""}, the administrator {listing.moderation === "hidden" ? "hid your store from buyers for a while" : "sent you a warning, and buyers see an “Under review” label"}. Fix anything that's wrong, then tell the administrator what you changed — or explain why you disagree.
           {appeal && appeal.status !== "closed" && <span className="mt-1.5 block font-semibold text-forest-900">Your appeal {appeal.id} is with the administrator{appeal.status === "answered" ? " — they replied below" : ""}.</span>}
         </Callout>)}
       {recentAppeal && <AppealStatusCard t={recentAppeal}/>}
-      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <Card>
             <CardHeader icon={Sprout} title="Your product"/>
@@ -163,25 +169,25 @@ export function ListingPage() {
           </Card>
           <Card>
             <CardHeader icon={Store} title="Price & stock" info="Buyers see this price as a guide. They confirm the final price with you before pickup."/>
-            <div role="radiogroup" aria-label="Stock" className="grid gap-2 sm:grid-cols-3">
+            <div role="radiogroup" aria-label="Stock" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {AV_OPTIONS.map((o) => <button key={o.id} type="button" role="radio" aria-checked={f.availability === o.id} onClick={() => set("availability", o.id)} className={cn("rounded-2xl border-2 p-3 text-left transition", f.availability === o.id ? "border-forest-900 bg-white" : "border-line bg-white hover:border-emerald-200")}><span className="flex items-center gap-2 text-sm font-bold text-forest-900"><span className={cn("h-2.5 w-2.5 rounded-full", o.dot)}/>{o.label}</span><span className="mt-0.5 block text-xs text-stone-500">{o.sub}</span></button>)}
             </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              <Field label="Price per kg (₱)" htmlFor="ls-price" required error={touched ? e.pricePerKg : ""}><Input id="ls-price" type="number" min="1" value={f.pricePerKg} onChange={(x) => set("pricePerKg", Number(x.target.value))} error={touched ? e.pricePerKg : ""}/></Field>
-              <Field label="Minimum order (kg)" htmlFor="ls-min" required error={touched ? e.minOrderKg : ""}><Input id="ls-min" type="number" step="0.5" value={f.minOrderKg} onChange={(x) => set("minOrderKg", Number(x.target.value))} error={touched ? e.minOrderKg : ""}/></Field>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Field label="Price per kg (₱)" htmlFor="ls-price" required error={touched ? e.pricePerKg : ""}><Input id="ls-price" type="number" inputMode="decimal" step="0.01" min="1" value={f.pricePerKg} onChange={(x) => set("pricePerKg", Number(x.target.value))} error={touched ? e.pricePerKg : ""}/></Field>
+              <Field label="Minimum order (kg)" htmlFor="ls-min" required error={touched ? e.minOrderKg : ""}><Input id="ls-min" type="number" inputMode="decimal" step="0.5" value={f.minOrderKg} onChange={(x) => set("minOrderKg", Number(x.target.value))} error={touched ? e.minOrderKg : ""}/></Field>
               <Field label="Next harvest" htmlFor="ls-next" info="A guess based on your growing trays."><Input id="ls-next" type="date" value={f.nextHarvest.slice(0, 10)} onChange={(x) => set("nextHarvest", x.target.value ? new Date(x.target.value + "T07:00:00+08:00").toISOString() : "")}/></Field>
             </div>
           </Card>
           <Card>
             <CardHeader icon={Hand} title="Pickup & contact"/>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Province" htmlFor="ls-province" required><Select id="ls-province" value={province} disabled={locationLocked} onChange={(x) => changeProvince(x.target.value)}>{provinces.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</Select></Field>
               <Field label="City / Area" htmlFor="ls-city" required><Select id="ls-city" value={provinceCities.includes(f.city) ? f.city : provinceCities[0] ?? DEFAULT_CITY} disabled={locationLocked} onChange={(x) => set("city", x.target.value)}>{provinceCities.map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
               <Field label="Pickup point" htmlFor="ls-pick" required error={touched ? e.pickup : ""}><Input id="ls-pick" value={f.pickup} onChange={(x) => set("pickup", x.target.value)} error={touched ? e.pickup : ""}/></Field>
               <Field label="Pickup hours" htmlFor="ls-hours" required error={touched ? e.hours : ""}><Input id="ls-hours" value={f.hours} onChange={(x) => set("hours", x.target.value)} error={touched ? e.hours : ""}/></Field>
-              <Field label="Mobile number" htmlFor="ls-phone" required error={touched ? e.phone : ""}><Input id="ls-phone" value={f.phone} onChange={(x) => set("phone", x.target.value)} error={touched ? e.phone : ""}/></Field>
+              <Field label="Mobile number" htmlFor="ls-phone" required error={touched ? e.phone : ""}><Input id="ls-phone" type="tel" autoComplete="tel" value={f.phone} onChange={(x) => set("phone", x.target.value)} error={touched ? e.phone : ""}/></Field>
               <Field label="Best way to message you" htmlFor="ls-ch"><Select id="ls-ch" value="SMS / Call" disabled>{["SMS / Call"].map((c) => <option key={c}>{c}</option>)}</Select></Field>
-              <Field label="Public email" htmlFor="ls-email" required error={touched ? e.email : ""} className="sm:col-span-2"><Input id="ls-email" type="email" value={f.email} onChange={(x) => set("email", x.target.value)} error={touched ? e.email : ""}/></Field>
+              <Field label="Public email" htmlFor="ls-email" required error={touched ? e.email : ""} className="sm:col-span-2"><Input id="ls-email" type="email" autoComplete="email" value={f.email} onChange={(x) => set("email", x.target.value)} error={touched ? e.email : ""}/></Field>
             </div>
             <div className="mt-5 rounded-2xl bg-canvas p-4"><Switch checked={f.visible} onChange={(x) => set("visible", x)} label="Show my store to buyers" description="Turn off to hide your store without losing your details."/></div>
           </Card>
@@ -206,9 +212,9 @@ export function ListingPage() {
           </Card>
         </div>
       </div>
-      {dirty && (<div className="fixed inset-x-3 bottom-4 z-30 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-full bg-forest-900 py-2 pl-5 pr-2 text-white shadow-2xl lg:left-[288px]">
-          <span className="text-sm font-semibold">You have unsaved changes</span>
-          <span className="flex gap-2"><Button size="sm" variant="ghost" icon={Undo2} className="text-forest-100 hover:bg-white/10 hover:text-white" onClick={() => { setF(listing); setTouched(false); }}>Undo</Button><Button size="sm" variant="accent" icon={Save} loading={busy} onClick={save}>Save</Button></span>
+      {dirty && (<div className="ss-save-bar fixed inset-x-3 z-30 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-full bg-forest-900 py-2 pl-5 pr-2 text-white shadow-2xl lg:left-[288px]">
+          <span className="text-sm font-semibold">Unsaved changes</span>
+          <span className="flex gap-2"><Button size="sm" variant="ghost" icon={Undo2} className="text-forest-100 hover:bg-white/10 hover:text-white" disabled={busy} onClick={() => { const city = listing.city || DEFAULT_CITY; setF({ ...listing, city }); setProvince(provinceForCity(city)); setTouched(false); }}>Undo</Button><Button size="sm" variant="accent" icon={Save} loading={busy} onClick={save}>Save</Button></span>
         </div>)}
       <AppealModal report={appealing} onClose={() => setAppealing(null)}/>
     </div>);
@@ -271,7 +277,7 @@ function AppealModal({ report, onClose }: {
 /* ---------------- Check requests (evaluator) ---------------- */
 export function EvaluationsPage() {
     const { guide, go } = useWorkspace();
-    const { db, me, actions } = useStore();
+    const { db, me, actions, workflowError, error } = useStore();
     const toast = useToast();
     const focus = useSearchParam("id");
     const [form, setForm] = useState<Evaluation | null>(null);
@@ -296,8 +302,11 @@ export function EvaluationsPage() {
         { id: "completed", title: "Rated", sub: "Finished — can't be changed", tone: "green" },
     ];
     return (<div className="space-y-6">
-      <PageHeader title="Check requests" guide={guide} description="Growers ask for a quality check when their sprouts are ready. Take a request, look at the sample, score it and submit — your rating shows on their store page."/>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <PageHeader title="Check requests" guide={guide} description="Claim a request, inspect the sample and submit your rating. Buyers can see the grower’s average score."/>
+      {scope.length === 0 && (workflowError || error) ? null : scope.length === 0 ? <EmptyState icon={ClipboardCheck} title="No checks waiting"
+        description="Requests from growers who share their batches with you will appear here. You can review growing conditions while you wait."
+        action={<Button variant="outline" onClick={() => go("readings")}>View conditions</Button>}/> :
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {cols.map((c) => {
             const list = scope.filter((e) => e.status === c.id).sort((a, b) => (c.id === "completed" ? (b.completedAt ?? "").localeCompare(a.completedAt ?? "") : a.requestedAt.localeCompare(b.requestedAt)));
             return (<section key={c.id} className="rounded-[26px] bg-forest-900/[0.03] p-3 ring-1 ring-line">
@@ -319,11 +328,11 @@ export function EvaluationsPage() {
                         {e.status === "completed" && <Button size="xs" variant="outline" onClick={() => setView(e)}>Result</Button>}
                       </div>
                     </div>);
-                }) : <div className="rounded-[20px] border-2 border-dashed border-line px-4 py-8 text-center text-xs text-stone-500">Nothing here</div>}
+                }) : <p className="px-2 py-3 text-sm text-stone-600">{c.id === "pending" ? "No new requests." : c.id === "completed" ? "Your submitted ratings will appear here." : "Claim a request to start a check."}</p>}
               </div>
             </section>);
         })}
-      </div>
+      </div>}
       <EvaluationForm e={form} onClose={() => setForm(null)}/>
       <Drawer open={!!view} onClose={() => setView(null)} title={view ? `Quality check · Batch ${view.batchId}` : ""} subtitle={view && userById(db, view.operatorId)?.org} footer={view && <Button variant="outline" size="sm" iconRight={ArrowRight} onClick={() => go(`batches/${view.batchId}`)}>Open batch page</Button>}>
         {view && (<div className="space-y-4">

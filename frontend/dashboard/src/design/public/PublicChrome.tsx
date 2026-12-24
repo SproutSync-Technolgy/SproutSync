@@ -42,7 +42,13 @@ export function PublicHeader() {
     else if (l.to)
         navigate(l.to); };
     return (<>
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/95 pt-[env(safe-area-inset-top)] backdrop-blur-md"
+        onKeyDown={(event) => {
+          if (open && event.key === "Escape") {
+            event.currentTarget.querySelector<HTMLButtonElement>('[aria-controls="public-menu"]')?.focus();
+            setOpen(false);
+          }
+        }}>
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:gap-6">
           <button onClick={() => navigate("/")} aria-label="SproutSync home"><Logo size={36} className="max-[360px]:[&>span:last-child]:hidden"/></button>
           <nav className="hidden items-center gap-1 rounded-full border border-line bg-white/70 p-1 md:flex" aria-label="Main">
@@ -60,7 +66,7 @@ export function PublicHeader() {
                 <Button size="sm" className="h-11 px-3.5 sm:h-10 sm:px-4" onClick={() => navigate("/register")}>Sign up</Button>
               </>
             )}
-            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 transition hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
+            <button onClick={() => setOpen((o) => !o)} aria-label={open ? "Close menu" : "Open menu"} aria-controls="public-menu" aria-expanded={open} className="grid h-11 w-11 place-items-center rounded-full text-stone-600 transition hover:bg-white md:hidden">{open ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
           </div>
         </div>
         <AnimatePresence>
@@ -77,11 +83,12 @@ export function PublicHeader() {
                 className="fixed inset-x-0 bottom-0 top-16 z-30 bg-forest-950/35 backdrop-blur-[2px] md:hidden"
               />
               <motion.nav
+                id="public-menu"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
-                className="relative z-40 space-y-1 border-t border-line bg-white px-4 py-3 shadow-xl md:hidden"
+                className="relative z-40 max-h-[calc(100dvh-4.5rem)] space-y-1 overflow-y-auto overscroll-contain border-t border-line bg-white px-4 py-3 shadow-xl md:hidden"
                 aria-label="Mobile"
               >
                 {LINKS.map((l) => <button key={l.label} onClick={() => go(l)} className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-sm font-semibold text-forest-900 transition active:bg-canvas hover:bg-canvas">{l.label}</button>)}
