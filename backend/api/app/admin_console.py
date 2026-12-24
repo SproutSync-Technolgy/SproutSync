@@ -709,13 +709,13 @@ def unified_admin_search(
         ).all()
         audit_hits = [
             UnifiedSearchHit(
-                id=str(l.id),
+                id=str(log.id),
                 kind="audit",
-                title=l.action,
-                subtitle=l.resource,
-                route=f"/admin/audit?q={l.action}",
+                title=log.action,
+                subtitle=log.resource,
+                route=f"/admin/audit?q={log.action}",
             )
-            for l in logs
+            for log in logs
         ]
 
     return UnifiedSearchResponse(

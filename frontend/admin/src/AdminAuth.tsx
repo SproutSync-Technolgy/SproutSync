@@ -163,7 +163,7 @@ export function AdminSignInPage() {
 
   return (
     <AdminAuthShell
-      title={factorId ? 'Enter authenticator code' : 'Administrator sign in'}
+      title={factorId ? 'Enter authenticator code' : 'Administrator sign-in'}
       subtitle={
         factorId
           ? 'Open Google Authenticator, Bitwarden, or Authy and enter the 6-digit code for SproutSync.'

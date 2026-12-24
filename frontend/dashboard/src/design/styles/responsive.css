@@ -13,6 +13,11 @@ body:has(.ss-save-bar) .ss-toasts { bottom: 6.25rem; }
 .ss-dialog-actions { padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px)); }
 .ss-store-editor { padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
 .ss-save-bar { bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+@media screen and (max-width: 1023px) {
+  .ss-store-editor { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px)); }
+  .ss-save-bar { bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
+  body:has(.ss-save-bar) .ss-toasts { bottom: 9.75rem; }
+}
 .ss-store-editor :is(input, select, textarea, button) { scroll-margin-block: 6rem 8rem; }
 .ss-sidebar { padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px); }
 .ss-sidebar nav { overscroll-behavior: contain; }
