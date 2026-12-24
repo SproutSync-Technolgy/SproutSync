@@ -12,7 +12,6 @@ import {
   AdminSignInPage,
 } from './AdminAuth';
 
-// Route-level code-splitting: Admin login never downloads workspace pages or Recharts.
 const AdminWorkspace = lazy(() =>
   import('./AdminWorkspace').catch(() => ({
     default: () => (
@@ -99,27 +98,23 @@ function AdminRouter() {
 
   if (seg[0] !== 'admin' || !seg[1]) return <Redirect to="/admin/overview" />;
 
-  return (
-    <TelemetryProvider>
-      <Suspense fallback={<PageSkeleton />}>
-        <AdminWorkspace page={seg[1]} sub={seg[2]} />
-      </Suspense>
-    </TelemetryProvider>
-  );
+  return <AdminWorkspace page={seg[1]} sub={seg[2]} />;
 }
 
 export function AdminApp() {
   return (
     <MotionConfig reducedMotion="user">
       <StoreProvider adminMode>
-        <ToastProvider>
-          <ConfirmProvider>
-            <Feedback />
-            <Suspense fallback={<PageSkeleton />}>
-              <AdminRouter />
-            </Suspense>
-          </ConfirmProvider>
-        </ToastProvider>
+        <TelemetryProvider>
+          <ToastProvider>
+            <ConfirmProvider>
+              <Feedback />
+              <Suspense fallback={<PageSkeleton />}>
+                <AdminRouter />
+              </Suspense>
+            </ConfirmProvider>
+          </ToastProvider>
+        </TelemetryProvider>
       </StoreProvider>
     </MotionConfig>
   );

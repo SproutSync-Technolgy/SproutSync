@@ -535,9 +535,7 @@ export function RolesPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {roles.map((r) => {
             const info = ROLE_INFO[r];
-            const active = r === "admin"
-                ? adminRoster.filter((a) => a.is_active).length
-                : db.users.filter((u) => u.role === r && u.status === "active").length;
+            const active = db.users.filter((u) => u.role === r && u.status === "active").length;
             return (<Card key={r} className="flex min-w-0 flex-col">
               <div className="flex items-center gap-3">
                 <ToneIcon icon={ROLE_ICON[r]} tone={ROLE_TONE[r]} size="lg"/>

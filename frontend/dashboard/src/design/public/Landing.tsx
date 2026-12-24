@@ -36,16 +36,19 @@ export function Landing() {
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 ss-dots opacity-60 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"/>
         <div className="pointer-events-none absolute -right-40 -top-40 h-[34rem] w-[34rem] rounded-full bg-sprout-300/30 blur-3xl"/>
-        <div className="relative mx-auto grid max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:gap-14 sm:px-6 sm:pb-20 sm:pt-12 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }}>
-            <h1 className="max-w-xl text-balance font-display text-[clamp(2rem,9.4vw,3.625rem)] font-semibold leading-[1.08] tracking-tight text-forest-900 lg:text-[64px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
-            <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-stone-600 sm:mt-6 sm:text-[17px]">Track each tray from seed to harvest, check growing conditions and share your latest harvest with quality evaluators and local buyers.</p>
-            <div className="mt-6 flex flex-col gap-3 sm:mt-8 sm:flex-row">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:gap-14 sm:pb-20 sm:pt-12 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
+            <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-emerald-800"><Leaf className="size-4" aria-hidden="true"/>Mung bean sprout chamber</p>
+            <h1 className="mt-4 max-w-xl text-balance font-display text-[clamp(2rem,9.4vw,3.625rem)] font-semibold leading-[1.09] tracking-tight text-forest-900 lg:text-[64px]">Fresh sprouts, grown <em className="font-medium text-emerald-700">on schedule.</em></h1>
+            <p className="mt-4 max-w-lg text-base leading-relaxed text-stone-600 sm:text-[17px]">Track each tray from seed to harvest, request a quality check and share fresh sprouts with local buyers.</p>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               {!session && <Button size="lg" iconRight={ArrowRight} onClick={() => navigate("/register")}>Get started</Button>}
               <Button size="lg" variant={session ? "primary" : "outline"} icon={Store} onClick={() => navigate("/products")}>Browse fresh sprouts</Button>
             </div>
-            <dl className="mt-8 grid max-w-lg grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
-              {[["3 trays", "one batch each"], ["4 criteria", "per quality check"], ["1–5 rating", "verified evaluators"]].map(([k, val]) => (<div key={k} className="rounded-2xl border border-line bg-white/80 p-2.5 sm:p-3"><dt className="tabular text-[15px] font-bold leading-snug text-forest-900 sm:text-lg">{k}</dt><dd className="mt-0.5 text-[10.5px] leading-snug text-stone-500 sm:text-[11px]">{val}</dd></div>))}
+            <dl className="mt-9 hidden max-w-md grid-cols-3 gap-4 border-t border-line pt-5 sm:grid">
+              {[["3 trays", "One batch per tray"], ["4 criteria", "Per quality check"], ["1–5 rating", "From evaluators"]].map(([k, val]) => (
+                <div key={k}><dt className="tabular text-lg font-bold text-forest-900">{k}</dt><dd className="mt-0.5 text-xs text-stone-600">{val}</dd></div>
+              ))}
             </dl>
           </motion.div>
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, delay: 0.1 }} className="relative mx-auto w-full max-w-[560px]">

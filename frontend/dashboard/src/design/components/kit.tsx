@@ -297,7 +297,7 @@ export function Metric({ label, value, unit, icon: Icon, tone = "green", hint, f
         <p className="flex items-center gap-1 text-xs font-semibold leading-snug text-stone-500">{label}{info && <InfoTip>{info}</InfoTip>}</p>
         {Icon && <ToneIcon icon={Icon} tone={tone} size="sm" />}
       </div>
-      <p className="ss-metric tabular mt-1 text-[22px] font-bold leading-tight tracking-tight text-forest-900 sm:text-[26px]">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
+      <p className="ss-metric tabular mt-1 text-[26px] font-bold leading-tight tracking-tight text-forest-900">{value}{unit && <span className="ml-1 text-sm font-semibold text-stone-500">{unit}</span>}</p>
       {hint && <div className="mt-0.5 text-[11px] leading-snug text-stone-500">{hint}</div>}
       {footer && <div className="mt-3 border-t border-line pt-2.5 text-[11px] text-stone-500">{footer}</div>}
     </Card>
@@ -679,7 +679,7 @@ function labelCells(rows: ReactNode, head: ReactNode[]): ReactNode {
 
 export function Table({ head, children, minWidth = 640, className }: { head: ReactNode[]; children: ReactNode; minWidth?: number; className?: string }) {
   return (
-    <div className={cn("ss-records overflow-x-auto overscroll-x-contain [-webkit-overflow-scrolling:touch]", className)} role="region" aria-label={head.filter(Boolean).join(", ")} tabIndex={0}>
+    <div className={cn("ss-records overflow-x-auto", className)} role="region" aria-label={head.filter(Boolean).join(", ")} tabIndex={0}>
       <table className="w-full text-left text-xs" style={{ minWidth }}>
         <thead className="bg-canvas/70 text-[10px] uppercase tracking-[0.08em] text-stone-500">
           <tr>{head.map((h, i) => <th key={i} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">{h}</th>)}</tr>
@@ -737,7 +737,7 @@ export function Modal({ open, onClose, title, description, icon: Icon, iconTone 
               <button data-close type="button" onClick={onClose} aria-label="Close dialog" className="-mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-2 sm:px-6">{children}</div>
-            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">{footer}</div>}
+            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-canvas/50 px-5 py-3.5 sm:px-6">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -761,8 +761,8 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
               </div>
               <button data-close onClick={onClose} aria-label="Close panel" className="grid h-11 w-11 place-items-center rounded-full text-stone-500 hover:bg-stone-100 sm:h-9 sm:w-9"><X className="h-5 w-5" /></button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{hero}<div className="px-5 py-5">{children}</div></div>
-            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-3.5">{footer}</div>}
+            <div className="min-h-0 flex-1 overflow-y-auto">{hero}<div className="px-5 py-5">{children}</div></div>
+            {footer && <div className="ss-dialog-actions flex flex-wrap justify-end gap-2 border-t border-line bg-white px-5 py-3.5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -787,7 +787,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" className="ss-toasts pointer-events-none fixed inset-x-3 bottom-20 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-5 sm:w-96 lg:bottom-5">
+      <div aria-live="polite" className="ss-toasts pointer-events-none fixed inset-x-3 bottom-3 z-[90] flex flex-col items-end gap-2 sm:inset-x-auto sm:bottom-5 sm:right-5 sm:w-96">
         <AnimatePresence>
           {items.map((t) => {
             const I = icon[t.tone];

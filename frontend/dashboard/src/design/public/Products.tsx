@@ -104,7 +104,7 @@ export function ProductsPage() {
 
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
         <div className="grid grid-cols-2 items-center gap-2 sm:gap-3 lg:grid-cols-[1fr_11rem_13rem] xl:flex xl:flex-wrap">
-          <SearchInput value={q} onChange={setQ} placeholder="Search grower, city, or pickup" className="col-span-2 min-w-0 lg:col-span-1 xl:flex-1"/>
+          <SearchInput value={q} onChange={setQ} placeholder="Search grower, city or pickup point…" className="col-span-2 min-w-0 lg:col-span-1 xl:flex-1"/>
           <Select aria-label="City" value={city} onChange={(e) => setCity(e.target.value)} className="h-10 rounded-full min-w-0 pl-3 pr-2 xl:w-44">{cities.map((c) => <option key={c} value={c}>{c === "All" ? "All cities" : c}</option>)}</Select>
           <Chips className="order-last col-span-2 justify-between gap-1 [&_button]:px-2 sm:justify-start sm:[&_button]:px-3 lg:col-span-3 xl:order-none" value={avail} onChange={setAvail} options={[{ id: "all", label: "All" }, { id: "available", label: "In stock" }, { id: "limited", label: "Limited" }, { id: "sold_out", label: "Sold out" }]}/>
           <Select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="h-10 rounded-full min-w-0 pl-3 pr-2 xl:ml-auto xl:w-48"><option value="rating">Best rated first</option><option value="price">Lowest price first</option><option value="harvest">Harvesting soonest</option></Select>

@@ -227,17 +227,17 @@ function Shell({ children }: {
         };
     }, [drawer]);
     useEffect(() => { setDrawer(false); }, [page]);
-    return (<div className="min-h-dvh bg-canvas text-forest-900">
-      <AnimatePresence>{drawer && <motion.button aria-hidden="true" tabIndex={-1} className="fixed inset-0 z-40 bg-forest-950/50 backdrop-blur-[2px] lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
-      <aside ref={sidebar} id="workspace-menu" className={cn("ss-sidebar fixed inset-y-0 left-0 z-50 w-[272px] max-w-[85vw] flex-col pb-[env(safe-area-inset-bottom)] ss-grain text-forest-100 lg:flex", role === "admin" ? "bg-[#081B14]" : "bg-forest-900", drawer ? "flex" : "hidden")} aria-label="Workspace navigation">
+    return (<div className="min-h-screen bg-canvas text-forest-900">
+      <AnimatePresence>{drawer && <motion.button aria-hidden="true" tabIndex={-1} className="fixed inset-0 z-40 bg-forest-950/50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setDrawer(false)}/>}</AnimatePresence>
+      <aside ref={sidebar} id="workspace-menu" className={cn("ss-sidebar fixed inset-y-0 left-0 z-50 w-[272px] flex-col bg-forest-900 ss-grain text-forest-100 lg:flex", drawer ? "flex" : "hidden")} aria-label="Workspace navigation">
         <SidebarNav onClose={() => setDrawer(false)}/>
       </aside>
 
       <div inert={drawer} className="lg:pl-[272px]">
-        <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/85 backdrop-blur-md">
+          <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center gap-3 px-3 sm:px-6 lg:px-8">
             <button ref={menuToggle} type="button" aria-label="Open navigation" aria-controls="workspace-menu" aria-expanded={drawer} onClick={() => setDrawer(true)} className="grid size-11 shrink-0 place-items-center rounded-full text-forest-900 hover:bg-forest-900/5 lg:hidden"><Menu className="size-5"/></button>
-            <div className="min-w-0 flex-1 sm:flex-initial">
+            <div className="min-w-0">
               <p className="truncate text-sm font-bold text-forest-900 sm:hidden">{pageLabel(role, page)}</p>
               <p className="hidden items-center gap-1 truncate text-[11px] font-semibold text-stone-500 sm:flex">
                 {WORKSPACE_NAME[role]}<ChevronRight className="h-3 w-3 shrink-0"/>

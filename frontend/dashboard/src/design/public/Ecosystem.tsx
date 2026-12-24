@@ -82,16 +82,16 @@ export function Ecosystem({ initial = "operator", you, showCta = true, className
         <p className="absolute bottom-3 left-4 text-[11px] text-stone-500">Tap a role to follow its connections</p>
       </div>
 
-      {/* Compact chain (phones) — wrap cleanly so no role pill gets sliced off */}
-      <div className="flex min-w-0 flex-wrap gap-2 md:hidden">
-        {ORDER.map((k) => (<button key={k} onClick={() => setSel(k)} aria-pressed={sel === k} className={cn("flex min-w-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 text-xs font-semibold transition sm:text-sm", sel === k ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-forest-900")}>
-            <span className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-full text-white sm:h-7 sm:w-7", ECO[k].color)}>{(() => { const I = ECO[k].icon; return <I className="h-3.5 w-3.5"/>; })()}</span>{ECO[k].title}
+      {/* Compact chain (phones) */}
+      <div className="grid min-w-0 grid-cols-2 gap-2 [&>button]:min-w-0 [&>button]:text-xs [&>button:last-child]:col-span-2 [&>button:last-child]:justify-center sm:flex sm:flex-wrap md:hidden">
+        {ORDER.map((k) => (<button key={k} onClick={() => setSel(k)} aria-pressed={sel === k} className={cn("flex shrink-0 items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 text-sm font-semibold transition", sel === k ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-forest-900")}>
+            <span className={cn("grid h-7 w-7 place-items-center rounded-full text-white", ECO[k].color)}>{(() => { const I = ECO[k].icon; return <I className="h-3.5 w-3.5"/>; })()}</span>{ECO[k].title}
           </button>))}
       </div>
 
       {/* Detail panel */}
       <AnimatePresence mode="wait">
-        <motion.div key={sel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-w-0 flex-col rounded-[28px] bg-forest-900 p-5 text-white ss-grain sm:p-6">
+        <motion.div key={sel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-w-0 flex-col rounded-[28px] bg-forest-900 p-4 text-white ss-grain sm:p-6">
           <div className="flex items-center gap-3">
             <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-white", n.color)}><n.icon className="h-6 w-6"/></span>
             <div className="min-w-0">
