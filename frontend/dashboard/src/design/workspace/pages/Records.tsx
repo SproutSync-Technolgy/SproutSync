@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { Ban, Bell, ClipboardCheck, Download, Droplets, FileBarChart, FlaskConical, History, Info, Layers, LifeBuoy, Scale, ScrollText, Sprout, Wifi, Wrench, type LucideIcon } from "lucide-react";
 import { STAGE_META, batchProgress, fmtDateTime, fmtTime, toCSV, downloadFile, type LogEvent } from "../../lib/core";
+import { matchesStructuredQuery, usePersistedState, useUrlTableState } from "../../lib/query";
 import { batchWater, chamberFor, dailyWater, profileById, scopeBatches, useStore, userById } from "../../lib/store";
 import { LIVE_CHAMBER } from "../../lib/telemetry";
-import { Badge, Button, Callout, Card, CardHeader, Chips, Disclosure, EmptyState, Metric, PageHeader, Pagination, SearchInput, SectionTitle, Segmented, Select, Table, Tabs, ToneIcon, cn, useToast, type Tone } from "../../components/kit";
+import { Badge, Button, Callout, Card, CardHeader, Chips, DataToolbar, Disclosure, EmptyState, Metric, PageHeader, SearchInput, SectionTitle, Segmented, Select, Table, TablePaginationBar, Tabs, ToneIcon, cn, useToast, type TableDensity, type Tone } from "../../components/kit";
 import { WaterChart } from "../../components/charts";
 import { EvaluatorTrendStrip, GrowerTrendStrip, PlatformTrendStrip } from "../../components/trends";
 import { useWorkspace } from "../Workspace";
 const META = (scope: string, period: string) => ["SproutSync export · RECORDED DATA", `Scope: ${scope} · period: ${period}`, "Timezone: Asia/Manila · units: L, kg, °C, %RH", `Generated ${new Date().toISOString()}`];
 /* ---------------- Reports ---------------- */
-export function ReportsPage() {
+export function ReportsPage({ embedded = false }: { embedded?: boolean }) {
     const { role, guide, go } = useWorkspace();
     const { db, me } = useStore();
     const toast = useToast();
@@ -47,7 +48,14 @@ export function ReportsPage() {
     ];
     const reports = allReports.filter((r) => r.perm);
     return (<div className="space-y-6">
-      <PageHeader title="Reports" guide={guide} description={`Simple summaries you can download as spreadsheets. Showing ${role === "operator" ? "your own records" : role === "evaluator" ? "records you're allowed to see" : "every chamber"} — recorded workspace data.`} actions={<><Segmented value={days} onChange={setDays} items={[{ id: "7", label: "7 days" }, { id: "14", label: "14 days" }, { id: "30", label: "30 days" }]}/><Select aria-label="Tray" value={tray} onChange={(e) => setTray(e.target.value)} className="h-9 w-32 rounded-full text-xs"><option value="all">All trays</option><option value="1">Tray 1</option><option value="2">Tray 2</option><option value="3">Tray 3</option></Select></>}/>
+      {!embedded ? (
+        <PageHeader title="Reports" guide={guide} description={`Simple summaries you can download as spreadsheets. Showing ${role === "operator" ? "your own records" : role === "evaluator" ? "records you're allowed to see" : "every chamber"} — recorded workspace data.`} actions={<><Segmented value={days} onChange={setDays} items={[{ id: "7", label: "7 days" }, { id: "14", label: "14 days" }, { id: "30", label: "30 days" }]}/><Select aria-label="Tray" value={tray} onChange={(e) => setTray(e.target.value)} className="h-9 w-32 rounded-full text-xs"><option value="all">All trays</option><option value="1">Tray 1</option><option value="2">Tray 2</option><option value="3">Tray 3</option></Select></>}/>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Segmented value={days} onChange={setDays} items={[{ id: "7", label: "7 days" }, { id: "14", label: "14 days" }, { id: "30", label: "30 days" }]}/>
+          <Select aria-label="Tray" value={tray} onChange={(e) => setTray(e.target.value)} className="h-9 w-32 rounded-full text-xs"><option value="all">All trays</option><option value="1">Tray 1</option><option value="2">Tray 2</option><option value="3">Tray 3</option></Select>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
         <Metric label="Batches" value={batches.length} icon={Layers} hint={`In the ${period}`}/>
         <Metric label="Good sprouts" value={kg.toFixed(1)} unit="kg" icon={Scale} hint={`${harvested.length} harvest${harvested.length === 1 ? "" : "s"}`}/>
@@ -79,11 +87,17 @@ const CRITERIA = [
     { c: "Keeps records when offline", plain: "Nothing is lost if the internet drops.", m: "Disconnect + reconnect queue check", r: "Queue recovers; no command replay", ref: "Reconnected · queued records synchronised" },
     { c: "Each role only sees its pages", plain: "Nobody can open pages outside their role.", m: "Direct route and action attempts per role", r: "Unauthorized pages and actions denied", ref: "Access-restricted screen" },
 ];
-export function EvidencePage() {
+export function EvidencePage({ embedded = false }: { embedded?: boolean }) {
     const { role, guide } = useWorkspace();
     const toast = useToast();
     return (<div className="space-y-6">
-      <PageHeader title={role === "evaluator" ? "Test checklist" : "Acceptance evidence"} guide={guide} description="Use this checklist during chamber tests. Review recorded results separately." actions={<Button variant="outline" icon={Download} onClick={() => { downloadFile("acceptance-evidence.csv", toCSV([["Criterion", "Planned method", "Acceptance rule", "Execution date", "Result"], ...CRITERIA.map((x) => [x.c, x.m, x.r, "", "Not yet tested"])], META("acceptance register", "n/a"))); toast({ title: "Checklist downloaded" }); }}>Download checklist</Button>}/>
+      {!embedded ? (
+        <PageHeader title={role === "evaluator" ? "Test checklist" : "Acceptance evidence"} guide={guide} description="Use this checklist during chamber tests. Review recorded results separately." actions={<Button variant="outline" icon={Download} onClick={() => { downloadFile("acceptance-evidence.csv", toCSV([["Criterion", "Planned method", "Acceptance rule", "Execution date", "Result"], ...CRITERIA.map((x) => [x.c, x.m, x.r, "", "Not yet tested"])], META("acceptance register", "n/a"))); toast({ title: "Checklist downloaded" }); }}>Download checklist</Button>}/>
+      ) : (
+        <div className="flex justify-end">
+          <Button variant="outline" size="sm" icon={Download} onClick={() => { downloadFile("acceptance-evidence.csv", toCSV([["Criterion", "Planned method", "Acceptance rule", "Execution date", "Result"], ...CRITERIA.map((x) => [x.c, x.m, x.r, "", "Not yet tested"])], META("acceptance register", "n/a"))); toast({ title: "Checklist downloaded" }); }}>Download checklist</Button>
+        </div>
+      )}
       <Callout tone="blue" icon={Info} title="View only">The project's test team adds results after real trials, with dates and evidence.</Callout>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {CRITERIA.map((x, i) => (<Card key={x.c}>
@@ -188,30 +202,51 @@ function LogTable({ logs, title }: {
     title: string;
 }) {
     const toast = useToast();
-    const [q, setQ] = useState("");
+    const table = useUrlTableState({ defaultLimit: 25, paramPrefix: "log" });
     const [out, setOut] = useState<"all" | LogEvent["outcome"]>("all");
-    const [page, setPage] = useState(1);
-    const list = logs.filter((l) => out === "all" || l.outcome === out).filter((l) => `${l.actor} ${l.action} ${l.target ?? ""} ${l.id}`.toLowerCase().includes(q.toLowerCase()));
-    return (<Card className="p-0">
-      <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-        <Chips value={out} onChange={(x) => { setOut(x); setPage(1); }} options={[{ id: "all", label: "All" }, { id: "ok", label: "OK" }, { id: "blocked", label: "Blocked" }, { id: "failed", label: "Failed" }, { id: "info", label: "Info" }]}/>
-        <div className="flex gap-2"><SearchInput value={q} onChange={(x) => { setQ(x); setPage(1); }} placeholder="Search events" className="sm:w-64"/><Button variant="outline" size="sm" icon={Download} className="h-10" onClick={() => { downloadFile(`${title.toLowerCase().replace(/\s+/g, "-")}.csv`, toCSV([["Event", "Time", "Actor", "Role", "Action", "Target", "Outcome", "Chamber"], ...list.map((l) => [l.id, l.at, l.actor, l.role, l.action, l.target ?? "", l.outcome, l.chamberId ?? ""])], META(title, "all time"))); toast({ title: `${title} exported` }); }}>CSV</Button></div>
-      </div>
-      {list.length ? <>
-        <Table head={["Time", "Actor", "Action", "Target", "Outcome"]} minWidth={820}>
-          {list.slice((page - 1) * 12, page * 12).map((l) => <tr key={l.id} className="hover:bg-canvas/60"><td className="whitespace-nowrap px-4 py-2.5">{fmtDateTime(l.at)}</td><td className="px-4 py-2.5"><span className="font-semibold text-forest-900">{l.actor}</span>{l.role && <span className="block text-[10px] text-stone-500">{l.role}</span>}</td><td className="px-4 py-2.5">{formatAuditCell(l.action)}</td><td className="px-4 py-2.5 font-mono text-[11px]">{l.target ?? "—"}</td><td className="px-4 py-2.5"><Badge tone={l.outcome === "ok" ? "green" : l.outcome === "blocked" ? "red" : l.outcome === "failed" ? "amber" : "blue"}>{l.outcome}</Badge></td></tr>)}
+    const [density, setDensity] = usePersistedState<TableDensity>("sproutsync:table-density", "comfortable");
+    const list = logs
+        .filter((l) => out === "all" || l.outcome === out)
+        .filter((l) =>
+            matchesStructuredQuery(table.parsed, {
+                text: `${l.actor} ${l.action} ${formatAuditCell(l.action)} ${l.target ?? ""} ${l.id} ${l.role}`,
+                fields: { outcome: l.outcome, actor: l.actor, action: l.action, role: l.role },
+                date: l.at,
+            }),
+        );
+    const paged = list.slice((table.page - 1) * table.limit, table.page * table.limit);
+    return (<Card className="overflow-hidden p-0">
+      <DataToolbar
+        q={table.q}
+        onQChange={table.setQ}
+        placeholder="Search events or type actor:, action:, outcome:blocked"
+        syntaxHint="Try outcome:blocked, actor:aaron, or after:2026-12-01"
+        onAddToken={table.addToken}
+        onRemoveToken={table.removeToken}
+        onClearAll={table.clearQuery}
+        density={density}
+        onDensityChange={setDensity}
+        filterGroups={[
+          { key: "outcome", label: "Outcome", options: [{ value: "ok", label: "OK" }, { value: "blocked", label: "Blocked" }, { value: "failed", label: "Failed" }, { value: "info", label: "Info" }] },
+        ]}
+        left={<Chips value={out} onChange={(x) => { setOut(x); table.setPage(1); }} options={[{ id: "all", label: "All" }, { id: "ok", label: "OK" }, { id: "blocked", label: "Blocked" }, { id: "failed", label: "Failed" }, { id: "info", label: "Info" }]}/>}
+        right={<Button variant="outline" size="sm" icon={Download} className="h-10" onClick={() => { downloadFile(`${title.toLowerCase().replace(/\s+/g, "-")}.csv`, toCSV([["Event", "Time", "Actor", "Role", "Action", "Target", "Outcome", "Chamber"], ...list.map((l) => [l.id, l.at, l.actor, l.role, l.action, l.target ?? "", l.outcome, l.chamberId ?? ""])], META(title, "all time"))); toast({ title: `${title} exported (${list.length} rows)` }); }}>CSV</Button>}
+      />
+      {paged.length ? <>
+        <Table head={["Time", "Actor", "Action", "Target", "Outcome"]} minWidth={820} dense={density === "compact"} stickyHeader>
+          {paged.map((l) => <tr key={l.id} className="hover:bg-canvas/60"><td className="whitespace-nowrap px-4 py-2.5">{fmtDateTime(l.at)}</td><td className="px-4 py-2.5"><span className="font-semibold text-forest-900">{l.actor}</span>{l.role && <span className="block text-[10px] text-stone-500">{l.role}</span>}</td><td className="px-4 py-2.5">{formatAuditCell(l.action)}</td><td className="px-4 py-2.5 font-mono text-[11px]">{l.target ?? "—"}</td><td className="px-4 py-2.5"><Badge tone={l.outcome === "ok" ? "green" : l.outcome === "blocked" ? "red" : l.outcome === "failed" ? "amber" : "blue"}>{l.outcome}</Badge></td></tr>)}
         </Table>
-        <Pagination page={page} pages={Math.ceil(list.length / 12)} onChange={setPage}/>
+        <TablePaginationBar page={table.page} limit={table.limit} total={list.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 25, 50, 100]} noun="events"/>
       </> : <EmptyState compact icon={ScrollText} title="No matching events"/>}
     </Card>);
 }
-export function AuditPage() {
+export function AuditPage({ embedded = false }: { embedded?: boolean }) {
     const { guide, go } = useWorkspace();
     const { db } = useStore();
     const [tab, setTab] = useState<"audit" | "operational">("audit");
     const openTickets = db.tickets.filter((t) => t.status === "open").length;
     return (<div className="space-y-6">
-      <PageHeader title="Audit trail" guide={guide} description="Administrative actions and operational events from every chamber — kept separate and never editable. Support requests and appeals are answered in the Support inbox." actions={<Button variant="outline" icon={LifeBuoy} onClick={() => go("support")}>Support inbox{openTickets ? ` (${openTickets})` : ""}</Button>}/>
+      {!embedded && <PageHeader title="Audit trail" guide={guide} description="Administrative actions and operational events from every chamber — kept separate and never editable. Support requests and appeals are answered in the Support inbox." actions={<Button variant="outline" icon={LifeBuoy} onClick={() => go("support")}>Support inbox{openTickets ? ` (${openTickets})` : ""}</Button>}/>}
       <Tabs value={tab} onChange={setTab} items={[{ id: "audit", label: "Admin actions", count: db.logs.filter((l) => l.kind === "audit").length, icon: History }, { id: "operational", label: "Chamber events", count: db.logs.filter((l) => l.kind === "operational").length, icon: ScrollText }]}/>
       {tab === "audit" && <LogTable logs={db.logs.filter((l) => l.kind === "audit")} title="Administrative audit"/>}
       {tab === "operational" && <LogTable logs={db.logs.filter((l) => l.kind === "operational")} title="Operational logs"/>}

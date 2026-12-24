@@ -107,6 +107,8 @@ export function AdminSignInPage() {
       });
       if (mfaErr) throw mfaErr;
       await supabase.auth.refreshSession().catch(() => null);
+      setFactorId('');
+      setOtp('');
       refresh();
       navigate('/admin/overview');
     } catch (failure) {
@@ -206,7 +208,17 @@ export function AdminSignInPage() {
                 error={touched ? errors.email : ''}
               />
             </Field>
-            <Field htmlFor="admin-password" label="Password" error={touched ? errors.password : ''}>
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label htmlFor="admin-password" className="text-xs font-semibold text-forest-900">Password</label>
+                <button
+                  type="button"
+                  onClick={() => navigate('/forgot')}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <PasswordInput
                 id="admin-password"
                 autoComplete="current-password"
@@ -214,7 +226,8 @@ export function AdminSignInPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 error={touched ? errors.password : ''}
               />
-            </Field>
+              {touched && errors.password && <p className="mt-1 text-xs font-medium text-red-600">{errors.password}</p>}
+            </div>
           </>
         )}
 
@@ -322,6 +335,114 @@ export function AdminAcceptInvitePage() {
           Save password &amp; continue to 2FA
         </Button>
       </form>
+    </AdminAuthShell>
+  );
+}
+
+export function AdminForgotPasswordPage({ recovery = false }: { recovery?: boolean }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError('');
+    if (!recovery) {
+      const emailErr = v.email(email);
+      if (emailErr) return setError(emailErr);
+    } else {
+      const passErr = v.password(password);
+      if (passErr) return setError(passErr);
+      if (password !== confirm) return setError('The passwords do not match.');
+    }
+    setBusy(true);
+    try {
+      const { error: failure } = recovery
+        ? await supabase.auth.updateUser({ password, data: { password_set: true } })
+        : await supabase.auth.resetPasswordForEmail(email.trim(), {
+            redirectTo: `${location.origin}/reset-password`,
+          });
+      if (failure) throw failure;
+      setSent(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not process password recovery.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AdminAuthShell
+      title={sent ? (recovery ? 'Password updated' : 'Check your email') : recovery ? 'Choose a new password' : 'Reset admin password'}
+      subtitle={
+        sent
+          ? recovery
+            ? 'Your new administrator password is active. Sign in with your authenticator code to open the console.'
+            : 'If this email belongs to an administrator, a recovery link is on its way.'
+          : recovery
+            ? 'Set a strong password for your SproutSync administrator account.'
+            : 'Enter your administrator email and we will send a secure password reset link.'
+      }
+      footer={
+        <p className="text-center text-xs text-stone-500">
+          <button type="button" onClick={() => navigate('/')} className="font-semibold text-emerald-700 hover:underline">
+            Back to administrator sign in
+          </button>
+        </p>
+      }
+    >
+      {!sent ? (
+        <form onSubmit={submit} noValidate className="space-y-4">
+          {recovery ? (
+            <>
+              <Field label="New administrator password" htmlFor="admin-reset-pass">
+                <PasswordInput
+                  id="admin-reset-pass"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+                <StrengthMeter value={password} />
+              </Field>
+              <Field label="Confirm password" htmlFor="admin-reset-confirm">
+                <PasswordInput
+                  id="admin-reset-confirm"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  autoComplete="new-password"
+                />
+              </Field>
+            </>
+          ) : (
+            <Field label="Administrator email" htmlFor="admin-forgot-email">
+              <Input
+                id="admin-forgot-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@sproutsync.ph"
+                required
+              />
+            </Field>
+          )}
+          {error && (
+            <Callout tone="red">
+              <span role="alert">{error}</span>
+            </Callout>
+          )}
+          <Button type="submit" block loading={busy} icon={KeyRound} className="h-12">
+            {recovery ? 'Save new password' : 'Send reset link'}
+          </Button>
+        </form>
+      ) : (
+        <Button block onClick={() => navigate('/')} className="h-12">
+          Continue to sign in
+        </Button>
+      )}
     </AdminAuthShell>
   );
 }

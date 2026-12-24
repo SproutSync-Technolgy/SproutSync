@@ -14,7 +14,7 @@ import { HarvestModal, ReplyBox, SanitationModal, StageBadge, StartBatchModal, T
 import { EvaluationScores } from "./Quality";
 /* ---------------- Batches / My trays ---------------- */
 type BTab = "active" | "ready" | "harvested" | "closed" | "cancelled" | "all";
-export function BatchesPage() {
+export function BatchesPage({ embedded = false }: { embedded?: boolean }) {
     const { role, guide, go } = useWorkspace();
     const { db, me } = useStore();
     const toast = useToast();
@@ -48,7 +48,7 @@ export function BatchesPage() {
         toast({ title: "Spreadsheet downloaded", description: `${list.length} batches.` });
     };
     return (<div className="space-y-6">
-      <PageHeader title={operator ? "My trays" : role === "evaluator" ? "Batches" : "Batches"} guide={guide} description={operator ? "Your chamber has 3 trays. Each tray grows one batch at a time — start it, monitor it, harvest it, then clean the tray." : "Every batch from every grower, with its harvest and quality check. View only."} actions={can(role, "batch.run") && <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button>}/>
+      {!embedded && <PageHeader title={operator ? "My trays" : role === "evaluator" ? "Batches" : "Batches"} guide={guide} description={operator ? "Your chamber has 3 trays. Each tray grows one batch at a time — start it, monitor it, harvest it, then clean the tray." : "Every batch from every grower, with its harvest and quality check. View only."} actions={can(role, "batch.run") && <Button icon={Play} onClick={() => setStart({})}>Start a batch</Button>}/>}
       {operator && <TrayStrip chamberId={chamberFor(db, me?.id)?.id} onOpen={open} onStart={(tray) => setStart({ tray })} onSanitize={setSanit} onHarvest={setHarvest}/>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Metric label="Good sprouts harvested" value={totalKg.toFixed(1)} unit="kg" icon={Scale} hint={`From ${harvested.length} batch${harvested.length === 1 ? "" : "es"}`}/>

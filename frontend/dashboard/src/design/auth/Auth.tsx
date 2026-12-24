@@ -6,7 +6,7 @@ import { useStore } from "../lib/store";
 import { navigate, useCountdown, useSearchParam } from "../lib/hooks";
 import { v, type Role, type StaffRole } from "../lib/core";
 import { DEFAULT_CITY, DEFAULT_PROVINCE, citiesForProvince, enabledProvinces, isSinglePilotLocation } from "../lib/phLocations";
-import { Badge, Button, Callout, Field, GoogleIcon, Input, OtpInput, PasswordInput, Select, Stepper } from "../components/kit";
+import { Badge, Button, Callout, Field, GoogleIcon, Input, OtpInput, PasswordInput, Select } from "../components/kit";
 import { AuthLayout, JoinAside, RolePicker, SignInAside, StrengthMeter } from "./Layout";
 
 type RegistrationChallenge = {
@@ -307,13 +307,6 @@ export function RegisterPage() {
   }
 
   const isGrower = role === "operator";
-  const steps = googleOnboarding
-    ? isGrower
-      ? ["Google & password", "Details & mobile", "Verify SMS OTP"]
-      : ["Google & password", "Details & ID"]
-    : isGrower
-      ? ["Email & password", "Details & mobile", "Verify SMS OTP"]
-      : ["Email & password", "Details & ID", "Verify email OTP"];
 
   const step1Errors = {
     name: v.minLen(f.name, 3, "Full name"),
@@ -580,15 +573,12 @@ export function RegisterPage() {
         : `Enter the 6-digit code sent to ${challenge.masked_target}.`
       : googleOnboarding
         ? "Your Google email is connected. Create your SproutSync password and enter your role details to finish registering."
-        : isGrower
-          ? "Email & password, farm details, then a quick SMS code to verify your mobile."
-          : "Email & password, accreditation details, then a quick email verification code.";
+        : "";
 
   return (
     <AuthLayout aside={<JoinAside role={role} />} wide>
       <h1 className="font-display text-[34px] font-semibold tracking-tight text-forest-900">{heading}</h1>
-      <p className="mt-1 text-sm text-stone-500">{subtitle}</p>
-      <div className="mt-6"><Stepper steps={steps} current={verified ? steps.length : step} /></div>
+      {subtitle && <p className="mt-1 text-sm text-stone-500">{subtitle}</p>}
 
       {!verified && (
         <form onSubmit={submitRegistration} noValidate className="mt-6 space-y-4">
@@ -801,6 +791,10 @@ export function ForgotPage({ recovery = false }: { recovery?: boolean }) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    if (!recovery) {
+      const emailErr = v.email(email);
+      if (emailErr) return setError(emailErr);
+    }
     if (recovery && (v.password(password) || password !== confirm)) {
       return setError(v.password(password) || "Passwords do not match.");
     }
@@ -831,6 +825,7 @@ export function ForgotPage({ recovery = false }: { recovery?: boolean }) {
             <>
               <Field label="New password" htmlFor="reset-pass">
                 <PasswordInput id="reset-pass" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+                <StrengthMeter value={password} />
               </Field>
               <Field label="Confirm password" htmlFor="reset-confirm">
                 <PasswordInput id="reset-confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" />

@@ -254,7 +254,17 @@ function useStoreValue(adminMode = false) {
     } else {
       setAccountsLoading(false);setPrivateLoading(false);
     }
-    supabase.from("notification_preferences").select("alerts_enabled,harvest_enabled").eq("user_id", profile.id).maybeSingle().then(({ data }) => { if (data && !controller.signal.aborted) setPrefs({ inApp: data.alerts_enabled, harvest: data.harvest_enabled, email: false }); });
+    if (adminMode) {
+      try {
+        const stored = localStorage.getItem(`sproutsync:admin-prefs:${profile.id}`);
+        if (stored) {
+          const parsed = JSON.parse(stored) as Partial<typeof prefs>;
+          setPrefs({ inApp: parsed.inApp ?? true, harvest: parsed.harvest ?? true, email: false });
+        }
+      } catch { /* ignore storage errors */ }
+    } else {
+      supabase.from("notification_preferences").select("alerts_enabled,harvest_enabled").eq("user_id", profile.id).maybeSingle().then(({ data }) => { if (data && !controller.signal.aborted) setPrefs({ inApp: data.alerts_enabled, harvest: data.harvest_enabled, email: false }); });
+    }
     return () => {
       controller.abort(); window.clearInterval(poll);
       document.removeEventListener("visibilitychange",sync);
@@ -341,11 +351,25 @@ function useStoreValue(adminMode = false) {
           case "updateMe": {
             if (!p) throw new Error("Sign in to save your profile.");
             const patch = args[0];
-            if (patch.prefs) { if (patch.prefs.email) throw new Error("Email notifications are not configured. In-app alerts remain available."); const { error } = await supabase.from("notification_preferences").upsert({ user_id: p.id, alerts_enabled: patch.prefs.inApp, harvest_enabled: patch.prefs.harvest }); if (error) throw error; setPrefs(patch.prefs); }
-            else { const saved = await saveProfile({ first_name: p.first_name, last_name: p.last_name, organization: patch.organization ?? p.organization, phone: patch.phone ?? p.phone }); setProfile(saved); }
+            if (patch.prefs) {
+              if (patch.prefs.email) throw new Error("Email notifications are not configured. In-app alerts remain available.");
+              if (adminMode) {
+                try {
+                  localStorage.setItem(`sproutsync:admin-prefs:${p.id}`, JSON.stringify(patch.prefs));
+                } catch { /* ignore storage errors */ }
+                setPrefs(patch.prefs);
+              } else {
+                const { error } = await supabase.from("notification_preferences").upsert({ user_id: p.id, alerts_enabled: patch.prefs.inApp, harvest_enabled: patch.prefs.harvest });
+                if (error) throw error;
+                setPrefs(patch.prefs);
+              }
+            } else {
+              const saved = await saveProfile({ first_name: p.first_name, last_name: p.last_name, organization: patch.organization ?? p.organization, phone: patch.phone ?? p.phone });
+              setProfile(saved);
+            }
             break;
           }
-          case "changeEmail": { const { error } = await supabase.auth.updateUser({ email: args[0] }, { emailRedirectTo: `${location.origin}/workspace/profile` }); if (error) throw error; return { ok: true, message: "Check the confirmation link sent by Supabase. Your current email stays active until verification completes." }; }
+          case "changeEmail": { const { error } = await supabase.auth.updateUser({ email: args[0] }, { emailRedirectTo: `${location.origin}${adminMode ? "/admin/profile" : "/workspace/profile"}` }); if (error) throw error; return { ok: true, message: "Check the confirmation link sent by Supabase. Your current email stays active until verification completes." }; }
           case "setPassword": {
             if (!p) throw new Error("Sign in first.");
             const { data: updated, error } = await supabase.auth.updateUser({ password: args[0], data: { password_set: true } });
@@ -355,7 +379,16 @@ function useStoreValue(adminMode = false) {
             else if (updated.user) setSession((prev) => (prev ? { ...prev, user: updated.user } : prev));
             return { ok: true, message: "Password set. You can now sign in with either email & password or Google." };
           }
-          case "changePassword": { if (!p) throw new Error("Sign in first."); const check = await supabase.auth.signInWithPassword({ email: p.email, password: args[0] }); if (check.error) throw check.error; const { error } = await supabase.auth.updateUser({ password: args[1] }); if (error) throw error; return { ok: true, message: "Password updated." }; }
+          case "changePassword": {
+            if (!p) throw new Error("Sign in first.");
+            if (!adminMode) {
+              const check = await supabase.auth.signInWithPassword({ email: p.email, password: args[0] });
+              if (check.error) throw check.error;
+            }
+            const { error } = await supabase.auth.updateUser({ password: args[1], data: { password_set: true } });
+            if (error) throw error;
+            return { ok: true, message: "Password updated." };
+          }
           case "updateListing": {
             const f = args[0];
             await directoryRequest("save_store_listing", { listing: { store_name: f.storeName, city: f.city, pickup: f.pickup, hours: f.hours, price_per_kg: f.pricePerKg, min_order_kg: f.minOrderKg, availability: f.availability, next_harvest_at: f.nextHarvest ? new Date(f.nextHarvest).toISOString() : null, contact_phone: f.phone, contact_email: f.email, description: f.description, photo_key: f.photo, published: f.visible } }); break;

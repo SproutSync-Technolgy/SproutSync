@@ -1,9 +1,10 @@
 import { Children, Fragment, cloneElement, isValidElement, createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type RefObject, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import * as Popover from "@radix-ui/react-popover";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Eye, EyeOff, Info, Loader2, Search, X, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Eye, EyeOff, Filter, Info, ListFilter, Loader2, Rows3, Rows4, Search, X, XCircle, type LucideIcon } from "lucide-react";
 import { cn } from "./ui/utils";
 import { initials, type Level, type PageGuide, type PhotoKey } from "../lib/core";
+import { parseSearchQuery, type ParsedToken } from "../lib/query";
 import logoUrl from "../../assets/brand/logo.webp";
 import chamberUrl from "../../assets/brand/chamber.webp";
 import harvestImg from "../../assets/brand/sprouts-harvest-bowl.webp";
@@ -460,17 +461,171 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 /* ---------------- Tabs & chips ---------------- */
-export function Tabs<T extends string>({ items, value, onChange, className }: { items: { id: T; label: string; count?: number; icon?: LucideIcon }[]; value: T; onChange: (v: T) => void; className?: string }) {
-  return (
-    <div role="tablist" className={cn("max-w-full", className)}>
-      <div className="flex flex-wrap gap-1 rounded-2xl border border-line bg-white p-1 sm:inline-flex sm:rounded-full">
-        {items.map((t) => (
-          <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:rounded-full sm:px-3.5", value === t.id ? "bg-forest-900 text-white shadow-sm" : "text-stone-500 hover:bg-forest-900/[0.05] hover:text-forest-900")}>
-            {t.icon && <t.icon className="h-3.5 w-3.5" />}{t.label}
-            {t.count !== undefined && <span className={cn("rounded-full px-1.5 text-[10px] font-bold", value === t.id ? "bg-sprout-300 text-forest-900" : "bg-forest-900/[0.06] text-stone-500")}>{t.count}</span>}
-          </button>
-        ))}
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  className,
+  sticky = false,
+  ariaLabel = "Section navigation",
+}: {
+  items: { id: T; label: string; count?: number; icon?: LucideIcon }[];
+  value: T;
+  onChange: (v: T) => void;
+  className?: string;
+  sticky?: boolean;
+  ariaLabel?: string;
+}) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [overflow, setOverflow] = useState({ left: false, right: false });
+
+  const measure = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    setOverflow({
+      left: el.scrollLeft > 4,
+      right: maxScroll > 4 && el.scrollLeft < maxScroll - 4,
+    });
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [measure, items.length]);
+
+  useEffect(() => {
+    const idx = items.findIndex((t) => t.id === value);
+    const btn = idx >= 0 ? tabRefs.current[idx] : null;
+    const scroller = scrollerRef.current;
+    if (!btn || !scroller) return;
+    const targetLeft = btn.offsetLeft - (scroller.clientWidth - btn.clientWidth) / 2;
+    scroller.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+  }, [value, items]);
+
+  const scrollByDir = (dir: -1 | 1) => {
+    scrollerRef.current?.scrollBy({ left: dir * 180, behavior: "smooth" });
+  };
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % items.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + items.length) % items.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = items.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      tabRefs.current[nextIdx]?.focus();
+      onChange(items[nextIdx].id);
+    }
+  };
+
+  const bar = (
+    <div className={cn("relative max-w-full", !sticky && className)}>
+      <div className="relative inline-flex max-w-full items-center rounded-2xl bg-forest-900/[0.07] p-1 ring-1 ring-inset ring-forest-900/12 sm:rounded-full">
+        {overflow.left && (
+          <div className="pointer-events-none absolute inset-y-1 left-1 z-10 flex items-center rounded-l-xl bg-gradient-to-r from-[#E6EBE7] via-[#E6EBE7]/90 to-transparent pr-5 sm:rounded-l-full">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Scroll tabs left"
+              onClick={() => scrollByDir(-1)}
+              className="pointer-events-auto ml-0.5 grid h-8 w-8 place-items-center rounded-full bg-white text-forest-900 shadow-sm ring-1 ring-forest-900/15 transition hover:bg-emerald-50"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <div
+          ref={scrollerRef}
+          role="tablist"
+          aria-label={ariaLabel}
+          onScroll={measure}
+          className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto scroll-smooth snap-x snap-proximity"
+        >
+          {items.map((t, idx) => {
+            const active = value === t.id;
+            return (
+              <button
+                key={t.id}
+                ref={(el) => { tabRefs.current[idx] = el; }}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onClick={() => onChange(t.id)}
+                onKeyDown={(e) => onTabKeyDown(e, idx)}
+                className={cn(
+                  "inline-flex min-h-[44px] shrink-0 snap-start items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 sm:min-h-[38px] sm:rounded-full sm:px-4",
+                  active
+                    ? "bg-forest-900 text-white shadow-[0_6px_14px_-6px_rgba(14,42,32,0.55)]"
+                    : "text-forest-800 hover:bg-white/80 hover:text-forest-950",
+                )}
+              >
+                {t.icon && (
+                  <t.icon
+                    aria-hidden="true"
+                    className={cn(
+                      "hidden h-3.5 w-3.5 shrink-0 sm:inline-block",
+                      active ? "text-sprout-300" : "text-forest-700/75",
+                    )}
+                  />
+                )}
+                <span>{t.label}</span>
+                {t.count !== undefined && (
+                  <span
+                    className={cn(
+                      "tabular rounded-full px-1.5 py-px text-[11px] font-bold leading-tight",
+                      active
+                        ? "bg-sprout-300 text-forest-900"
+                        : "bg-white/90 text-forest-800 ring-1 ring-inset ring-forest-900/12",
+                    )}
+                  >
+                    {t.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {overflow.right && (
+          <div className="pointer-events-none absolute inset-y-1 right-1 z-10 flex items-center rounded-r-xl bg-gradient-to-l from-[#E6EBE7] via-[#E6EBE7]/90 to-transparent pl-5 sm:rounded-r-full">
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Scroll tabs right"
+              onClick={() => scrollByDir(1)}
+              className="pointer-events-auto mr-0.5 grid h-8 w-8 place-items-center rounded-full bg-white text-forest-900 shadow-sm ring-1 ring-forest-900/15 transition hover:bg-emerald-50"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
       </div>
+    </div>
+  );
+
+  if (!sticky) return bar;
+
+  return (
+    <div
+      className={cn(
+        "-mx-4 border-y border-line/80 bg-canvas/95 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 md:sticky md:top-16 md:z-20 md:shadow-[0_6px_16px_-12px_rgba(14,42,32,0.18)] lg:-mx-8 lg:px-8",
+        className,
+      )}
+    >
+      {bar}
     </div>
   );
 }
@@ -487,9 +642,9 @@ export function Segmented<T extends string>({ items, value, onChange, className,
 
 export function Chips<T extends string>({ options, value, onChange, className }: { options: { id: T; label: string; count?: number }[]; value: T; onChange: (v: T) => void; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)}>
+    <div className={cn("no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0", className)}>
       {options.map((o) => (
-        <button key={o.id} onClick={() => onChange(o.id)} aria-pressed={value === o.id} className={cn("rounded-full border px-3 py-1.5 text-xs font-semibold transition", value === o.id ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-stone-600 hover:border-emerald-300")}>
+        <button key={o.id} onClick={() => onChange(o.id)} aria-pressed={value === o.id} className={cn("shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition", value === o.id ? "border-forest-900 bg-forest-900 text-white" : "border-line bg-white text-stone-600 hover:border-emerald-300")}>
           {o.label}{o.count !== undefined && <span className={cn("ml-1.5", value === o.id ? "text-sprout-300" : "text-stone-500")}>{o.count}</span>}
         </button>
       ))}
@@ -501,8 +656,8 @@ export function SearchInput({ value, onChange, placeholder = "Search…", classN
   return (
     <div className={cn("relative", className)}>
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
-      <input type="search" enterKeyHint="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-12 text-sm outline-none transition placeholder:text-stone-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
-      {value && <button onClick={() => onChange("")} aria-label="Clear search" className="absolute right-0.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100 hover:text-stone-700"><X className="h-3.5 w-3.5" /></button>}
+      <input type="search" enterKeyHint="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} autoFocus={autoFocus} className="h-10 w-full rounded-full border border-line bg-white pl-10 pr-10 text-sm outline-none transition placeholder:text-stone-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10" />
+      {value && <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="ss-compact-btn absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-stone-500 hover:bg-stone-100 hover:text-stone-700"><X className="h-3.5 w-3.5" /></button>}
     </div>
   );
 }
@@ -658,6 +813,18 @@ export function OtpInput({ value, onChange, onComplete, length = 6, error, autoF
 /* ---------------- Tables ---------------- */
 // Keep the same cells, actions and focus order when the table stacks on phones.
 // Permission groups use keyed fragments and a full-width heading row.
+function extractColumnLabel(header: ReactNode): ReactNode {
+  if (header === null || header === undefined || header === "" || typeof header === "boolean") return null;
+  if (typeof header === "string" || typeof header === "number") return header;
+  if (isValidElement<{ label?: string; type?: string }>(header)) {
+    // Skip interactive checkbox/input headers (e.g., Select All) in stacked mobile cards.
+    if (header.type === "input") return null;
+    // Extract plain text from SortableTh instead of cloning clickable sort buttons into every row.
+    if (typeof header.props.label === "string") return header.props.label;
+  }
+  return header;
+}
+
 function labelCells(rows: ReactNode, head: ReactNode[]): ReactNode {
   return Children.map(rows, row => {
     if (!isValidElement<{children?: ReactNode}>(row)) return row;
@@ -666,7 +833,7 @@ function labelCells(rows: ReactNode, head: ReactNode[]): ReactNode {
     let column = 0;
     const cells = Children.map(row.props.children, cell => {
       if (!isValidElement<{children?: ReactNode; colSpan?: number}>(cell) || cell.type !== 'td') return cell;
-      const label = head[column];
+      const label = extractColumnLabel(head[column]);
       column += cell.props.colSpan ?? 1;
       if (cell.props.colSpan || !label) return cell;
       return cloneElement(cell, {},
@@ -677,15 +844,413 @@ function labelCells(rows: ReactNode, head: ReactNode[]): ReactNode {
   });
 }
 
-export function Table({ head, children, minWidth = 640, className }: { head: ReactNode[]; children: ReactNode; minWidth?: number; className?: string }) {
+export function Table({
+  head,
+  children,
+  minWidth = 640,
+  className,
+  dense = false,
+  stickyHeader = false,
+}: {
+  head: ReactNode[];
+  children: ReactNode;
+  minWidth?: number;
+  className?: string;
+  dense?: boolean;
+  stickyHeader?: boolean;
+}) {
   return (
-    <div className={cn("ss-records overflow-x-auto", className)} role="region" aria-label={head.filter(Boolean).join(", ")} tabIndex={0}>
+    <div
+      className={cn(
+        "ss-records overflow-x-auto",
+        stickyHeader && "sm:max-h-[70vh] sm:overflow-y-auto",
+        dense && "[&_td]:py-1.5 [&_th]:py-2",
+        className,
+      )}
+      role="region"
+      aria-label={head.map((h) => extractColumnLabel(h)).filter((x) => typeof x === "string").join(", ") || "Data table"}
+      tabIndex={0}
+    >
       <table className="w-full text-left text-xs" style={{ minWidth }}>
-        <thead className="bg-canvas/70 text-[10px] uppercase tracking-[0.08em] text-stone-500">
+        <thead className={cn("bg-canvas/90 text-[10px] uppercase tracking-[0.08em] text-stone-500", stickyHeader && "sticky top-0 z-10 backdrop-blur-sm")}>
           <tr>{head.map((h, i) => <th key={i} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">{h}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-line text-stone-600">{labelCells(children, head)}</tbody>
       </table>
+    </div>
+  );
+}
+
+/* ---------------- Scalable Table Primitives (Phase 2) ---------------- */
+export type TableDensity = "comfortable" | "compact";
+
+export function SortableTh({
+  label,
+  field,
+  sort,
+  onToggle,
+}: {
+  label: string;
+  field: string;
+  sort: string;
+  onToggle: (field: string) => void;
+}) {
+  const [activeField, dir] = sort.split(":");
+  const active = activeField === field;
+  const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle(field)}
+      className={cn(
+        "inline-flex items-center gap-1 uppercase tracking-[0.08em] transition hover:text-forest-900",
+        active ? "font-bold text-forest-900" : "font-semibold text-stone-500",
+      )}
+    >
+      {label}
+      <Icon className={cn("h-3 w-3 shrink-0", active ? "text-emerald-700" : "text-stone-400")} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function DensityToggle({
+  value,
+  onChange,
+}: {
+  value: TableDensity;
+  onChange: (next: TableDensity) => void;
+}) {
+  return (
+    <div className="hidden h-10 items-center rounded-full border border-line bg-white p-1 sm:inline-flex" role="radiogroup" aria-label="Row density">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === "comfortable"}
+        title="Comfortable rows"
+        onClick={() => onChange("comfortable")}
+        className={cn("ss-compact-btn grid h-8 w-8 place-items-center rounded-full transition", value === "comfortable" ? "bg-forest-900 text-white" : "text-stone-500 hover:text-forest-900")}
+      >
+        <Rows3 className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={value === "compact"}
+        title="Compact rows"
+        onClick={() => onChange("compact")}
+        className={cn("ss-compact-btn grid h-8 w-8 place-items-center rounded-full transition", value === "compact" ? "bg-forest-900 text-white" : "text-stone-500 hover:text-forest-900")}
+      >
+        <Rows4 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+export interface FilterGroupDef {
+  key: string;
+  label: string;
+  options: { value: string; label: string }[];
+}
+
+export function FilterChipBar({
+  tokens,
+  onRemove,
+  onClearAll,
+}: {
+  tokens: ParsedToken[];
+  onRemove: (token: ParsedToken) => void;
+  onClearAll: () => void;
+}) {
+  if (!tokens.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pt-2.5">
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+        <Filter className="h-3 w-3" />Active filters:
+      </span>
+      {tokens.map((t, i) => (
+        <span
+          key={`${t.raw}-${i}`}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset",
+            t.negated
+              ? "bg-red-50 text-red-700 ring-red-600/15"
+              : "bg-emerald-50 text-emerald-800 ring-emerald-600/15",
+          )}
+        >
+          <span className="font-mono">{t.negated ? `-${t.key}` : t.key}:</span>
+          <span>{t.value}</span>
+          <button
+            type="button"
+            onClick={() => onRemove(t)}
+            aria-label={`Remove filter ${t.raw}`}
+            className="ss-compact-btn ml-0.5 grid h-4 w-4 place-items-center rounded-full hover:bg-black/10"
+          >
+            <X className="h-2.5 w-2.5" />
+          </button>
+        </span>
+      ))}
+      <button
+        type="button"
+        onClick={onClearAll}
+        className="ml-1 text-[11px] font-semibold text-stone-500 underline-offset-2 hover:text-forest-900 hover:underline"
+      >
+        Clear all
+      </button>
+    </div>
+  );
+}
+
+export function DataToolbar({
+  q,
+  onQChange,
+  placeholder = "Search or type filters (e.g. status:pending city:caloocan)",
+  syntaxHint,
+  filterGroups = [],
+  onAddToken,
+  onRemoveToken,
+  onClearAll,
+  left,
+  right,
+  density,
+  onDensityChange,
+  className,
+}: {
+  q: string;
+  onQChange: (next: string) => void;
+  placeholder?: string;
+  syntaxHint?: string;
+  filterGroups?: FilterGroupDef[];
+  onAddToken?: (key: string, value: string) => void;
+  onRemoveToken?: (token: ParsedToken) => void;
+  onClearAll?: () => void;
+  left?: ReactNode;
+  right?: ReactNode;
+  density?: TableDensity;
+  onDensityChange?: (next: TableDensity) => void;
+  className?: string;
+}) {
+  const parsed = parseSearchQuery(q);
+  const [filterOpen, setFilterOpen] = useState(false);
+
+  return (
+    <div className={cn("border-b border-line p-4", className)}>
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        {left && <div className="min-w-0 flex-1">{left}</div>}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-64 lg:w-72">
+            <SearchInput value={q} onChange={onQChange} placeholder={placeholder} className="w-full" />
+            {syntaxHint && (
+              <span className="pointer-events-none sr-only">{syntaxHint}</span>
+            )}
+          </div>
+          {filterGroups.length > 0 && onAddToken && (
+            <Popover.Root open={filterOpen} onOpenChange={setFilterOpen}>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-forest-800 transition hover:border-emerald-300 hover:bg-emerald-50/40"
+                >
+                  <ListFilter className="h-3.5 w-3.5 text-emerald-700" />
+                  Add filter
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="end"
+                  sideOffset={8}
+                  className="z-[70] w-72 rounded-2xl border border-line bg-white p-3 shadow-2xl"
+                >
+                  <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                    {filterGroups.map((grp) => (
+                      <div key={grp.key}>
+                        <p className="mb-1.5 text-[11px] font-bold text-stone-500">{grp.label}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {grp.options.map((opt) => {
+                            const active = parsed.tokens.some(
+                              (t) => !t.negated && t.key === grp.key && t.value === opt.value.toLowerCase(),
+                            );
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  onAddToken(grp.key, opt.value);
+                                  setFilterOpen(false);
+                                }}
+                                className={cn(
+                                  "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
+                                  active
+                                    ? "border-forest-900 bg-forest-900 text-white"
+                                    : "border-line bg-canvas/70 text-stone-700 hover:border-emerald-300 hover:bg-emerald-50",
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {syntaxHint && (
+                    <p className="mt-3 border-t border-line pt-2 text-[11px] leading-snug text-stone-500">
+                      Tip: {syntaxHint}
+                    </p>
+                  )}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          )}
+          {density && onDensityChange && <DensityToggle value={density} onChange={onDensityChange} />}
+          {right}
+        </div>
+      </div>
+      {onRemoveToken && onClearAll && (
+        <FilterChipBar tokens={parsed.tokens} onRemove={onRemoveToken} onClearAll={onClearAll} />
+      )}
+    </div>
+  );
+}
+
+export function BulkActionBar({
+  count,
+  onClear,
+  children,
+}: {
+  count: number;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  if (count <= 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50/80 px-4 py-2.5">
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-forest-900 px-2 text-xs font-bold text-sprout-300">
+          {count}
+        </span>
+        <span className="text-xs font-semibold text-forest-900">
+          {count === 1 ? "1 item selected" : `${count} items selected`}
+        </span>
+        <button
+          type="button"
+          onClick={onClear}
+          className="text-xs font-semibold text-stone-600 underline-offset-2 hover:text-forest-900 hover:underline"
+        >
+          Clear
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+export function TablePaginationBar({
+  page,
+  limit,
+  total,
+  onPageChange,
+  onLimitChange,
+  pageSizes = [10, 25, 50, 100],
+  noun = "items",
+}: {
+  page: number;
+  limit: number;
+  total: number;
+  onPageChange: (p: number) => void;
+  onLimitChange?: (n: number) => void;
+  pageSizes?: number[];
+  noun?: string;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = total === 0 ? 0 : (safePage - 1) * limit + 1;
+  const end = Math.min(total, safePage * limit);
+
+  const pageNumbers = (): (number | "…")[] => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const out: (number | "…")[] = [1];
+    if (safePage > 3) out.push("…");
+    for (let i = Math.max(2, safePage - 1); i <= Math.min(totalPages - 1, safePage + 1); i++) out.push(i);
+    if (safePage < totalPages - 2) out.push("…");
+    out.push(totalPages);
+    return out;
+  };
+
+  if (total === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-line bg-canvas/30 px-4 py-3 text-xs text-stone-600 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="tabular font-medium text-stone-600">
+          Showing <b className="font-semibold text-forest-900">{start}–{end}</b> of{" "}
+          <b className="font-semibold text-forest-900">{total}</b> {noun}
+        </span>
+        {onLimitChange && (
+          <label className="inline-flex items-center gap-1.5 text-xs text-stone-500">
+            <span>Rows:</span>
+            <select
+              aria-label="Rows per page"
+              value={limit}
+              onChange={(e) => onLimitChange(Number(e.target.value))}
+              className="h-8 rounded-full border border-line bg-white px-2.5 text-xs font-semibold text-forest-900 outline-none focus:border-emerald-500"
+            >
+              {pageSizes.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            aria-label="Previous page"
+            className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-white px-2.5 text-xs font-semibold text-forest-800 transition hover:border-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Prev</span>
+          </button>
+          <div className="hidden items-center gap-1 sm:flex">
+            {pageNumbers().map((n, idx) =>
+              n === "…" ? (
+                <span key={`e-${idx}`} className="px-1.5 text-stone-400">…</span>
+              ) : (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => onPageChange(n)}
+                  aria-current={n === safePage ? "page" : undefined}
+                  className={cn(
+                    "grid h-8 min-w-8 place-items-center rounded-full px-2 text-xs font-semibold transition",
+                    n === safePage
+                      ? "bg-forest-900 text-sprout-300"
+                      : "text-stone-600 hover:bg-forest-900/[0.06] hover:text-forest-900",
+                  )}
+                >
+                  {n}
+                </button>
+              ),
+            )}
+          </div>
+          <span className="px-2 text-xs font-semibold text-forest-900 sm:hidden">
+            {safePage} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            aria-label="Next page"
+            className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-white px-2.5 text-xs font-semibold text-forest-800 transition hover:border-emerald-300 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="hidden sm:inline">Next</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

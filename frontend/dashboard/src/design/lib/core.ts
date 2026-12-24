@@ -384,35 +384,58 @@ export const NAV: Record<Role, NavGroup[]> = {
     ] },
   ],
   admin: [
-    { section: "Console", items: [{ key: "overview", label: "Overview", icon: House }] },
-    { section: "People", items: [
+    { section: "", items: [{ key: "overview", label: "Overview", icon: House }] },
+    { section: "People & trust", items: [
       { key: "verification", label: "Grower approvals", icon: ShieldCheck, perm: "verification.review" },
       { key: "accreditation", label: "Evaluator approvals", icon: Microscope, perm: "verification.review" },
-      { key: "accounts", label: "Accounts", icon: Users, perm: "accounts.manage" },
-      { key: "roles", label: "Roles & access", icon: KeyRound, perm: "roles.assign" },
+      { key: "accounts", label: "Accounts & access", icon: Users, perm: "accounts.manage" },
+      { key: "trust", label: "Trust & support", icon: Flag, perm: "moderation.manage" },
     ] },
-    { section: "Marketplace", items: [{ key: "moderation", label: "Listings & reports", icon: Flag, perm: "moderation.manage" }] },
-    { section: "Support", items: [{ key: "support", label: "Support inbox", icon: LifeBuoy, perm: "support.manage" }] },
-    { section: "Network", items: [
+    { section: "Fleet operations", items: [
       { key: "chambers", label: "Chambers & devices", icon: Network, perm: "devices.registry" },
-      { key: "batches", label: "Batches", icon: Boxes, perm: "batch.view" },
-      { key: "readings", label: "Readings", icon: Activity, perm: "telemetry.view" },
+      { key: "operations", label: "Batches & readings", icon: Boxes, perm: "batch.view" },
       { key: "alerts", label: "Alerts", icon: Bell, perm: "alert.view" },
     ] },
-    { section: "System", items: [
-      { key: "config", label: "Configuration", icon: Settings, perm: "profiles.manage" },
-      { key: "services", label: "Backups & services", icon: DatabaseBackup, perm: "system.services" },
-      { key: "audit", label: "Audit trail", icon: ScrollText, perm: "audit.view" },
-      { key: "reports", label: "Reports", icon: FileBarChart, perm: "reports.export" },
-      { key: "evidence", label: "Acceptance evidence", icon: BadgeCheck, perm: "evidence.view" },
+    { section: "Governance", items: [
+      { key: "audit", label: "Audit & reports", icon: ScrollText, perm: "audit.view" },
+      { key: "system", label: "System", icon: Settings, perm: "profiles.manage" },
     ] },
   ],
 };
 
+/** Legacy admin route keys mapped to their consolidated sidebar hub + default tab. */
+export const ADMIN_ROUTE_ALIASES: Record<string, { hub: string; tab?: string; label: string; perm?: Permission }> = {
+  approvals: { hub: "verification", label: "Grower approvals", perm: "verification.review" },
+  roles: { hub: "accounts", tab: "roles", label: "Roles & access", perm: "roles.assign" },
+  moderation: { hub: "trust", tab: "reports", label: "Listings & reports", perm: "moderation.manage" },
+  support: { hub: "trust", tab: "support", label: "Support inbox", perm: "support.manage" },
+  batches: { hub: "operations", tab: "batches", label: "Batches", perm: "batch.view" },
+  readings: { hub: "operations", tab: "readings", label: "Readings", perm: "telemetry.view" },
+  reports: { hub: "audit", tab: "reports", label: "Reports", perm: "reports.export" },
+  config: { hub: "system", tab: "config", label: "Configuration", perm: "profiles.manage" },
+  services: { hub: "system", tab: "services", label: "Backups & services", perm: "system.services" },
+  evidence: { hub: "system", tab: "evidence", label: "Acceptance evidence", perm: "evidence.view" },
+};
+
+export const canonicalNavKey = (role: Role, key: string) =>
+  role === "admin" && key in ADMIN_ROUTE_ALIASES ? ADMIN_ROUTE_ALIASES[key].hub : key;
+
 export const navItems = (role: Role) => NAV[role].flatMap((g) => g.items);
 export const ACCOUNT_PAGES: Record<string, string> = { profile: "Profile & settings", help: "Help & guide" };
-export const pageLabel = (role: Role, key: string) => navItems(role).find((n) => n.key === key)?.label ?? ACCOUNT_PAGES[key] ?? "Not found";
-export const pageAllowed = (role: Role, key: string) => key in ACCOUNT_PAGES || navItems(role).some((n) => n.key === key && (!n.perm || can(role, n.perm)));
+export const pageLabel = (role: Role, key: string) =>
+  navItems(role).find((n) => n.key === key)?.label ??
+  (role === "admin" ? ADMIN_ROUTE_ALIASES[key]?.label : undefined) ??
+  ACCOUNT_PAGES[key] ??
+  "Not found";
+export const pageAllowed = (role: Role, key: string) => {
+  if (key in ACCOUNT_PAGES) return true;
+  if (navItems(role).some((n) => n.key === key && (!n.perm || can(role, n.perm)))) return true;
+  if (role === "admin" && key in ADMIN_ROUTE_ALIASES) {
+    const alias = ADMIN_ROUTE_ALIASES[key];
+    return !alias.perm || can(role, alias.perm);
+  }
+  return false;
+};
 
 /* ------------------------------------------------------------------ */
 /* Sensors                                                             */
@@ -670,6 +693,10 @@ export const PAGE_GUIDES: Partial<Record<Role, Record<string, PageGuide>>> = {
   },
   admin: {
     overview: { title: "Console overview", intro: "Decisions waiting for you, network health and recent activity across every chamber.", steps: ["Start with 'Needs your decision'.", "Watch chambers that are stale or offline.", "Every admin action is written to the audit trail."] },
+    approvals: { title: "Approvals hub", intro: "Review grower sign-ups, evaluator accreditations, and pending name corrections from one queue.", steps: ["Switch between Growers, Evaluators, and Name fixes using the tabs.", "Use structured search tokens like city:caloocan or serial:ESP32 to filter backlogs.", "Every approval or rejection is logged automatically."] },
+    trust: { title: "Trust & support", intro: "Handle buyer reports, store moderation, and grower/evaluator support threads in one place.", steps: ["Check open buyer reports first so misleading listings are reviewed quickly.", "Inspect all store pages to reinstate fixed listings.", "Answer questions and moderation appeals in the Support inbox tab."] },
+    operations: { title: "Batches & readings", intro: "Monitor every sprout tray and sensor stream across the network.", steps: ["Use Batches to track active trays and harvest progress.", "Switch to Live readings for 24-hour sensor trends and chamber diagnostics."] },
+    system: { title: "System governance", intro: "Manage default growing recipes, workspace snapshots, service health, and hardware acceptance evidence.", steps: ["Edit growing recipes safely as drafts before approving.", "Monitor backend services and download workspace snapshots.", "Record hardware test evidence before release sign-off."] },
     verification: { title: "Grower approvals", intro: "New growers apply here with the serial printed on their chamber's controller.", steps: ["Check the serial matches a delivered chamber and isn't taken.", "Approve to issue an OP- ID, a chamber record and a hidden store page.", "The grower pairs the chamber after their first sign-in."] },
     accreditation: { title: "Evaluator approvals", intro: "Quality evaluators apply here with an accreditation or faculty ID.", steps: ["Check the ID and the school or agency email.", "Approve to issue an EV- ID and open the quality-check board.", "Reject with a reason they'll see if the ID can't be verified."] },
     accounts: { title: "Accounts", intro: "Every account, its role and its status.", steps: ["Tap an account to change status or role.", "Records are never deleted — accounts are deactivated or archived."] },

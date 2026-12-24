@@ -84,7 +84,7 @@ export function ProfilePage() {
           <Card>
             <CardHeader icon={UserRound} title="Your details" description="Your name and email are protected — changing them needs a quick check."/>
             <div className="divide-y divide-line rounded-2xl border border-line">
-              <DetailRow label="Full name" locked value={me.name} info="Names are locked after sign-up so records stay trustworthy. An administrator reviews corrections." action={pendingName ? <Badge tone="amber">Correction pending: {pendingName.requested}</Badge> : <Button size="xs" variant="outline" onClick={() => setModal("name")}>Request a correction</Button>}/>
+              <DetailRow label="Full name" locked value={me.name} info={role === "admin" ? "Superadmins can update administrator names from Accounts." : "Names are locked after sign-up so records stay trustworthy. An administrator reviews corrections."} action={role === "admin" ? undefined : pendingName ? <Badge tone="amber">Correction pending: {pendingName.requested}</Badge> : <Button size="xs" variant="outline" onClick={() => setModal("name")}>Request a correction</Button>}/>
               <DetailRow label="Email" locked value={<span className="inline-flex items-center gap-1">{me.email}{me.emailVerified && <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" aria-label="Confirmed"/>}</span>} info="Your authentication provider confirms the address before switching." action={<Button size="xs" variant="outline" icon={Mail} onClick={() => setModal("email")}>Change email</Button>}/>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -123,9 +123,13 @@ export function ProfilePage() {
             </Disclosure>
           </Card>
           <Card>
-            <CardHeader icon={LifeBuoy} title="Help & support" description="Stuck? Say which screen you were on and what you were trying to do."/>
+            <CardHeader icon={LifeBuoy} title="Help & support" description={role === "admin" ? "Review grower and evaluator support messages or open the admin guide." : "Stuck? Say which screen you were on and what you were trying to do."}/>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => setModal("support")}>Ask for help</Button>
+              {role === "admin" ? (
+                <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => go("support")}>Open support inbox</Button>
+              ) : (
+                <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => setModal("support")}>Ask for help</Button>
+              )}
               <Button variant="ghost" size="sm" icon={BookOpen} onClick={() => go("help")}>Open the guide</Button>
             </div>
           </Card>

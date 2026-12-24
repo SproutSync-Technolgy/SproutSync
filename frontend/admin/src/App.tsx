@@ -8,6 +8,7 @@ import { Button, Callout, ConfirmProvider, PageSkeleton, ToastProvider, useToast
 import {
   AdminAcceptInvitePage,
   AdminAccessDeniedBarrier,
+  AdminForgotPasswordPage,
   AdminMandatoryMfaGate,
   AdminSignInPage,
 } from './AdminAuth';
@@ -58,6 +59,9 @@ function AdminRouter() {
   }, [path]);
 
   if (seg[0] === 'accept-invite') return <AdminAcceptInvitePage />;
+  if (seg[0] === 'forgot' || seg[0] === 'reset-password') {
+    return <AdminForgotPasswordPage recovery={seg[0] === 'reset-password'} />;
+  }
 
   if (checking) return <PageSkeleton />;
   if (!session) return <AdminSignInPage />;

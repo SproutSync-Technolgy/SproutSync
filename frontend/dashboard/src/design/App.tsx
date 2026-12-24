@@ -37,7 +37,7 @@ function Router() {
   if (["app", "mobile"].includes(seg[0])) return <Redirect to="/download" />;
   if (seg[0] === "forgot" || seg[0] === "reset-password") return <ForgotPage recovery={seg[0] === "reset-password"} />;
   if (seg[0] === "register") return <RegisterPage />;
-  if (seg[0] === "login") return checking?<PageSkeleton/>:mfaRequired?<SignInPage />:profile && !profile.profile_complete ? <Redirect to="/register?google=1" /> : profile && staff ? <Redirect to="/workspace/overview" /> : <SignInPage />;
+  if (seg[0] === "login") return checking?<PageSkeleton/>:mfaRequired?<SignInPage />:profile && !profile.profile_complete ? <Redirect to="/register?google=1" /> : profile ? <Redirect to="/workspace/overview" /> : <SignInPage />;
   if (seg[0] === "workspace") {
     if (checking || session && !profile && !error && !mfaRequired) return <PageSkeleton />;
     if (!session) return <Redirect to="/login" />;
