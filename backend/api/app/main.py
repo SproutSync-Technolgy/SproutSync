@@ -36,6 +36,7 @@ from app.devices import router as device_router
 from app.marketplace import router as marketplace_router
 from app.registration import router as registration_router
 from app.workflows import router as workflow_router
+from app.mobile_api import router as mobile_router
 from app.admin_console import hydrate_accounts_batched, router as admin_console_router
 from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
@@ -75,13 +76,16 @@ app.add_middleware(
     allow_origins=settings.cors_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With",
+                   "X-Client-Platform", "X-App-Version", "X-Client-Timezone",
+                   "Idempotency-Key", "X-Request-ID", "Cache-Control", "Pragma"],
 )
 app.include_router(device_router)
 app.include_router(marketplace_router)
 app.include_router(admin_console_router)
 app.include_router(registration_router)
 app.include_router(workflow_router)
+app.include_router(mobile_router)
 
 
 def require_operator(user: Principal = Depends(get_current_user)) -> Principal:
