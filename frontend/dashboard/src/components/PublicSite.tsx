@@ -3,12 +3,12 @@ import { ArrowRight, ClipboardCheck, Droplets, Leaf, MapPin, Menu, Search, Shiel
 import { motion } from "motion/react";
 import { Btn, Logo } from "./FormControls";
 import { useDirectory, type PublicStore } from "../data/directory";
-import chamber from "../assets/brand/chamber.png";
-import harvest from "../assets/brand/sprouts-harvest-bowl.jpg";
-import growing from "../assets/brand/sprouts-growing-day3.jpg";
-import early from "../assets/brand/sprouts-early-day1.jpg";
-import packed from "../assets/brand/product-packed-sprouts.jpg";
-import market from "../assets/brand/market-handoff.jpg";
+import chamber from "../assets/brand/chamber.webp";
+import harvest from "../assets/brand/sprouts-harvest-bowl.webp";
+import growing from "../assets/brand/sprouts-growing-day3.webp";
+import early from "../assets/brand/sprouts-early-day1.webp";
+import packed from "../assets/brand/product-packed-sprouts.webp";
+import market from "../assets/brand/market-handoff.webp";
 
 export const storePhotos = { harvest, growing, early, packed, market };
 const availability = { available: "In stock", limited: "Limited stock", sold_out: "Sold out" };

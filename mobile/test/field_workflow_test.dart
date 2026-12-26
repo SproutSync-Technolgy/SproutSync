@@ -1,692 +1,335 @@
-import 'dart:async';
-import 'dart:io';
-import 'dart:ui' as ui;
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sproutsync_mobile/field_data.dart';
-import 'package:sproutsync_mobile/field_widgets.dart';
-import 'package:sproutsync_mobile/screens.dart';
-
-class _MemoryFieldSource implements FieldDataSource {
-  final events = StreamController<void>.broadcast();
-  final Map<String, List<FieldRecord>> records = {
-    for (final table in fieldTables) table: [],
-    'devices': [
-      {
-        'id': 7,
-        'name': 'Growing chamber',
-        'serial_number': 'SS-007',
-        'status': 'online',
-        'last_seen_at': DateTime.now().toUtc().toIso8601String()
-      }
-    ],
-    'telemetry_readings': [
-      {
-        'id': 2,
-        'device_id': 7,
-        'temperature_c': 25.4,
-        'humidity_percent': 68.2,
-        'recorded_at': DateTime.now().toUtc().toIso8601String()
-      }
-    ],
-    'batches': [
-      {
-        'id': 11,
-        'owner_id': 20,
-        'code': 'MB-011',
-        'seed_type': 'Mung bean',
-        'stage': 'growing',
-        'status': 'active',
-        'started_at': '2026-11-01T08:00:00Z',
-        'target_harvest_at': '2026-11-12T08:00:00Z',
-        'notes': 'Inspect before harvest',
-        'is_demo': false
-      },
-      {
-        'id': 12,
-        'owner_id': 20,
-        'code': 'MB-012',
-        'seed_type': 'Soybean',
-        'stage': 'harvested',
-        'status': 'archived'
-      },
-    ],
-    'workflow_evaluations': [
-      {
-        'id': 'review-one',
-        'batchId': '11',
-        'status': 'in_progress',
-        'evaluatorId': '20',
-        'notes': 'Review the sample'
-      }
-    ],
-    'alerts': [
-      {
-        'id': 4,
-        'title': 'Inspect tank level',
-        'severity': 'critical',
-        'status': 'active',
-        'message': 'Check water supply.',
-        'recommended_action': 'Inspect the chamber.',
-        'batch_id': 11,
-        'created_at': '2026-11-10T08:00:00Z'
-      }
-    ],
-  };
-  int loads = 0;
-  bool failWrite = false, failLoad = false;
-  Completer<void>? gate;
-  FieldRecord? saved;
-  String? savedTable;
-  FieldRecord preferences = {'alerts_enabled': true, 'harvest_enabled': true};
-  @override
-  Stream<void> get changes => events.stream;
-  @override
-  Future<FieldSnapshot> load(int userId) async {
-    loads++;
-    await gate?.future;
-    if (failLoad) throw StateError('Offline');
-    return FieldSnapshot(Map.from(records), preferences: preferences);
-  }
-
-  @override
-  Future<List<FieldRecord>> search(String query) async {
-    if (failLoad) throw StateError('Offline');
-    final kinds = {'batches': 'batch', 'devices': 'device', 'alerts': 'alert'};
-    return [
-      for (final entry in kinds.entries)
-        for (final row in records[entry.key]!)
-          if (row.values.join(' ').toLowerCase().contains(query.toLowerCase()))
-            {
-              'kind': entry.value,
-              'record_id': row['id'],
-              'title': row['code'] ?? row['name'] ?? row['title'],
-              'subtitle':
-                  row['notes'] ?? row['serial_number'] ?? row['message'],
-              'payload': Map<String, dynamic>.from(row)
-            }
-    ];
-  }
-
-  @override
-  bool get workflowEnabled => true;
-  @override
-  Future<void> act(String name, List<dynamic> args) async {
-    if (failWrite) throw StateError('Denied');
-    savedTable = name;
-    saved = {'args': args};
-    if (name == 'ackAlert') {
-      records['alerts']!.single['status'] = 'acknowledged';
-    }
-  }
-
-  @override
-  Future<FieldRecord> savePreferences(FieldRecord values) async {
-    if (failWrite) throw StateError('Denied');
-    preferences = values;
-    return values;
-  }
-
-  @override
-  Future<void> dispose() => events.close();
-}
-
-const _capture = bool.fromEnvironment('CAPTURE_MOBILE');
-final _boundary = GlobalKey();
-
-Future<void> _launch(WidgetTester tester, _MemoryFieldSource source,
-    {String role = 'operator', double width = 390, double scale = 1}) async {
-  tester.view.physicalSize = Size(width, 844);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(RepaintBoundary(
-      key: _boundary,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: fieldTheme(),
-        builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!),
-        home: MobileWorkspace(profile: {
-          'id': 20,
-          'role': role,
-          'first_name': 'PAT',
-          'display_name': 'Pat Green',
-          'email': 'pat@example.invalid'
-        }, onProfile: (_) {}, dataSource: source),
-      )));
-  await tester.pump();
-}
-
-Future<void> _screenshot(WidgetTester tester, String name) async {
-  if (!_capture) return;
-  for (final element in find.byType(Image).evaluate().toList()) {
-    final provider = (element.widget as Image).image;
-    await tester.runAsync(() => precacheImage(provider, element));
-  }
-  await tester.pumpAndSettle();
-  await tester.runAsync(() async {
-    final image = await (_boundary.currentContext!.findRenderObject()
-            as RenderRepaintBoundary)
-        .toImage(pixelRatio: 2);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    final file = File('../.tools/mobile-review/$name.png');
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(bytes!.buffer.asUint8List());
-    image.dispose();
-  });
-}
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sproutsync_mobile/app/field_app.dart';
+import 'package:sproutsync_mobile/core/network/mobile_api_client.dart';
+import 'package:sproutsync_mobile/core/theme/sprout_theme.dart';
 
 void main() {
-  test(
-      'latest packets retain zero and ignore aggregate and mismatched readings',
-      () {
-    Map<String, dynamic> row(int device, String aggregation) => {
-          'owner_id': 20,
-          'device_id': 7,
-          'received_at': '2026-12-21T01:00:00Z',
-          'stale_seconds': 30,
-          'latest': {
-            'device_id': device,
-            'aggregation': aggregation,
-            'light_lux': 0
+  late List<String> actions;
+  late String state;
+  late bool noDevice;
+  setUp(() {
+    actions = [];
+    state = 'pending';
+    noDevice = false;
+  });
+  Future<void> start(
+    WidgetTester t, {
+    double scale = 1,
+    bool grower = true,
+    double width = 360,
+  }) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = Size(width, 740);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final api = MobileApi(
+      () => 'test',
+      origin: 'https://test.invalid',
+      timeZone: 'Asia/Manila',
+      transport: MockClient((req) async {
+        final path = req.url.path;
+        if (req.method == 'POST') {
+          actions.add(path.split('/').last);
+          if (actions.last == 'startBatch') {
+            final input = jsonDecode(req.body)['args'][0];
+            expect(input['tray'], 2);
+            expect(input['chamberId'], 1);
           }
+          if (actions.last == 'claimEvaluation') state = 'in_progress';
+          if (actions.last == 'requestEvaluation') {
+            expect(jsonDecode(req.body)['args'], [
+              1,
+              null,
+              'Collect before 10',
+              'Pickup at the chamber',
+            ]);
+            state = 'pending';
+          }
+          if (actions.last == 'submitEvaluation') {
+            final body = jsonDecode(req.body)['args'][1];
+            expect(body['attested'], true);
+            expect(body['criteria'].length, 4);
+            state = 'completed';
+          }
+          if (actions.last == 'water-now') {
+            return http.Response(
+              jsonEncode({'detail': 'Offline or stale readings.'}),
+              409,
+            );
+          }
+          return http.Response('{"ok":true}', 200);
+        }
+        final batch = {
+          'id': 1,
+          'stage': 'ready',
+          'status': 'active',
+          'details': {'chamberId': '1', 'tray': 1, 'seedLot': 'TEST-12'},
+          'code': 'B-101',
+          'started_at': '2026-12-18T01:02:00Z',
         };
-    final records =
-        currentPackets([row(7, 'raw'), row(99, 'raw'), row(7, 'minute')]);
-    expect(records.single['light_lux'], 0);
-    expect(records.single['stale_seconds'], 30);
-    expect(records.single['owner_id'], 20);
-  });
+        final review = {
+          'id': 'abc',
+          'batchId': 1,
+          'code': 'B-101',
+          'grower': 'Sample farm',
+          'status': state,
+          'requestedAt': '2026-12-19T00:00:00Z',
+          'rating': state == 'completed' ? 4 : null,
+        };
+        final response = {
+          'chambers': [
+            if (!noDevice)
+              {
+                'id': 1,
+                'name': 'Test chamber',
+                'serial_number': 'TEST-0123',
+                'online': false,
+                'latest': {'temperature_c': 25, 'water_level_percent': 0},
+                'parts': {'Storage': null},
+              },
+          ],
+          'new': 1,
+          'checking': 0,
+          'rated_30d': 0,
+          'batch': batch,
+          'batches': [batch],
+          'evaluations': [if (state != 'unrequested') review],
+          'allowed_actions': grower
+              ? ['recordHarvest', 'addBatchNote', 'requestEvaluation']
+              : [],
+          'people': [
+            {'id': 3, 'name': 'QA'},
+          ],
+          'alerts': [
+            {
+              'id': 1,
+              'title': 'Sensor alert',
+              'message': 'Check the sensor',
+              'status': 'open',
+              'device_id': 1,
+            },
+          ],
+          'unread_count': 1,
+          'items': [],
+        };
+        return http.Response(jsonEncode(response), 200);
+      }),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: fieldTheme(),
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: Size(width, 740),
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: Workspace(
+            profile: {
+              'id': 1,
+              'role': grower ? 'operator' : 'evaluator',
+              'display_name': 'Mary Santos',
+              'config': {'water_now_enabled': true},
+            },
+            api: api,
+            onExit: () {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
 
-  test('batch display uses actual position and retains workflow notes', () {
-    final result = attachTrayDetails([
-      {
-        'id': 11,
-        'tray_id': 42,
-        'assigned_tray': {'position': 2, 'device_id': 7}
-      },
-      {'id': 12, 'tray_id': 94},
-    ], [
-      {'batchId': '11', 'tray': 3, 'notes': 'check label'}
-    ]);
-    expect(result.first['details'], containsPair('tray', 2));
-    expect(result.first['details'], containsPair('notes', 'check label'));
-    expect(result.last['details'], isNull);
-  });
+  Future<void> tap(WidgetTester t, String title) async {
+    final f = find.text(title).last;
+    if (find.text(title).evaluate().isEmpty) {
+      await t.scrollUntilVisible(
+        find.text(title),
+        230,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 15,
+      );
+    }
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
 
-  testWidgets(
-      'checker profile and history use own verified application and scores',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    source.records['workflow_applications'] = [
-      {
-        'userId': '40',
-        'status': 'approved',
-        'role': 'evaluator',
-        'org': 'Another',
-        'proof': 'HIDDEN'
-      },
-      {
-        'userId': '20',
-        'status': 'approved',
-        'role': 'evaluator',
-        'org': 'River Lab',
-        'city': 'Caloocan',
-        'proof': 'LAB-0022',
-        'submittedAt': '2026-10-12T12:00:00Z'
-      }
-    ];
-    source.records['workflow_evaluations']!.addAll([
-      {
-        'id': 'mine',
-        'status': 'completed',
-        'evaluatorId': '20',
-        'batchId': '12',
-        'rating': 4,
-        'completedAt': '2026-12-19T12:00:00Z'
-      },
-      {
-        'id': 'theirs',
-        'status': 'completed',
-        'evaluatorId': '99',
-        'batchId': '11',
-        'rating': 1
-      }
-    ]);
-    await _launch(tester, source, role: 'evaluator', width: 360);
-    await tester.pumpAndSettle();
-    await _screenshot(tester, 'checker-home-v052');
-    await tester.tap(find.text('Account').last);
-    await tester.pumpAndSettle();
-    expect(find.text('River Lab'), findsOneWidget);
-    expect(find.text('LAB-0022'), findsOneWidget);
-    expect(find.text('HIDDEN'), findsNothing);
-    expect(find.text('4.0'), findsOneWidget);
-    await _screenshot(tester, 'checker-profile-v052');
-    await tester.tap(find.text('4.0'));
-    await tester.pumpAndSettle();
-    expect(find.text('Batch MB-012'), findsOneWidget);
-    expect(find.text('Batch MB-011'), findsNothing);
-    await tester.tap(find.text('To check'));
-    await tester.pumpAndSettle();
-    expect(find.text('MB-011 · In progress'), findsOneWidget);
-    await _screenshot(tester, 'checker-queue-v052');
-    await tester.tap(find.text('Batches').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Shared batches'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('no controller shows the linking action without inventing trays',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    source.records['devices'] = [];
-    await _launch(tester, source, width: 360);
-    await tester.pumpAndSettle();
-    expect(find.text('No chamber linked'), findsOneWidget);
-    await tester.tap(find.text('Trays').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Unavailable'), findsNothing);
+  testWidgets('unassigned chambers show guidance while retaining old batches', (
+    t,
+  ) async {
+    noDevice = true;
+    await start(t);
+    expect(find.textContaining('No chamber assigned'), findsOneWidget);
+    await tap(t, 'Trays');
+    expect(find.text('B-101'), findsOneWidget);
     expect(find.text('Start a batch'), findsNothing);
-    expect(find.text('MB-011'), findsOneWidget);
-    await tester.tap(find.text('View registration'));
-    await tester.pumpAndSettle();
-    expect(find.text('Chamber registration'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Help & app details'), 190);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Help & app details'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Help & app details'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
   });
-
-  WidgetController.hitTestWarningShouldBeFatal = true;
-  setUpAll(() async {
-    for (final name in ['Figtree-500', 'Fraunces-600']) {
-      final font = FontLoader(name.split('-').first)
-        ..addFont(File('assets/$name.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)));
-      await font.load();
-    }
-    final root = Platform.environment['FLUTTER_ROOT'] ?? '../.tools/flutter';
-    for (final font in {
-      'Roboto': 'roboto-regular.ttf',
-      'MaterialIcons': 'materialicons-regular.otf'
-    }.entries) {
-      final file =
-          File('$root/bin/cache/artifacts/material_fonts/${font.value}');
-      if (!file.existsSync()) continue;
-      final loader = FontLoader(font.key)
-        ..addFont(
-            file.readAsBytes().then((bytes) => ByteData.sublistView(bytes)));
-      await loader.load();
-    }
+  testWidgets('alerts can be acknowledged only by the grower', (t) async {
+    await start(t);
+    await tap(t, 'Machine');
+    await tap(t, 'Sensor alert');
+    await tap(t, "I'm on it");
+    expect(actions, ['ackAlert']);
   });
-  test('reading age and scanner identities reject unsafe or invalid provenance',
-      () {
-    final now = DateTime.utc(2026, 11, 10, 10);
-    expect(isRecent('2026-11-10T09:59:00Z', now), isTrue);
-    expect(isRecent('2026-11-10T09:40:00Z', now), isFalse);
-    expect(isRecent('2026-11-10T11:00:00Z', now), isFalse);
-    expect(readingAge(null, now), 'Time unavailable');
-    expect(labelIdentity(' sproutsync://batch/MB-011 '), 'MB-011');
-    expect(labelIdentity('https://attacker.invalid/MB-011'), isEmpty);
-    expect(labelIdentity('SS-007'), 'SS-007');
+  testWidgets('resolution needs a repair note before it is saved', (t) async {
+    await start(t);
+    await tap(t, 'Machine');
+    await tap(t, 'Sensor alert');
+    await tap(t, 'Already fixed? Say what you did');
+    await tap(t, 'Save');
+    expect(actions, isEmpty);
+    await t.enterText(
+      find.byType(TextFormField).last,
+      'Replaced sensor and checked the reading',
+    );
+    await tap(t, 'Save');
+    expect(actions, ['resolveAlert']);
   });
-
-  test('semantic foreground colors retain readable contrast on field surfaces',
-      () {
-    for (final foreground in [
-      FieldColors.forest,
-      FieldColors.water,
-      FieldColors.amber,
-      FieldColors.danger,
-      FieldColors.ink,
-      FieldColors.muted
+  testWidgets('request includes the confirmed batch and handoff', (t) async {
+    state = 'unrequested';
+    await start(t);
+    await tap(t, 'Trays');
+    await tap(t, 'B-101');
+    await tap(t, 'Ask for a quality check');
+    await t.enterText(find.byType(TextFormField).last, 'Collect before 10');
+    await tap(t, 'Review request');
+    expect(actions, isEmpty);
+    await tap(t, 'Send request');
+    expect(actions, ['requestEvaluation']);
+  });
+  testWidgets('start preserves explicit chamber ID and selected tray', (
+    t,
+  ) async {
+    await start(t);
+    await tap(t, 'Trays');
+    await tap(t, 'Tray 2 · Empty');
+    await t.enterText(find.byType(TextFormField).first, 'LOT-101');
+    await t.enterText(find.byType(TextFormField).at(1), '1.2');
+    await tap(t, 'Start batch');
+    expect(actions, ['startBatch']);
+  });
+  testWidgets('offline water command never shows a successful cycle', (
+    t,
+  ) async {
+    await start(t);
+    await tap(t, 'Trays');
+    await tap(t, 'Watering');
+    await tap(t, 'Water now');
+    await tap(t, 'Confirm supervised start');
+    expect(actions, ['water-now']);
+    expect(find.text('Offline or stale readings.'), findsOneWidget);
+    expect(find.textContaining('Broker acknowledged'), findsNothing);
+  });
+  testWidgets('batch details and harvest enforce drained weight', (t) async {
+    await start(t);
+    await tap(t, 'Trays');
+    await tap(t, 'B-101');
+    await tap(t, 'Record harvest');
+    await tap(t, 'Save harvest');
+    expect(actions, isEmpty);
+    await t.enterText(find.byType(TextFormField).first, '4.25');
+    await tap(t, 'I weighed the drained sprouts.');
+    await tap(t, 'Save harvest');
+    expect(actions, ['recordHarvest']);
+  });
+  testWidgets('checker counters open the matching request filter', (t) async {
+    await start(t, grower: false);
+    await tap(t, 'Checking');
+    expect(find.text('No matching requests.'), findsOneWidget);
+    await tap(t, 'Home');
+    await tap(t, 'Rated · 30 days');
+    expect(find.text('No completed ratings yet.'), findsOneWidget);
+    await tap(t, 'Home');
+    await tap(t, 'All requests →');
+    expect(find.text('B-101'), findsOneWidget);
+  });
+  testWidgets('conditions and shared batches have no operator actions', (
+    t,
+  ) async {
+    await start(t, grower: false);
+    await tap(t, 'Conditions');
+    await tap(t, 'Sensor alert');
+    expect(find.text("I'm on it"), findsNothing);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, 'Requests');
+    await tap(t, 'Batches');
+    await tap(t, 'B-101');
+    expect(find.text('Record harvest'), findsNothing);
+    expect(actions, isEmpty);
+  });
+  testWidgets('checker claims and publishes only a complete attested review', (
+    t,
+  ) async {
+    await start(t, grower: false);
+    await tap(t, 'B-101');
+    await tap(t, 'Start the check');
+    await tap(t, 'Start the check');
+    await tap(t, 'Rate sample');
+    expect(
+      t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Publish rating'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await t.tap(find.byIcon(Icons.spa_outlined).at(3));
+    await t.pumpAndSettle();
+    for (final label in [
+      'Appearance & color',
+      'Length & uniformity',
+      'Freshness & odor',
+      'Texture & crispness',
     ]) {
-      for (final background in [Colors.white, FieldColors.canvas]) {
-        final ratio = (background.computeLuminance() + .05) /
-            (foreground.computeLuminance() + .05);
-        expect(ratio, greaterThanOrEqualTo(4.5));
-      }
+      final row = find.bySemanticsLabel('$label 4 of 5');
+      await t.ensureVisible(row);
+      await t.pumpAndSettle();
+      await t.tap(row);
+      await t.pumpAndSettle();
     }
+    await t.enterText(
+      find.byType(TextFormField).first,
+      'Fresh and crisp, uniform in appearance.',
+    );
+    await tap(t, 'I looked at a real sample from this batch.');
+    await tap(t, 'Publish rating');
+    await tap(t, 'Publish');
+    expect(actions, ['claimEvaluation', 'submitEvaluation']);
+    expect(find.text('Published rating'), findsOneWidget);
   });
-
-  testWidgets(
-      'operator updates the selected batch and records maintenance against its chamber',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Trays').last);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('MB-011'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('MB-011'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Add note'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Add note'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byType(TextFormField), 'Inspected during morning round.');
-    await tester.ensureVisible(find.text('Save'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(source.savedTable, 'addBatchNote');
-    expect(source.saved!['args'], [11, 'Inspected during morning round.']);
-    await tester.tap(find.text('Home').last);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byType(ChamberCard), 250);
-    await tester.ensureVisible(find.text('Growing chamber'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Growing chamber'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Record maintenance'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Record maintenance'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byType(TextFormField), 'Cleaned the tray rails.');
-    await tester.ensureVisible(find.text('Save'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
-    expect(source.savedTable, 'addMaintenance');
-    expect(source.saved!['args'][0]['chamberId'], '7');
-    expect(source.saved!['args'][0]['issue'], 'Cleaned the tray rails.');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('loading does not pretend the workspace has zero records',
-      (tester) async {
-    final source = _MemoryFieldSource()..gate = Completer<void>();
-    await _launch(tester, source);
-    expect(find.byType(FieldLoading), findsOneWidget);
-    expect(find.text('0 active batches'), findsNothing);
-    source.gate!.complete();
-    await tester.pumpAndSettle();
-    expect(find.textContaining(', Pat'), findsOneWidget);
-    expect(find.text('Your chamber today'), findsOneWidget);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Sample records included'), findsNothing);
-    expect(tester.takeException(), isNull);
-    await _screenshot(tester, 'today');
-  });
-
-  testWidgets('field search finds saved batches and opens their actual details',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Scan label'), findsOneWidget);
-    expect(find.text('Scan label'), findsNothing);
-    expect(find.text('Find a batch, chamber or record'), findsNothing);
-    expect(find.text('Trays'), findsOneWidget);
-    await tester.tap(find.byTooltip('Search workspace'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('global-field-query')), 'MB-011');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-    expect(find.text('1 saved matches'), findsOneWidget);
-    await _screenshot(tester, 'workspace-search');
-    await tester.tap(find.widgetWithText(ListTile, 'MB-011'));
-    await tester.pumpAndSettle();
-    expect(find.text('Inspect before harvest'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'field search recovers from failure and page shortcuts remain available',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Search workspace'));
-    await tester.pumpAndSettle();
-    source.failLoad = true;
-    await tester.enterText(
-        find.byKey(const ValueKey('global-field-query')), 'Growing');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-    expect(find.text('Search unavailable'), findsOneWidget);
-    source.failLoad = false;
-    await tester.tap(find.text('Try again'));
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-    expect(find.text('Growing chamber'), findsOneWidget);
-    await tester.tap(find.byTooltip('Clear search'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Batches'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('batch-search')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'controller off never presents placeholder zeroes as measurements',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    source.records['devices']!.single['status'] = 'fault';
-    source.records['telemetry_readings']!.single.addAll({
-      'sensor_status': 'SYSTEM OFF',
-      'temperature_c': 0,
-      'humidity_percent': 0
-    });
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byType(ChamberCard), 250);
-    expect(find.text('Controller off'), findsOneWidget);
-    expect(find.text('0.0°C'), findsNothing);
-    expect(find.text('0.0%'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'grower tabs show recorded history, tray assignments and rinse plans',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    source.records['batches']!.first['details'] = {'tray': 1};
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('History'));
-    await tester.pumpAndSettle();
-    expect(find.text('MB-012'), findsOneWidget);
-    expect(find.text('MB-011'), findsNothing);
-    await tester.tap(find.text('Trays').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Tray 2'), findsOneWidget);
-    expect(find.text('Empty'), findsNWidgets(2));
-    await tester.tap(find.text('Quality checks'));
-    await tester.pumpAndSettle();
-    expect(find.text('MB-011'), findsOneWidget);
-    await tester.tap(find.text('Watering').first);
-    await tester.pumpAndSettle();
-    expect(find.text('No upcoming plan available.'), findsOneWidget);
-    expect(source.savedTable, isNull);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'machine shows real zero readings separately from absent and powered-off sensors',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    source.records['telemetry_readings']!.first['light_lux'] = 0;
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Machine').last);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Conditions'), 160);
-    expect(find.text('0.0 lx'), findsOneWidget);
-    expect(find.text('No reading'), findsNWidgets(3));
-    source.records['telemetry_readings']!.first['sensor_status'] = 'POWER_OFF';
-    await tester.tap(find.byTooltip('Refresh workspace'));
-    await tester.pumpAndSettle();
-    expect(find.text('0.0 lx'), findsNothing);
-    expect(find.textContaining('No live measurements'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('batch search and archive filters work without scanning',
-      (tester) async {
-    await _launch(tester, _MemoryFieldSource());
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Trays').last);
-    await tester.pumpAndSettle();
-    expect(find.text('MB-011'), findsOneWidget);
-    expect(find.text('MB-012'), findsNothing);
-    await tester.tap(find.text('All').last);
-    await tester.enterText(find.byKey(const ValueKey('batch-search')), 'soy');
-    await tester.pumpAndSettle();
-    expect(find.text('MB-012'), findsOneWidget);
-    expect(find.text('MB-011'), findsNothing);
-    await tester.enterText(find.byKey(const ValueKey('batch-search')), '');
-    await tester.pumpAndSettle();
-    await _screenshot(tester, 'batches');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'assessment carries selected batch and stars; a failure preserves comments for retry',
-      (tester) async {
-    final source = _MemoryFieldSource()..failWrite = true;
-    await _launch(tester, source, role: 'evaluator');
-    await tester.pumpAndSettle();
-    expect(find.text('Quality checks'), findsOneWidget);
-    expect(find.text('Next up'), findsOneWidget);
-    await tester.tap(find.text('Requests').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('MB-011 · In progress'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Score sample'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Score sample'));
-    await tester.pumpAndSettle();
-    for (int i = 0; i < 5; i++) {
-      final star = find.byTooltip('Rate 4 out of 5').at(i);
-      await tester.ensureVisible(star);
-      await tester.pumpAndSettle();
-      await tester.tap(star);
-      await tester.pumpAndSettle();
+  for (final scale in [1.5, 2.0]) {
+    for (final grower in [true, false]) {
+      testWidgets(
+        '${grower ? "grower" : "checker"} at scale $scale supports all four tabs',
+        (t) async {
+          await start(
+            t,
+            scale: scale,
+            grower: grower,
+            width: scale == 2 ? 320 : 360,
+          );
+          await tap(t, grower ? 'Trays' : 'Requests');
+          await tap(t, grower ? 'Machine' : 'Conditions');
+          await tap(t, 'Account');
+          await t.drag(find.byType(ListView).first, const Offset(0, -650));
+          await t.pumpAndSettle();
+          await tap(t, 'Home');
+          if (!grower) {
+            await tap(t, 'B-101');
+            await tap(t, 'Start the check');
+            await tap(t, 'Start the check');
+            await tap(t, 'Rate sample');
+            await t.drag(find.byType(ListView).first, const Offset(0, -600));
+            await t.pumpAndSettle();
+          }
+        },
+      );
     }
-    await _screenshot(tester, 'assessment');
-    await tester.enterText(find.byType(TextFormField).first,
-        'Good growth; inspect humidity probe.');
-    for (final retry in [false, true]) {
-      source.failWrite = !retry;
-      await tester.ensureVisible(find.text('Save'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
-      await tester.pumpAndSettle();
-      expect(
-          tester
-              .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Publish'))
-              .onPressed,
-          isNull);
-      expect(find.text('4/5'), findsNWidgets(5));
-      final inspected =
-          find.text('I inspected a physical sample of this batch.');
-      await tester.ensureVisible(inspected);
-      await tester.pumpAndSettle();
-      await tester.tap(inspected);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Publish'));
-      await tester.pumpAndSettle();
-      if (!retry) {
-        expect(
-            find.text('Good growth; inspect humidity probe.'), findsOneWidget);
-        expect(source.saved, isNull);
-      }
-    }
-    expect(source.savedTable, 'submitEvaluation');
-    expect(source.saved!['args'][0], 'review-one');
-    expect(source.saved!['args'][1]['rating'], 4);
-    expect(source.saved!['args'][1]['criteria'].length, 4);
-    expect(source.saved!['args'][1].containsKey('evaluator_id'), isFalse);
-    expect(find.byType(RecordEditor), findsNothing);
-  });
-
-  testWidgets(
-      'alert failure keeps detail open and retry changes the actual record',
-      (tester) async {
-    final source = _MemoryFieldSource()..failWrite = true;
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Machine').last);
-    await tester.pumpAndSettle();
-    await _screenshot(tester, 'alerts');
-    await tester.ensureVisible(find.text('Inspect tank level'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Inspect tank level'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Acknowledge'));
-    await tester.pumpAndSettle();
-    expect(source.records['alerts']!.single['status'], 'active');
-    expect(find.text('Recommended action'), findsOneWidget);
-    source.failWrite = false;
-    await tester.tap(find.text('Acknowledge'));
-    await tester.pumpAndSettle();
-    expect(source.records['alerts']!.single['status'], 'acknowledged');
-    expect(find.text('Recommended action'), findsNothing);
-  });
-
-  testWidgets(
-      'failed refresh retains readings but never calls the chamber connected',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    await _launch(tester, source);
-    await tester.pumpAndSettle();
-    source.failLoad = true;
-    await tester.tap(find.byTooltip('Refresh workspace'));
-    await tester.pumpAndSettle();
-    expect(find.text('Showing last available records'), findsOneWidget);
-    await tester.scrollUntilVisible(find.byType(ChamberCard), 250);
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('Recent heartbeat'), findsNothing);
-    expect(find.text('25.4°C'), findsOneWidget);
-    await _screenshot(tester, 'chamber-unavailable');
-    source.failLoad = false;
-    await tester.scrollUntilVisible(find.byTooltip('Refresh workspace'), -250);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Refresh workspace'));
-    await tester.pumpAndSettle();
-    expect(find.text('Showing last available records'), findsNothing);
-  });
-
-  testWidgets(
-      'phone layout supports large text and actionable account settings',
-      (tester) async {
-    final source = _MemoryFieldSource();
-    await _launch(tester, source, width: 320, scale: 1.6);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Account').last);
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Alert badge'), 250);
-    await tester.ensureVisible(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    source.failWrite = true;
-    await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
-    source.failWrite = false;
-    await tester.ensureVisible(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch).first);
-    await tester.pumpAndSettle();
-    expect(source.preferences['alerts_enabled'], isFalse);
-    expect(tester.widget<Switch>(find.byType(Switch).first).value, isFalse);
-    expect(tester.takeException(), isNull);
-    await _screenshot(tester, 'account-large-text');
-  });
+  }
 }

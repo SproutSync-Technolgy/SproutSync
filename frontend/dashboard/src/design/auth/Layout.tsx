@@ -1,51 +1,42 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Lock, Mail, ShieldCheck, ShoppingBasket, Sparkles, Sprout, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ClipboardCheck, Lock, Mail, ShieldCheck, ShoppingBasket, Smartphone, Sparkles, Sprout, UserRound, type LucideIcon } from "lucide-react";
 import { navigate } from "../lib/hooks";
-import { useTelemetry } from "../lib/telemetry";
 import { ROLE_INFO, passwordStrength, type Role, type StaffRole } from "../lib/core";
 import { CHAMBER_IMG, Callout, Logo, PHOTOS, SproutRating, cn } from "../components/kit";
 const ROLE_ICON: Record<Role, LucideIcon> = { operator: Sprout, evaluator: ClipboardCheck, admin: ShieldCheck };
-export const AuthHome = createContext<string | undefined>(undefined);
-function HomeAction({ children, ...props }: { children: ReactNode; className: string; "aria-label"?: string }) {
-    const href = useContext(AuthHome);
-    return href
-      ? <a {...props} href={href} referrerPolicy="no-referrer">{children}</a>
-      : <button {...props} type="button" onClick={() => navigate("/")}>{children}</button>;
-}
 export function AuthLayout({ aside, children, wide }: {
     aside: ReactNode;
     children: ReactNode;
     wide?: boolean;
 }) {
-    return (<div className="min-h-screen bg-canvas lg:grid lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+    return (<div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
       <aside className="relative hidden overflow-hidden bg-forest-900 ss-grain lg:block">{aside}</aside>
-      <main className="flex min-h-screen flex-col">
-        <div className="flex items-center justify-between px-5 py-5 sm:px-10">
-          <HomeAction aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:hidden"><Logo size={36}/></HomeAction>
-          <HomeAction className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 py-2 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</HomeAction>
+      <main className="flex min-h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
+        <div className="flex items-center justify-between px-4 py-4 sm:px-10 sm:py-5">
+          <button type="button" onClick={() => navigate("/")} aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:hidden"><Logo size={36}/></button>
+          <button type="button" onClick={() => navigate("/")} className="ml-auto inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</button>
         </div>
-        <div className="flex flex-1 items-start justify-center px-5 pb-10 sm:px-10 lg:items-center">
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className={cn("w-full", wide ? "max-w-[540px]" : "max-w-[460px]")}>{children}</motion.div>
+        <div className="flex flex-1 items-start justify-center px-4 pb-8 pt-2 sm:px-10 sm:pb-10 lg:items-center lg:pt-0">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className={cn("w-full", wide ? "max-w-[540px]" : "max-w-[440px]")}>{children}</motion.div>
         </div>
         <p className="px-5 pb-6 text-center text-[11px] text-stone-500">SproutSync · secure access to your growing workspace</p>
       </main>
     </div>);
 }
-function AsideShell({ eyebrow, title, accent, children, foot }: {
-    eyebrow: string;
+function AsideShell({ title, accent, children, foot }: {
+    eyebrow?: string;
     title: string;
     accent: string;
     children: ReactNode;
     foot?: ReactNode;
 }) {
-    return (<div className="relative flex h-full min-h-screen flex-col justify-between p-10 xl:p-14">
+    return (<div className="relative flex h-full min-h-dvh flex-col justify-between p-10 xl:p-14">
       <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-emerald-500/20 blur-3xl"/>
       <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-sprout-300/10 blur-3xl"/>
-      <HomeAction className="relative w-fit" aria-label="SproutSync home"><Logo size={40} light subtitle="Smart sprout growing"/></HomeAction>
+      <button onClick={() => navigate("/")} className="relative w-fit" aria-label="SproutSync home"><Logo size={40} light subtitle="Smart sprout growing"/></button>
       <div className="relative">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-sprout-300">{eyebrow}</p>
-        <h2 className="mt-3 max-w-md font-display text-[40px] font-semibold leading-[1.05] text-white xl:text-[46px]">{title} <em className="font-medium text-sprout-300">{accent}</em></h2>
+        <h2 className="max-w-md font-display text-[40px] font-semibold leading-[1.05] text-white xl:text-[46px]">{title} <em className="font-medium text-sprout-300">{accent}</em></h2>
         <div className="mt-8">{children}</div>
       </div>
       <div className="relative text-xs text-forest-200">{foot ?? "One shared record connects growers, quality evaluators, buyers and the administrator."}</div>
@@ -57,14 +48,13 @@ function Bullets({ items }: {
     return <ul className="space-y-3">{items.map((t) => <li key={t} className="flex items-center gap-3 text-[15px] text-forest-50"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sprout-300 text-forest-900"><Check className="h-3.5 w-3.5"/></span>{t}</li>)}</ul>;
 }
 export function SignInAside({ role }: {
-    role: Role;
+    role: Role | "staff";
 }) {
-    const tel = useTelemetry();
     if (role === "evaluator")
         return (<AsideShell eyebrow="For evaluators" title="Fair quality checks," accent="in a few taps.">
       <Bullets items={ROLE_INFO.evaluator.does}/>
       <div className="relative mt-10 w-[340px]">
-        <img src={PHOTOS.harvest} alt="" className="h-52 w-full rounded-[28px] object-cover ring-1 ring-white/10"/>
+        <img src={PHOTOS.harvest} alt="" width={960} height={640} decoding="async" className="h-52 w-full rounded-[28px] object-cover ring-1 ring-white/10"/>
         <div className="absolute -bottom-8 left-6 right-6 rounded-2xl bg-white p-3.5 shadow-2xl">
           <div className="flex items-center justify-between"><p className="text-xs font-bold text-forest-900">Independent quality checks</p><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Rated</span></div>
           <SproutRating value={null} className="mt-1.5"/>
@@ -76,22 +66,52 @@ export function SignInAside({ role }: {
       <Bullets items={ROLE_INFO.admin.does}/>
       <div className="mt-10 flex w-fit items-center gap-3 rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10"><Lock className="h-5 w-5 text-sprout-300"/><p className="text-sm text-forest-100">Separate console with administrator access</p></div>
     </AsideShell>);
+    if (role === "staff") {
+        const roles: [LucideIcon, string, string][] = [
+            [Sprout, "Growers", "Monitor chambers, watering cycles, and harvests"],
+            [ClipboardCheck, "Quality evaluators", "Score batches independently from 1 to 5"],
+            [ShoppingBasket, "Local buyers", "Browse published stores without an account"],
+        ];
+        return (<AsideShell eyebrow="SproutSync workspace" title="From seed to harvest," accent="all in one record.">
+      <div className="relative mb-6 w-full max-w-[380px]">
+        <img src={CHAMBER_IMG} alt="SproutSync automated sprout growing chamber" width={1200} height={800} decoding="async" className="h-44 w-full rounded-[24px] object-cover ring-1 ring-white/10"/>
+      </div>
+      <ul className="grid max-w-md gap-2.5">
+        {roles.map(([Icon, t, d]) => (<li key={t} className="flex items-center gap-3.5 rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sprout-300 text-forest-900"><Icon className="h-4 w-4"/></span>
+            <span><span className="block text-sm font-semibold text-white">{t}</span><span className="text-xs text-forest-200">{d}</span></span>
+          </li>))}
+      </ul>
+    </AsideShell>);
+    }
     return (<AsideShell eyebrow="For growers" title="Your sprouts, watered on time —" accent="even when you're away.">
       <Bullets items={ROLE_INFO.operator.does}/>
       <div className="relative mt-10 w-[360px]">
-        <img src={CHAMBER_IMG} alt="" className="h-60 w-full rounded-[28px] object-cover ring-1 ring-white/10"/>
-        <div className="absolute -right-6 top-6 rounded-2xl bg-white px-3.5 py-2.5 shadow-2xl ss-float"><p className="text-[10px] font-semibold text-stone-500">Clean water</p><p className="tabular text-lg font-bold text-forest-900">{tel.reading.freshTank ?? "—"}%</p></div>
+        <img src={CHAMBER_IMG} alt="SproutSync automated sprout growing chamber" width={1200} height={800} decoding="async" className="h-56 w-full rounded-[28px] object-cover ring-1 ring-white/10"/>
         <div className="absolute -bottom-5 left-5 flex items-center gap-2 rounded-2xl bg-sprout-300 px-3.5 py-2.5 shadow-2xl"><Sparkles className="h-4 w-4 text-forest-900"/><p className="text-xs font-bold text-forest-900">From seed to harvest, all in one place</p></div>
       </div>
     </AsideShell>);
 }
-export function JoinAside() {
+export function JoinAside({ role = "operator" }: { role?: StaffRole }) {
+    const isGrower = role === "operator";
     const steps: [
         LucideIcon,
         string,
         string
-    ][] = [[UserRound, "Choose your role", "Grower or quality evaluator"], [Mail, "Verify your email", "Confirm the link in your email"], [ShieldCheck, "Admin checks your proof", "Controller serial or credential"], [Sparkles, "Start using SproutSync", "You get your own ID and workspace"]];
-    return (<AsideShell eyebrow="Join SproutSync" title="Four simple steps" accent="to get started.">
+    ][] = isGrower
+        ? [
+            [UserRound, "Create your account", "Sign up with Google or email & password"],
+            [Sprout, "Enter farm & mobile details", "Add your controller serial and PH mobile"],
+            [Smartphone, "Verify your 6-digit SMS code", "Quick one-time code sent to your phone"],
+            [ShieldCheck, "Admin approves your chamber", "Unlock live monitoring and your store"],
+        ]
+        : [
+            [UserRound, "Create your account", "Sign up with Google or email & password"],
+            [ClipboardCheck, "Enter institution & ID", "Add your faculty or accreditation ID"],
+            [Mail, "Verify your 6-digit email code", "Sent to your email (auto-verified with Google)"],
+            [ShieldCheck, "Admin approves your credential", "Unlock the quality evaluation board"],
+        ];
+    return (<AsideShell eyebrow={isGrower ? "Join as a grower" : "Join as an evaluator"} title="Four clear steps" accent="to get started.">
       <ol className="relative space-y-5">
         <span className="absolute bottom-4 left-[19px] top-4 w-px bg-white/15"/>
         {steps.map(([Icon, t, d], i) => (<li key={t} className="relative flex items-center gap-4">

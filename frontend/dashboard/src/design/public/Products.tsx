@@ -5,7 +5,7 @@ import { REPORT_REASONS, fmtShort, v } from "../lib/core";
 import { navigate } from "../lib/hooks";
 import { Badge, Button, Callout, Chips, EmptyState, Field, Modal, PHOTOS, SearchInput, Select, Skeleton, SproutRating, Textarea, useToast, cn } from "../components/kit";
 import { PublicLayout } from "./PublicChrome";
-import marketImg from "../../assets/brand/market-handoff.jpg";
+import marketImg from "../../assets/brand/market-handoff.webp";
 export const AVAIL: Record<PublicListing["availability"], {
     label: string;
     tone: "green" | "amber" | "red";

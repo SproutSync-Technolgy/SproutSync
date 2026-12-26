@@ -93,15 +93,18 @@ export function Ecosystem({ initial = "operator", you, showCta = true, className
       <AnimatePresence mode="wait">
         <motion.div key={sel} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-w-0 flex-col rounded-[28px] bg-forest-900 p-4 text-white ss-grain sm:p-6">
           <div className="flex items-center gap-3">
-            <span className={cn("grid h-12 w-12 place-items-center rounded-2xl text-white", n.color)}><n.icon className="h-6 w-6"/></span>
-            <div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sprout-300">{n.role}</p><p className="font-display text-2xl font-semibold">{n.title}{you === sel && <span className="ml-2 align-middle text-xs font-sans font-bold text-sprout-300">(you)</span>}</p></div>
+            <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-white", n.color)}><n.icon className="h-6 w-6"/></span>
+            <div className="min-w-0">
+              <p className="font-display text-2xl font-semibold leading-tight">{n.title}{you === sel && <span className="ml-2 align-middle text-xs font-sans font-bold text-sprout-300">(you)</span>}</p>
+              <p className="mt-0.5 text-xs font-medium text-sprout-300">{n.role}</p>
+            </div>
           </div>
-          <p className="mt-5 text-xs font-bold uppercase tracking-wider text-forest-300">What they do</p>
+          <p className="mt-5 text-xs font-semibold text-forest-200">What they do</p>
           <ul className="mt-2 space-y-2">{n.does.map((d, i) => <li key={d} className="flex gap-2.5 text-sm text-forest-50"><span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-bold text-sprout-300">{i + 1}</span>{d}</li>)}</ul>
-          <p className="mt-5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-forest-300"><Eye className="h-3.5 w-3.5"/>What they see</p>
+          <p className="mt-5 flex items-center gap-1.5 text-xs font-semibold text-forest-200"><Eye className="h-3.5 w-3.5"/>What they see</p>
           <div className="mt-2 flex flex-wrap gap-1.5">{n.sees.map((s) => <span key={s} className="rounded-full bg-white/[0.08] px-2.5 py-1 text-xs text-forest-50 ring-1 ring-white/10">{s}</span>)}</div>
           {(outgoing.length > 0 || incoming.length > 0) && (<>
-              <p className="mt-5 text-xs font-bold uppercase tracking-wider text-forest-300">Connected to</p>
+              <p className="mt-5 text-xs font-semibold text-forest-200">Connected to</p>
               <ul className="mt-2 space-y-1.5 text-sm">
                 {outgoing.map((l) => <li key={`o-${l.to}`} className="flex flex-wrap items-center gap-x-2 text-forest-50"><ArrowRight className="h-3.5 w-3.5 shrink-0 text-sprout-300"/>{l.label.charAt(0).toUpperCase() + l.label.slice(1)} → <button className="font-semibold text-white underline decoration-white/30 underline-offset-2" onClick={() => setSel(l.to)}>{ECO[l.to].title}</button></li>)}
                 {incoming.map((l) => <li key={`i-${l.from}`} className="flex flex-wrap items-center gap-x-2 text-forest-50"><ArrowRight className="h-3.5 w-3.5 shrink-0 rotate-180 text-sky-300"/><button className="font-semibold text-white underline decoration-white/30 underline-offset-2" onClick={() => setSel(l.from)}>{ECO[l.from].title}</button> {l.label}</li>)}

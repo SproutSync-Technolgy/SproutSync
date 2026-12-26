@@ -35,6 +35,10 @@ def test_swagger_and_canonical_openapi_contract():
                 "/api/v1/ready",
                 "/api/v1/workflow/public-report",
                 "/api/v1/auth/register",
+                "/api/v1/mobile/config",
+                "/api/v1/mobile/stores",
+                "/api/v1/mobile/stores/{store_id}",
+                "/api/v1/mobile/stores/{store_id}/report",
             ) or path.startswith("/api/v1/public/stores"):
                 assert not operation.get("security")
             else:

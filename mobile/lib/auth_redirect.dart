@@ -10,14 +10,15 @@ String authCallbackUrl({bool isWeb = kIsWeb, Uri? webLocation}) {
   final location = webLocation ?? Uri.base;
   if (!['http', 'https'].contains(location.scheme) || location.host.isEmpty) {
     throw ArgumentError(
-        'Web authentication requires an HTTP(S) application URL.');
+      'Web authentication requires an HTTP(S) application URL.',
+    );
   }
   return Uri(
-          scheme: location.scheme,
-          host: location.host,
-          port: location.hasPort ? location.port : null,
-          path: location.path)
-      .toString();
+    scheme: location.scheme,
+    host: location.host,
+    port: location.hasPort ? location.port : null,
+    path: location.path,
+  ).toString();
 }
 
 /// Uses the system browser on phones so Google can return through the app link.

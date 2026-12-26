@@ -395,6 +395,11 @@ def perform(action: str, body: ActionInput, user: Principal = Depends(get_curren
     Conflicts return 409, invalid forms 422 and denied roles 403. These writes do
     not operate pumps, rewrite sensor measurements or report external delivery.
     """
+    return run_action(action, body, user, db)
+
+
+def run_action(action, body, user, db, *, device_id=None, handoff=None, commit=True):
+    """A mobile caller can include the receipt in this same transaction."""
     args = body.args
     target = ""
     result_id = None
@@ -402,7 +407,8 @@ def perform(action: str, body: ActionInput, user: Principal = Depends(get_curren
         require(user, "admin", "operator", "evaluator", "pending")
         if action == "markNotices":
             mark_read(db, user, args[0] if args else None)
-            db.commit()
+            if commit:
+                db.commit()
             return {"ok": True}
         if action == "revokeEvaluator":
             require(user, "operator", "admin")
@@ -415,7 +421,10 @@ def perform(action: str, body: ActionInput, user: Principal = Depends(get_curren
         elif action == "startBatch":
             require(user, "operator")
             form = parse(StartBatchInput, args[0] if args else {})
-            device = db.scalar(select(Device).where(Device.owner_id == user.id, Device.is_demo.is_(False)).order_by(Device.id).with_for_update())
+            eligible = select(Device).where(Device.owner_id == user.id, Device.is_demo.is_(False))
+            if device_id is not None:
+                eligible = eligible.where(Device.id == device_id)
+            device = db.scalar(eligible.order_by(Device.id).with_for_update())
             if not device:
                 raise HTTPException(409, "Connect your chamber before starting a batch")
             tray = db.execute(text("select id from trays where device_id=:device and owner_id=:owner and position=:position"), {"device": device.id, "owner": user.id, "position": form.tray}).scalar()
@@ -500,6 +509,8 @@ def perform(action: str, body: ActionInput, user: Principal = Depends(get_curren
                 if not evaluator or not evaluator.is_active or role(evaluator) != "evaluator" or not allowed_owner(db, evaluator, user.id):
                     raise HTTPException(422, "Choose an active evaluator with access to your workspace")
             row = add(db, "quality", user, "pending", {"requestedBy": user.display_name, "notes": string(args, 2, 0, 300)}, batch_id=batch.id, assignee_id=assignee)
+            if handoff is not None:
+                row.payload = {**row.payload, "handoff": handoff}
             target = result_id = row.id
         elif action in {"claimEvaluation", "submitEvaluation"}:
             require(user, "evaluator")
@@ -799,7 +810,8 @@ def perform(action: str, body: ActionInput, user: Principal = Depends(get_curren
         elif action in {"moderateReport", "reinstateListing"}:
             notify(db, [listing.owner_id], "report", "Store review updated", "Check your store details for the latest decision.", "listing")
         audit(db, user, action, target)
-        db.commit()
+        if commit:
+            db.commit()
         return {"ok": True, "id": result_id, "message": "Saved to the workspace record. No equipment command was sent."}
     except IntegrityError as error:
         db.rollback()
@@ -826,6 +838,11 @@ def public_report(body: PublicReportInput, request: Request, db: Session = Depen
     Returns only a receipt, without sender identity, store owner ID or private
     account fields. It does not send an email or decide a moderation outcome.
     """
+    save_public_report(body, request, db)
+    return {"ok": True, "message": "Your report was saved for administrator review."}
+
+
+def check_report_limit(request, db):
     host = request.client.host if request.client else "unknown"
     sender = sha256(host.encode()).hexdigest()
     if db.get_bind().dialect.name == "postgresql":
@@ -836,11 +853,18 @@ def public_report(body: PublicReportInput, request: Request, db: Session = Depen
         raise HTTPException(429, "Please wait before sending another report", headers={"Retry-After": "900"})
     db.add(ReportAttempt(sender=sender, created_at=now()))
     db.commit()
+
+
+def save_public_report(body, request, db, *, commit=True):
+    if commit:
+        check_report_limit(request, db)
     listing = db.scalar(select(StoreListing).join(User, StoreListing.owner_id == User.id).where(StoreListing.id == body.storeId, StoreListing.published.is_(True), StoreListing.moderation == "visible", User.is_active.is_(True), User.role == "operator"))
     if not listing:
         raise HTTPException(404, "Published store not found")
     row = WorkflowRecord(kind="report", owner_id=listing.owner_id, status="open", payload={"storeId": listing.id, "reason": body.reason, "details": body.details, "source": body.source})
     db.add(row)
     notify(db, administrators(db), "report", "New store report", "Review the report in moderation.", "moderation")
-    db.commit()
-    return {"ok": True, "message": "Your report was saved for administrator review."}
+    db.flush()
+    if commit:
+        db.commit()
+    return row.id

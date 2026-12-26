@@ -3,14 +3,16 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Bell, Camera, CheckCircle2, Cpu, Download, Droplet, Droplets, FileBarChart, FlaskConical, Gauge, HardDrive, Hand, Info, Printer, RotateCcw, Scale, Server, Waves, Wrench, type LucideIcon, } from "lucide-react";
 import { PLAIN, READING_KEYS, SENSOR_META, can, fmtDate, fmtDateTime, fmtNum, fmtTime, pageLabel, plainRange, plainStatus, rangeFor, timeAgo, toCSV, downloadFile, v, type Alert, type Component, type IrrigationCycle, type Maintenance, type SensorKey, } from "../../lib/core";
 import { useNow, useSearchParam } from "../../lib/hooks";
+import { matchesStructuredQuery, useUrlTableState } from "../../lib/query";
 import { approvedProfile, batchWater, chamberFor, dailyWater, useStore } from "../../lib/store";
 import { LIVE_CHAMBER, useTelemetry } from "../../lib/telemetry";
-import { Badge, Button, Callout, Card, CardHeader, Chips, Disclosure, Drawer, EmptyState, Field, InfoTip, Metric, Modal, PageHeader, Pagination, Rows, Segmented, Select, StatusDot, Table, Tabs, Textarea, ToneIcon, cn, levelTone, useConfirm, useToast, type Tone, } from "../../components/kit";
+import { bulkAcknowledgeAlerts } from "../../../data/workspace";
+import { Badge, BulkActionBar, Button, Callout, Card, CardHeader, Chips, DataToolbar, Disclosure, Drawer, EmptyState, Field, InfoTip, Metric, Modal, PageHeader, Pagination, Rows, Segmented, Select, StatusDot, Table, TablePaginationBar, Tabs, Textarea, ToneIcon, cn, levelTone, useConfirm, useToast, type Tone, } from "../../components/kit";
 import { BarsMini, Ring, TankBar, TrendChart, WaterChart } from "../../components/charts";
 import { useWorkspace } from "../Workspace";
 import { AlertActionModal, AlertCard, COLORS, ConditionCard, ConditionDrawer, WateringControl, plainReason } from "../parts";
 /* ---------------- Conditions (readings) ---------------- */
-export function ReadingsPage() {
+export function ReadingsPage({ embedded = false }: { embedded?: boolean }) {
     const { role, page, guide } = useWorkspace();
     const { db, me } = useStore();
     const tel = useTelemetry();
@@ -35,15 +37,23 @@ export function ReadingsPage() {
         toast({ title: "Spreadsheet downloaded", description: `${rows.length} recorded rows.` });
     };
     return (<div className="space-y-6">
-      <PageHeader title={pageLabel(role, page)} guide={guide} description="What the sensors inside the chamber are feeling right now. Green is good, amber means take a look." actions={options.length > 1 && (<Select aria-label="Chamber" value={chamberId} onChange={(e) => setChamberId(e.target.value)} className="h-9 w-56 rounded-full text-xs font-semibold">{options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>)}/>
-
-      <div className={cn("flex flex-wrap items-center gap-4 rounded-[24px] p-5", snap.state !== "live" ? "bg-stone-100" : issues.length ? "bg-gradient-to-r from-amber-50 to-white ring-1 ring-amber-200" : "bg-gradient-to-r from-emerald-50 to-white ring-1 ring-emerald-200")}>
-        <ToneIcon icon={snap.state !== "live" ? Info : issues.length ? AlertTriangle : CheckCircle2} tone={snap.state !== "live" ? "gray" : issues.length ? "amber" : "green"} size="lg"/>
-        <div className="min-w-0 flex-1">
-          <p className="text-lg font-bold text-forest-900">{snap.state === "offline" ? "This chamber is offline" : snap.state === "stale" ? "Readings are delayed" : issues.length ? `${issues.length} thing${issues.length === 1 ? "" : "s"} to look at` : "All conditions look good"}</p>
-          <p className="text-sm text-stone-600">{snap.state === "offline" ? "No readings are arriving. They'll appear again when it reconnects." : issues.length ? issues.map((x) => `${PLAIN[x.k].name}: ${x.st.word.toLowerCase()}`).join(" · ") : "Warmth, moisture, water and darkness are all in their good range."}</p>
+      {!embedded ? (
+        <PageHeader title={pageLabel(role, page)} guide={guide} description="What the sensors inside the chamber are feeling right now. Green is good, amber means take a look." actions={options.length > 1 && (<Select aria-label="Chamber" value={chamberId} onChange={(e) => setChamberId(e.target.value)} className="h-9 w-56 rounded-full text-xs font-semibold">{options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>)}/>
+      ) : options.length > 1 ? (
+        <div className="flex items-center justify-end">
+          <Select aria-label="Chamber" value={chamberId} onChange={(e) => setChamberId(e.target.value)} className="h-9 w-full rounded-full text-xs font-semibold sm:w-56">{options.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
         </div>
-        <span className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 ring-1 ring-line"><StatusDot tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} pulse={snap.state === "live"}/>{snap.state === "live" ? "Live · refreshed every 2 s" : snap.lastAt ? `Last reading ${timeAgo(new Date(snap.lastAt).toISOString())}` : "No data"}</span>
+      ) : null}
+
+      <div className={cn("flex flex-col gap-3 rounded-[24px] p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-5", snap.state !== "live" ? "bg-stone-100" : issues.length ? "bg-gradient-to-r from-amber-50 to-white ring-1 ring-amber-200" : "bg-gradient-to-r from-emerald-50 to-white ring-1 ring-emerald-200")}>
+        <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
+          <ToneIcon icon={snap.state !== "live" ? Info : issues.length ? AlertTriangle : CheckCircle2} tone={snap.state !== "live" ? "gray" : issues.length ? "amber" : "green"} size="lg"/>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold text-forest-900 sm:text-lg">{snap.state === "offline" ? "This chamber is offline" : snap.state === "stale" ? "Readings are delayed" : issues.length ? `${issues.length} thing${issues.length === 1 ? "" : "s"} to look at` : "All conditions look good"}</p>
+            <p className="mt-0.5 text-sm leading-snug text-stone-600">{snap.state === "offline" ? "No readings are arriving. They'll appear again when it reconnects." : issues.length ? issues.map((x) => `${PLAIN[x.k].name}: ${x.st.word.toLowerCase()}`).join(" · ") : "Warmth, moisture, water and darkness are all in their good range."}</p>
+          </div>
+        </div>
+        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 ring-1 ring-line"><StatusDot tone={snap.state === "live" ? "green" : snap.state === "stale" ? "amber" : "gray"} pulse={snap.state === "live"}/>{snap.state === "live" ? "Live · refreshed every 2 s" : snap.lastAt ? `Last reading ${timeAgo(new Date(snap.lastAt).toISOString())}` : "No data"}</span>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -206,21 +216,74 @@ function CycleRow({ c }: {
 /* ---------------- Alerts ---------------- */
 export function AlertsPage() {
     const { role, guide } = useWorkspace();
-    const { db, me } = useStore();
-    const tel = useTelemetry();
+    const { db, me, actions, refresh } = useStore();
     const toast = useToast();
+    const confirm = useConfirm();
     const p = approvedProfile(db);
     const chId = chamberFor(db, me?.id)?.id;
     const scope = role === "operator" ? db.alerts.filter((a) => a.chamberId === chId) : db.alerts;
     const [tab, setTab] = useState<"active" | "acknowledged" | "resolved" | "all">("active");
     const [sev, setSev] = useState<"all" | "critical" | "warning">("all");
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const table = useUrlTableState({ defaultLimit: 20, paramPrefix: "al" });
     const [action, setAction] = useState<{
         a: Alert;
         mode: "ack" | "resolve";
     } | null>(null);
-    const [fault, setFault] = useState<SensorKey>("waterTemp");
-    const list = scope.filter((a) => tab === "all" || a.state === tab).filter((a) => sev === "all" || a.severity === sev).sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    const list = scope
+        .filter((a) => tab === "all" || a.state === tab)
+        .filter((a) => sev === "all" || a.severity === sev)
+        .filter((a) => {
+            const place = db.chambers.find((c) => c.id === a.chamberId)?.name ?? "";
+            return matchesStructuredQuery(table.parsed, {
+                text: `${a.id} ${a.title} ${a.source} ${a.recommendation} ${place}`,
+                fields: { severity: a.severity, status: a.state },
+                date: a.lastAt,
+            });
+        })
+        .sort((a, b) => {
+            if (a.severity !== b.severity) return a.severity === "critical" ? -1 : 1;
+            return b.lastAt.localeCompare(a.lastAt);
+        });
+    const paged = list.slice((table.page - 1) * table.limit, table.page * table.limit);
     const canAck = can(role, "alert.acknowledge");
+    const isAdmin = role === "admin";
+    const activeSelectable = paged.filter((a) => a.state === "active");
+    const toggleSelect = (id: string) => setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    const runBulkAck = async () => {
+        if (!selectedIds.length) return;
+        const ok = await confirm({
+            title: `Acknowledge ${selectedIds.length} alert${selectedIds.length === 1 ? "" : "s"}?`,
+            description: "Selected active alerts will be marked as being handled and recorded in the audit trail.",
+            confirmLabel: "Acknowledge selected",
+        });
+        if (!ok) return;
+        setBulkBusy(true);
+        try {
+            const numericIds = selectedIds.map((id) => Number(id.replace(/\D/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+            if (isAdmin && numericIds.length === selectedIds.length) {
+                try {
+                    const res = await bulkAcknowledgeAlerts(numericIds);
+                    toast({ title: `${res.updated_count} alert${res.updated_count === 1 ? "" : "s"} acknowledged` });
+                    setSelectedIds([]);
+                    await refresh();
+                    return;
+                } catch {
+                    /* fall back to per-alert workflow action if synthetic IDs */
+                }
+            }
+            let done = 0;
+            for (const id of selectedIds) {
+                const r = await actions.ackAlert(id);
+                if (r.ok) done += 1;
+            }
+            toast({ title: `${done} alert${done === 1 ? "" : "s"} acknowledged` });
+            setSelectedIds([]);
+        } finally {
+            setBulkBusy(false);
+        }
+    };
     const count = (s: Alert["state"]) => scope.filter((a) => a.state === s).length;
     const rules: [
         string,
@@ -237,15 +300,64 @@ export function AlertsPage() {
     ] : [];
     return (<div className="space-y-6">
       <PageHeader title="Alerts" guide={guide} description="When something in the chamber needs a look, it shows up here with what happened and what to do."/>
-      {!canAck && <Callout tone="blue">You can see alerts. Only the chamber's grower can say "I'm on it" or mark them fixed.</Callout>}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <Tabs value={tab} onChange={setTab} items={[{ id: "active", label: "Needs action", count: count("active") }, { id: "acknowledged", label: "Being handled", count: count("acknowledged") }, { id: "resolved", label: "Fixed", count: count("resolved") }, { id: "all", label: "All", count: scope.length }]}/>
-        <Chips value={sev} onChange={setSev} options={[{ id: "all", label: "Any level" }, { id: "critical", label: "Urgent" }, { id: "warning", label: "Heads-up" }]}/>
-      </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {list.length ? list.map((a) => <AlertCard key={a.id} a={a} place={role !== "operator" ? db.chambers.find((c) => c.id === a.chamberId)?.name : undefined} onAck={canAck ? () => setAction({ a, mode: "ack" }) : undefined} onResolve={canAck ? () => setAction({ a, mode: "resolve" }) : undefined}/>)
-            : <Card className="lg:col-span-2"><EmptyState icon={CheckCircle2} title={tab === "active" ? "Nothing needs action" : "No alerts here"} description="If a sensor is offline it can't raise alerts, so keep an eye on the connection too."/></Card>}
-      </div>
+      {!canAck && !isAdmin && <Callout tone="blue">You can see alerts. Only the chamber's grower can say "I'm on it" or mark them fixed.</Callout>}
+      <Card className="overflow-hidden p-0">
+        <DataToolbar
+          q={table.q}
+          onQChange={table.setQ}
+          placeholder="Search alerts or type severity:critical"
+          syntaxHint="Try severity:critical, severity:warning, or after:2026-12-01"
+          onAddToken={table.addToken}
+          onRemoveToken={table.removeToken}
+          onClearAll={table.clearQuery}
+          filterGroups={[
+            { key: "severity", label: "Severity", options: [{ value: "critical", label: "Urgent" }, { value: "warning", label: "Heads-up" }] },
+          ]}
+          left={<Tabs value={tab} onChange={(next) => { setTab(next); table.setPage(1); setSelectedIds([]); }} items={[{ id: "active", label: "Needs action", count: count("active") }, { id: "acknowledged", label: "Being handled", count: count("acknowledged") }, { id: "resolved", label: "Fixed", count: count("resolved") }, { id: "all", label: "All", count: scope.length }]}/>}
+          right={<Chips value={sev} onChange={(next) => { setSev(next); table.setPage(1); }} options={[{ id: "all", label: "Any level" }, { id: "critical", label: "Urgent" }, { id: "warning", label: "Heads-up" }]}/>}
+        />
+        {(isAdmin || canAck) && (
+          <BulkActionBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+            <Button size="xs" loading={bulkBusy} icon={CheckCircle2} onClick={runBulkAck}>Acknowledge selected</Button>
+          </BulkActionBar>
+        )}
+        <div className="p-4">
+          {(isAdmin || canAck) && activeSelectable.length > 0 && (
+            <div className="mb-3 flex items-center justify-between text-xs text-stone-500">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-forest-800">
+                <input
+                  type="checkbox"
+                  checked={activeSelectable.every((a) => selectedIds.includes(a.id))}
+                  onChange={(e) => setSelectedIds(e.target.checked ? activeSelectable.map((a) => a.id) : [])}
+                  className="h-4 w-4 rounded accent-emerald-600"
+                />
+                Select all active alerts on this page ({activeSelectable.length})
+              </label>
+              <span>Urgent alerts pinned first</span>
+            </div>
+          )}
+          <div className="grid gap-3 lg:grid-cols-2">
+            {paged.length ? paged.map((a) => (
+              <div key={a.id} className="relative">
+                {(isAdmin || canAck) && a.state === "active" && (
+                  <label className="absolute right-3.5 top-3.5 z-10 grid h-6 w-6 cursor-pointer place-items-center rounded-md bg-white/90 shadow-xs ring-1 ring-line">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select alert ${a.title}`}
+                      checked={selectedIds.includes(a.id)}
+                      onChange={() => toggleSelect(a.id)}
+                      className="h-4 w-4 rounded accent-emerald-600"
+                    />
+                  </label>
+                )}
+                <AlertCard a={a} place={role !== "operator" ? db.chambers.find((c) => c.id === a.chamberId)?.name : undefined} onAck={canAck ? () => setAction({ a, mode: "ack" }) : undefined} onResolve={canAck ? () => setAction({ a, mode: "resolve" }) : undefined}/>
+              </div>
+            ))
+                : <div className="lg:col-span-2"><EmptyState icon={CheckCircle2} title={tab === "active" ? "Nothing needs action" : "No alerts here"} description="If a sensor is offline it can't raise alerts, so keep an eye on the connection too."/></div>}
+          </div>
+        </div>
+        <TablePaginationBar page={table.page} limit={table.limit} total={list.length} onPageChange={table.setPage} onLimitChange={table.setLimit} pageSizes={[10, 20, 50]} noun="alerts"/>
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Disclosure title="How alerts work">
           <ol className="space-y-2.5 text-sm text-stone-600">{[[Bell, "An alert appears when a reading leaves its good range or a part acts up."], [Hand, "Press “I'm on it” so everyone knows someone is handling it."], [CheckCircle2, "Fix the problem, then press “Mark as fixed” and say what you did."]].map(([I, t], i) => { const Icon = I as LucideIcon; return <li key={i} className="flex gap-2.5"><Icon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"/>{t as string}</li>; })}</ol>
@@ -256,7 +368,6 @@ export function AlertsPage() {
           <p className="mt-2 text-[11px] text-stone-500">From the approved growing recipe v{p?.version ?? "—"} (still being tested).</p>
         </Disclosure>
       </div>
-      {canAck && (<></>)}
       <AlertActionModal alert={action?.a ?? null} mode={action?.mode ?? "ack"} onClose={() => setAction(null)}/>
     </div>);
 }

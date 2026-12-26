@@ -69,9 +69,8 @@ export function ProfilePage() {
         <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
           <Avatar name={me.name} size={72} className="ring-4 ring-white/10"/>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-sprout-300">{info.title} · {info.short} · {me.serialId}</p>
-            <h1 className="mt-1 font-display text-[30px] font-semibold leading-tight">{me.name}</h1>
-            <p className="mt-1 text-sm text-forest-100">{me.organization || me.org}{me.city ? ` · ${me.city}` : ""}</p>
+            <h1 className="font-display text-[26px] font-semibold leading-tight sm:text-[30px]">{me.name}</h1>
+            <p className="mt-1 text-sm text-forest-100">{[info.title, me.organization || me.org, me.city].filter(Boolean).join(" · ")}</p>
           </div>
           <div className="flex flex-wrap gap-2 sm:flex-col sm:items-end">
             {me.emailVerified && <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-forest-50 ring-1 ring-white/10"><BadgeCheck className="h-3.5 w-3.5 text-sprout-300"/>Email confirmed</span>}
@@ -85,7 +84,7 @@ export function ProfilePage() {
           <Card>
             <CardHeader icon={UserRound} title="Your details" description="Your name and email are protected — changing them needs a quick check."/>
             <div className="divide-y divide-line rounded-2xl border border-line">
-              <DetailRow label="Full name" locked value={me.name} info="Names are locked after sign-up so records stay trustworthy. An administrator reviews corrections." action={pendingName ? <Badge tone="amber">Correction pending: {pendingName.requested}</Badge> : <Button size="xs" variant="outline" onClick={() => setModal("name")}>Request a correction</Button>}/>
+              <DetailRow label="Full name" locked value={me.name} info={role === "admin" ? "Superadmins can update administrator names from Accounts." : "Names are locked after sign-up so records stay trustworthy. An administrator reviews corrections."} action={role === "admin" ? undefined : pendingName ? <Badge tone="amber">Correction pending: {pendingName.requested}</Badge> : <Button size="xs" variant="outline" onClick={() => setModal("name")}>Request a correction</Button>}/>
               <DetailRow label="Email" locked value={<span className="inline-flex items-center gap-1">{me.email}{me.emailVerified && <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" aria-label="Confirmed"/>}</span>} info="Your authentication provider confirms the address before switching." action={<Button size="xs" variant="outline" icon={Mail} onClick={() => setModal("email")}>Change email</Button>}/>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -124,15 +123,19 @@ export function ProfilePage() {
             </Disclosure>
           </Card>
           <Card>
-            <CardHeader icon={LifeBuoy} title="Help & support" description="Stuck? Say which screen you were on and what you were trying to do."/>
+            <CardHeader icon={LifeBuoy} title="Help & support" description={role === "admin" ? "Review grower and evaluator support messages or open the admin guide." : "Stuck? Say which screen you were on and what you were trying to do."}/>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => setModal("support")}>Ask for help</Button>
+              {role === "admin" ? (
+                <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => go("support")}>Open support inbox</Button>
+              ) : (
+                <Button variant="outline" size="sm" icon={LifeBuoy} onClick={() => setModal("support")}>Ask for help</Button>
+              )}
               <Button variant="ghost" size="sm" icon={BookOpen} onClick={() => go("help")}>Open the guide</Button>
             </div>
           </Card>
-          <div className="flex items-center justify-between gap-3 rounded-[22px] border border-line bg-white p-4">
-            <p className="min-w-0 truncate text-sm text-stone-500">Signed in as <b className="font-semibold text-forest-900">{me.email}</b></p>
-            <Button variant="outline" size="sm" icon={LogOut} onClick={signOut}>Sign out</Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-line bg-white p-4">
+            <p className="min-w-0 flex-1 truncate text-sm text-stone-500">Signed in as <b className="font-semibold text-forest-900">{me.email}</b></p>
+            <Button variant="outline" size="sm" className="shrink-0" icon={LogOut} onClick={signOut}>Sign out</Button>
           </div>
         </div>
       </div>

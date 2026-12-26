@@ -97,9 +97,7 @@ test("direct storefront lookup works beyond the directory page and pagination ke
 test("role entry is separate from grants and real sign-in keeps password form labels", async ({ page }) => {
   await directory(page);
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await page.getByRole("list",{name:"Choose your role"}).getByRole("button",{name:/^Quality checker/}).click();
-  await expect(page.getByLabel("Email address",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to SproutSync" })).toBeVisible();
   await expect(page.getByLabel("Email address", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await page.screenshot({ path: "../../.tools/prototype-sign-in-desktop.png", fullPage: true });
