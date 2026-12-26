@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+import re
 import time
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -13,6 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from fastapi import Response
 from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
@@ -22,6 +25,14 @@ from app.config import settings
 from app.mqtt import bridge
 
 logger = logging.getLogger(__name__)
+
+
+def set_release_headers(response: Response) -> None:
+    """Expose only a valid deployed revision so clients can verify a rollout."""
+    revision = os.getenv("RENDER_GIT_COMMIT", "")
+    if re.fullmatch(r"[0-9a-f]{40}", revision):
+        response.headers["X-SproutSync-Revision"] = revision
+    response.headers["Cache-Control"] = "no-store"
 
 
 class ConnectionCheck(BaseModel):

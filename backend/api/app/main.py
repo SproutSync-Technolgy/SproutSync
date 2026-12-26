@@ -3,8 +3,6 @@
 import hashlib
 import hmac
 import logging
-import os
-import re
 import secrets
 import smtplib
 from contextlib import asynccontextmanager
@@ -42,7 +40,7 @@ from app.permissions import PERMISSIONS, canonical_role, require_permission
 from app.mqtt import bridge
 from app.api_documentation import API_DESCRIPTION, API_TAGS, install_openapi_docs
 from app.docs_portal import install_docs_portal
-from app.monitoring import ConnectionsResponse, ReadinessResponse, connection_snapshot, readiness_probe
+from app.monitoring import ConnectionsResponse, ReadinessResponse, connection_snapshot, readiness_probe, set_release_headers
 
 logger = logging.getLogger(__name__)
 
@@ -384,10 +382,7 @@ def health(response: Response) -> HealthResponse:
     restart checks. Use /api/v1/ready for database/schema readiness and the
     protected /api/v1/system/connections for other service diagnostics.
     """
-    revision = os.getenv("RENDER_GIT_COMMIT", "")
-    if re.fullmatch(r"[0-9a-f]{40}", revision):
-        response.headers["X-SproutSync-Revision"] = revision
-    response.headers["Cache-Control"] = "no-store"
+    set_release_headers(response)
     return HealthResponse(status="ok", service="sproutsync-api")
 
 
