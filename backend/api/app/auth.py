@@ -164,6 +164,40 @@ async def _fetch_supabase_profile(
     return profile, credentials.credentials
 
 
+async def get_mobile_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve an existing staff identity without provisioning or linking accounts."""
+    from app.permissions import canonical_role
+
+    def deny(code, message):
+        raise HTTPException(403, {"code": code, "detail": message})
+
+    profile, token = await _fetch_supabase_profile(credentials)
+    subject = str(profile["id"])
+    email = profile["email"].strip().lower()
+    if db.scalar(select(Admin.id).where(Admin.auth_user_id == subject)) is not None:
+        deny("ADMIN_WEB_ONLY", "Use the web admin console with your six-digit code.")
+    user = db.scalar(select(User).where(User.google_subject == subject))
+    if not user:
+        if db.scalar(select(User.id).where(User.email == email)) is not None:
+            deny("IDENTITY_MISMATCH", "This sign-in method does not match your account.")
+        deny("ACCOUNT_NOT_FOUND", "Use an existing staff account approved on the web portal.")
+    if user.email.lower() != email or not profile.get("email_confirmed_at"):
+        deny("IDENTITY_MISMATCH", "Verify your original email or contact your administrator.")
+    if not user.is_active:
+        deny("ACCOUNT_INACTIVE", "This account is inactive. Contact your administrator.")
+    role = canonical_role(user.role)
+    if role == "admin":
+        deny("ADMIN_WEB_ONLY", "Use the web admin console with your six-digit code.")
+    if role == "pending":
+        deny("ACCOUNT_PENDING_APPROVAL", "Your application is awaiting administrator approval.")
+    if role not in ("operator", "evaluator"):
+        deny("ROLE_UNSUPPORTED_ON_MOBILE", "Use an approved grower or quality checker account.")
+    return attach_auth_context(user, profile, token)
+
+
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Session = Depends(get_db),

@@ -400,6 +400,16 @@ class AdminAlertReceipt(Base):
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class MobileReceipt(Base):
+    """Private, short-lived replay guard. Never stores request bodies or tokens."""
+
+    __tablename__ = "mobile_idempotency_keys"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class ReportAttempt(Base):
     __tablename__ = "report_attempts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
