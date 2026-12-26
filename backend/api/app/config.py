@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     iprogsms_api_token: str = ""
     mqtt_enabled: bool = True
     mobile_supervised_irrigation: bool = False
-    mobile_google_existing_only: bool = False
+    # The API also requires the database callback guard before advertising Google.
+    mobile_google_existing_only: bool = True
     mobile_min_clean_percent: int = Field(default=20, ge=1, le=100)
     mobile_max_waste_percent: int = Field(default=80, ge=0, lt=100)
     mqtt_broker_url: str = "wss://k11f016c.ala.asia-southeast1.emqxsl.com:8084/mqtt"

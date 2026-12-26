@@ -33,9 +33,9 @@ flutter run --dart-define-from-file=config.local.json
 
 ## Server prerequisites
 
-1. Validate the Alembic chain, then apply through `0034_mobile_bff_support` on the target environment before serving this app. The new migration stores write receipts in a server-only table and adds the optional email summary preference. The validation command uses a rollback transaction. It leaves the schema unchanged.
+1. Validate the Alembic chain, then apply through `0035_mobile_google_guard` on the target Supabase project. Revision 0034 stores write receipts and the optional email summary preference. Revision 0035 guards Google sign-in for the app. The migration validation command rolls back its changes.
 2. Deploy FastAPI with the mobile router. Check `GET /api/v1/mobile/config`, `GET /api/v1/mobile/stores` and both approved staff roles on the same server. A missing router prevents browsing and staff access. The previous public APK should stay available until the API is ready.
-3. Confirm the callback and recovery email setup below. Verify unknown, pending, inactive, admin and mismatched identities. Keep the Google and irrigation switches off until their separate checks pass.
+3. Confirm the callback and recovery email setup below. Verify unknown, pending, inactive, admin and mismatched identities. Keep remote watering disabled until the supervised hardware checks pass.
 4. Verify the dashboard and admin builds, including the web application and staff verification paths. Test a signed production candidate before public distribution.
 
 From the repository root, use a configured backend virtual environment.
@@ -44,6 +44,7 @@ From the repository root, use a configured backend virtual environment.
 $env:PYTHONPATH = "$PWD/backend/api"
 backend/api/.venv/Scripts/python.exe scripts/validate_pending_migrations.py
 backend/api/.venv/Scripts/python.exe scripts/check_mobile_auth.py
+backend/api/.venv/Scripts/python.exe scripts/verify_mobile_google_guard.py
 ```
 
 ### Authentication and password recovery
@@ -51,7 +52,9 @@ backend/api/.venv/Scripts/python.exe scripts/check_mobile_auth.py
 * Supabase Auth manages tokens and password recovery. The API resolves an already-linked subject with a verified matching email. Selecting a role only changes the sign-in guidance. The verified account controls access.
 * Keep the existing web redirects. Add exactly `io.sproutsync.app://login-callback/` in Supabase **Authentication → URL Configuration → Redirect URLs**. Google Cloud's web client uses `https://<project>.supabase.co/auth/v1/callback`. If the phone opens localhost, check the Supabase allowlist and start a fresh browser session.
 * The callback check inspects its own authorization flow without completing a Google login or sending a message. With opaque OAuth state it can use a read-only database lookup. A match verifies the redirect configuration only.
-* Keep `MOBILE_GOOGLE_EXISTING_ONLY=false` until the identity provider rejects new mobile Google identities before creation. Test with an approved identity and an unknown one, checking both Auth and application tables. The mobile API cannot prevent a provider from creating its own identity. Review [Supabase's before-user-created hook](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook) and verify web provisioning separately.
+* Android uses PKCE. [Supabase Auth](https://github.com/supabase/auth/blob/master/internal/api/external.go#L195-L239) sets the flow's user ID in the transaction that handles the Google identity. The trigger on `auth.flow_state` rejects the mobile Google callback unless that ID belongs to an active grower or evaluator outside the admin roster. Rejection rolls back that transaction. Web signup and recovery have separate callbacks. The API also checks the verified email, subject, account status and role on every staff request.
+* The app fetches `/api/v1/mobile/config` on each Google tap. The flag requires the enabled database trigger. Set `MOBILE_GOOGLE_EXISTING_ONLY=false` to turn the button's sign-in flow off during an incident. The production check will flag the outage. Email sign-in remains available.
+* The guard depends on the hosted Auth schema and PKCE transaction. Recheck it after provider upgrades or callback changes. The rollback test needs one verified account per staff role and only changes synthetic flow rows. Separately test the browser handoff on Android with approved and unknown accounts and verify that the latter leaves no new identity. Check web Google registration separately.
 * For a forgotten password, send the recovery email, enter the 6–8 digit recovery code and choose a new password. A new code can be requested after 60 seconds. Configure the Supabase recovery template to include the token. Recovery links also require the native callback. Sign in again after reset. See [workspace setup](../docs/workspace-release.md).
 
 ### Chamber controls

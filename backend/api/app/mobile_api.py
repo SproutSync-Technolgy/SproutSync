@@ -40,18 +40,40 @@ DB = Annotated[Session, Depends(get_db)]
 Key = Annotated[UUID | None, Header(alias="Idempotency-Key")]
 
 
+def mobile_google_ready(db: Session) -> bool:
+    """Fail closed on installations without the mobile Google PKCE guard."""
+    if (
+        not settings.mobile_google_existing_only
+        or db.get_bind().dialect.name != "postgresql"
+    ):
+        return False
+    return bool(
+        db.scalar(
+            text("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_catalog.pg_trigger
+            WHERE tgrelid = pg_catalog.to_regclass('auth.flow_state')
+              AND tgname = 'sproutsync_mobile_google_guard'
+              AND tgfoid = pg_catalog.to_regprocedure('public.sproutsync_mobile_google_guard()')
+              AND tgenabled IN ('O', 'A') AND NOT tgisinternal
+        )
+    """)
+        )
+    )
+
+
 @router.get(
     "/config",
     description="Read supported versions, session timing and available capabilities without authentication. Guest requests are anonymous. Only published information is available.",
 )
-def config():
+def config(db: DB):
     return dict(
         min_supported_version="0.6.0",
         latest_version="0.6.0",
         idle_timeout_seconds=900,
         idle_warning_seconds=60,
         water_now_enabled=settings.mobile_supervised_irrigation,
-        google_existing_only=settings.mobile_google_existing_only,
+        google_existing_only=mobile_google_ready(db),
         photo_uploads_enabled=False,
     )
 
@@ -61,7 +83,7 @@ def config():
     description="Verify an existing approved grower or quality checker without creating or linking users. An active approved staff session is required. Mobile access excludes administrators.",
 )
 def session(user: Staff, db: DB):
-    return {**views.session_view(db, user), "config": config()}
+    return {**views.session_view(db, user), "config": config(db)}
 
 
 class Profile(work.Form):
