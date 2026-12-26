@@ -1,4 +1,4 @@
-"""Run the workflow API on an isolated TLS loopback port for Android USB tests.
+"""Run the mobile and workflow APIs on a TLS loopback port for Android USB tests.
 
 Only the public certificate goes into the APK. This server shares the normal
 authentication and workflow dependencies, without starting the MQTT consumer.
@@ -44,17 +44,21 @@ def public_certificate():
     cert = x509.load_pem_x509_certificate(CERT.read_bytes())
     if cert.not_valid_after_utc <= datetime.now(UTC):
         raise RuntimeError("USB certificate expired. Rotate the local pair and rebuild the APK.")
-    return base64.b64encode(cert.public_bytes(serialization.Encoding.DER)).decode("ascii")
+    # Dart on Android imports PEM through SecurityContext. Only the public
+    # certificate is transferred. Encoding it as base64 preserves newlines.
+    return base64.b64encode(cert.public_bytes(serialization.Encoding.PEM)).decode("ascii")
 
 
 if __name__ == "__main__":
     import uvicorn
+    from app.mobile_api import router as mobile_router
     from app.workflows import router
     from fastapi import FastAPI
 
     public_certificate()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(router)
+    app.include_router(mobile_router)
 
     @app.get("/health")
     def health():

@@ -1,10 +1,10 @@
 name: sproutsync_mobile
 description: SproutSync mobile monitoring and evaluation workspace.
 publish_to: "none"
-version: 0.5.2+11
+version: 0.6.0+12
 
 environment:
-  sdk: ">=3.5.0 <4.0.0"
+  sdk: ">=3.8.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -32,7 +32,14 @@ flutter:
     - assets/sprouts-harvest-bowl.jpg
     - assets/figtree-LICENSE.txt
     - assets/fraunces-LICENSE.txt
+    - assets/jetbrainsmono-LICENSE.txt
   fonts:
+    - family: JetBrainsMono
+      fonts:
+      - asset: assets/JetBrainsMono-500.ttf
+        weight: 500
+      - asset: assets/JetBrainsMono-600.ttf
+        weight: 600
     - family: Figtree
       fonts:
       - asset: assets/Figtree-400.ttf
