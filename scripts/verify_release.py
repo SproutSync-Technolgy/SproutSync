@@ -2,9 +2,9 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import time
+from pathlib import Path
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +52,10 @@ def check(sha, local):
             require(headers.get("X-SproutSync-Revision") == sha, f"API revision mismatch at {origin}")
             require(json.loads(data)["status"] == "ok", f"API not healthy at {origin}")
         require(json.loads(fetch(API + "/api/v1/ready")[0])["status"] == "ready", "API not ready")
+        mobile, headers = fetch(API + "/api/v1/mobile/config")
+        require(headers.get("X-SproutSync-Revision") == sha, "Mobile API revision mismatch")
+        require(json.loads(mobile).get("latest_version") == manifest["version"],
+                "Mobile API and Android package versions differ")
         require(json.loads(fetch(HOME + MANIFEST)[0]) == manifest, "Stale release manifest")
         body, headers = fetch(HOME + APK, manifest["size_bytes"])
         require(headers.get_content_type() == "application/vnd.android.package-archive", "APK MIME type")

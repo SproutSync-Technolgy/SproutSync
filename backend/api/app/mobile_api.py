@@ -16,6 +16,7 @@ from app import devices, marketplace, mobile_views as views, workflows as work
 from app.auth import get_mobile_user
 from app.config import settings
 from app.db import get_db
+from app.monitoring import set_release_headers
 from app.models import (
     User,
     Device,
@@ -27,7 +28,7 @@ from app.models import (
 
 
 def private(response: Response):
-    response.headers["Cache-Control"] = "no-store"
+    set_release_headers(response)
     response.headers["Vary"] = "Authorization"
 
 
