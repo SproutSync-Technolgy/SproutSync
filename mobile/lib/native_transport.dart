@@ -10,6 +10,10 @@ http.Client workflowTransport(String origin) {
   if (origin != 'https://127.0.0.1:8443' || pin.isEmpty) return http.Client();
   final tls = SecurityContext(withTrustedRoots: false)
     ..setTrustedCertificatesBytes(base64Decode(pin));
-  final client = HttpClient(context: tls)..findProxy = (_) => 'DIRECT';
+  // Release the loopback connection before the USB server's keep-alive
+  // deadline. ADB reverse can delay the peer's close notification.
+  final client = HttpClient(context: tls)
+    ..idleTimeout = const Duration(seconds: 3)
+    ..findProxy = (_) => 'DIRECT';
   return IOClient(client);
 }

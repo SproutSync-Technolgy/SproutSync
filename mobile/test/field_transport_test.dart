@@ -2,73 +2,121 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:sproutsync_mobile/field_data.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:sproutsync_mobile/core/network/mobile_api_client.dart';
+import 'package:sproutsync_mobile/features/scanner/label_scanner_screen.dart';
 
 void main() {
   test(
-      'loads both chambers in a single current-state request, keeping owner isolation',
-      () async {
-    final requests = <String>[];
-    var failLive = false;
-    final transport = MockClient((request) async {
-      final table = request.url.pathSegments.last;
-      requests.add(table);
-      Object body = [];
-      if (table == 'batches') {
-        expect(request.url.queryParameters['select'],
-            contains('trays(position,device_id)'));
-        body = [
-          {
-            'id': 20,
-            'tray_id': 46,
-            'assigned_tray': {'device_id': 7, 'position': 1}
+    'an interrupted connection retries a read once and never replays a write',
+    () async {
+      var reads = 0;
+      var writes = 0;
+      final client = MobileApi(
+        () => 'staff',
+        origin: 'https://api.example',
+        timeZone: 'Asia/Manila',
+        transport: MockClient((request) async {
+          if (request.method == 'GET') {
+            if (++reads == 2) return http.Response('{}', 200);
+          } else {
+            writes++;
           }
-        ];
-      } else if (table == 'devices') {
-        body = [
-          {'id': 7, 'owner_id': 12},
-          {'id': 8, 'owner_id': 12},
-          {'id': 9, 'owner_id': 12, 'is_demo': true}
-        ];
-      } else if (table == 'device_live_state') {
-        if (failLive) {
-          return http.Response('{"message":"Unavailable"}', 403,
-              request: request);
-        }
-        body = [
-          for (final id in [7, 8, 9, 10])
-            {
-              'device_id': id,
-              'owner_id': id == 8 ? 44 : 12,
-              'received_at': '2026-12-21T04:00:00Z',
-              'stale_seconds': 35,
-              'latest': {'device_id': id, 'aggregation': 'raw', 'light_lux': 0}
-            }
-        ];
-      }
-      return http.Response(jsonEncode(body), 200,
-          request: request, headers: {'content-type': 'application/json'});
-    });
-    final client = SupabaseClient('https://example.invalid', 'test',
-        httpClient: transport);
-    final source = SupabaseFieldDataSource(client);
-    addTearDown(() async {
-      await source.dispose();
-      await client.dispose();
-    });
-    final first = await source.load(12);
-    expect(first.unavailable, isEmpty);
-    expect(first.records['devices'], hasLength(2));
-    expect(first.records['telemetry_readings']!.single['device_id'], 7);
-    expect(first.records['batches']!.single['details']['tray'], 1);
-    expect(requests.where((t) => t == 'device_live_state'), hasLength(1));
-    expect(requests, isNot(contains('telemetry_readings')));
-    requests.clear();
-    failLive = true;
-    final stale = await source.loadLive();
-    expect(requests, unorderedEquals(['devices', 'device_live_state']));
-    expect(stale.unavailable, contains('telemetry readings'));
-    expect(stale.records.containsKey('telemetry_readings'), isFalse);
+          throw http.ClientException('Connection closed', request.url);
+        }),
+      );
+      await client.send('stores', guest: true);
+      expect(reads, 2);
+      await expectLater(client.send('session'), throwsA(isA<ApiFailure>()));
+      expect(reads, 4);
+      await expectLater(
+        client.send('actions/addBatchNote', method: 'POST', body: {}),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(writes, 1);
+      client.close();
+    },
+  );
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'secure, non-redirecting mobile routes, guest isolation and GET retries',
+    () async {
+      int count = 0;
+      final client = MobileApi(
+        () => 'token',
+        origin: 'https://api.example',
+        transport: MockClient((r) async {
+          expect(r.url.path, '/api/v1/mobile/stores');
+          expect(r.headers['Authorization'], isNull);
+          expect(r.followRedirects, isFalse);
+          expect(r.headers['X-App-Version'], appVersion);
+          return http.Response('{}', ++count == 1 ? 502 : 200);
+        }),
+      );
+      await client.send('stores', guest: true);
+      expect(count, 2);
+    },
+  );
+  test('cleartext, embedded users and paths are rejected', () async {
+    for (final origin in [
+      'http://test.invalid',
+      'https://test.invalid/wrong',
+      'https://user@test.invalid',
+    ]) {
+      final api = MobileApi(() => 'token', origin: origin);
+      await expectLater(api.send('session'), throwsA(isA<ApiFailure>()));
+    }
+  });
+  test(
+    'uncertain writes preserve the same key, successful repeats use a new key',
+    () async {
+      final keys = <String>[];
+      final api = MobileApi(
+        () => 'staff',
+        origin: 'https://api.example',
+        transport: MockClient((r) async {
+          expect(r.headers['Authorization'], 'Bearer staff');
+          keys.add(r.headers['Idempotency-Key']!);
+          return http.Response('{}', keys.length == 1 ? 503 : 200);
+        }),
+      );
+      Future<Json> submit() => api.send(
+        'actions/addBatchNote',
+        method: 'POST',
+        body: {
+          'args': [1, 'abc'],
+        },
+      );
+      await expectLater(submit(), throwsA(isA<ApiFailure>()));
+      expect(keys.length, 1);
+      await submit();
+      await submit();
+      expect(keys.first, keys[1]);
+      expect(keys.last, isNot(keys.first));
+    },
+  );
+  test('handle structured denials without exposing a bearer token', () async {
+    final api = MobileApi(
+      () => 'staff',
+      origin: 'https://api.example',
+      transport: MockClient(
+        (r) async => http.Response(
+          jsonEncode({
+            'detail': {'code': 'ACCOUNT_NOT_FOUND', 'detail': 'Unknown'},
+          }),
+          403,
+        ),
+      ),
+    );
+    await expectLater(
+      api.send('session'),
+      throwsA(
+        isA<ApiFailure>().having((e) => e.code, 'code', 'ACCOUNT_NOT_FOUND'),
+      ),
+    );
+  });
+  test('only supported scanner schemes can select records', () {
+    expect(labelIdentity('https://example.org/batch/1'), isEmpty);
+    expect(labelIdentity('sproutsync://batch/B-101'), 'B-101');
+    expect(labelIdentity('  LAB-01 '), 'LAB-01');
   });
 }

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'field_widgets.dart';
+import 'core/theme/sprout_tokens.dart';
 
 /// The user's encrypted credentials could not be read on this device.
 class SessionStorageUnavailable implements Exception {
@@ -73,70 +73,94 @@ class _StartupGateState extends State<StartupGate> {
   Widget build(BuildContext context) {
     if (ready) return widget.child;
     return Scaffold(
-      backgroundColor: FieldColors.ink,
+      backgroundColor: FieldColors.deep,
       body: SafeArea(
         child: Center(
-            child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DecoratedBox(
-                  decoration: BoxDecoration(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(24)),
-                  child: Image.asset('assets/logo.png',
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Image.asset(
+                      'assets/logo.png',
                       width: 84,
                       height: 84,
-                      errorBuilder: (_, error, stack) => const Icon(Icons.spa,
-                          size: 72, color: FieldColors.forest))),
-              const SizedBox(height: 18),
-              const Text('SproutSync',
-                  style: TextStyle(
+                      errorBuilder: (_, error, stack) => const Icon(
+                        Icons.spa,
+                        size: 72,
+                        color: FieldColors.forest,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'SproutSync',
+                    style: TextStyle(
                       fontFamily: 'Fraunces',
                       fontWeight: FontWeight.w700,
                       fontSize: 34,
-                      color: Colors.white)),
-              const SizedBox(height: 24),
-              if (!failed && !slow)
-                const SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  if (!failed && !slow)
+                    const SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: CircularProgressIndicator(
                         strokeWidth: 3,
                         color: FieldColors.lime,
-                        semanticsLabel: 'Opening SproutSync')),
-              if (failed || slow) ...[
-                Semantics(
-                    liveRegion: true,
-                    child: Text(
+                        semanticsLabel: 'Opening SproutSync',
+                      ),
+                    ),
+                  if (failed || slow) ...[
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
                         locked
                             ? 'We couldn’t open your saved sign-in. Unlock your phone and try again, or sign in just for this visit.'
                             : failed
-                                ? 'We couldn’t open the app. Check your connection and try again.'
-                                : 'Opening is taking longer than usual. If this continues, close and reopen SproutSync.',
+                            ? 'We couldn’t open the app. Check your connection and try again.'
+                            : 'Opening is taking longer than usual. If this continues, close and reopen SproutSync.',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                            fontSize: 16, color: Colors.white))),
-                if (failed) ...[
-                  const SizedBox(height: 20),
-                  FilledButton(
-                      style: FilledButton.styleFrom(
+                          fontSize: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    if (failed) ...[
+                      const SizedBox(height: 20),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
                           backgroundColor: FieldColors.lime,
-                          foregroundColor: FieldColors.ink),
-                      onPressed: () => start(),
-                      child: const Text('Try again')),
-                  if (locked)
-                    TextButton(
-                        style:
-                            TextButton.styleFrom(foregroundColor: Colors.white),
-                        onPressed: () => start(temporary: true),
-                        child: const Text('Continue without saving sign-in')),
+                          foregroundColor: FieldColors.ink,
+                        ),
+                        onPressed: () => start(),
+                        child: const Text('Try again'),
+                      ),
+                      if (locked)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => start(temporary: true),
+                          child: const Text('Continue without saving sign-in'),
+                        ),
+                    ],
+                  ],
                 ],
-              ],
-            ]),
+              ),
+            ),
           ),
-        )),
+        ),
       ),
     );
   }
