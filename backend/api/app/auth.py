@@ -139,7 +139,9 @@ async def _fetch_supabase_profile(
                     "Authorization": f"Bearer {credentials.credentials}",
                 },
             )
-        if response.status_code == 401:
+        # Auth can reject a revoked or invalid session with either status.
+        # Retrying a rejected bearer as a service outage leaves the app stuck.
+        if response.status_code in (401, 403):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Session expired or invalid",
