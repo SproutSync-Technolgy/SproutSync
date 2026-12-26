@@ -61,7 +61,7 @@ export function AccessDenied({ onBack }: {
       <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-stone-100 text-stone-500"><Lock className="h-6 w-6"/></span>
       <h1 className="mt-4 text-lg font-bold text-forest-900">This page isn't part of your role</h1>
       <p className="mt-1 text-sm text-stone-500">Ask the administrator if you think you need access. Changing the web address never unlocks a page.</p>
-      <Button className="mt-5" onClick={onBack}>Back to home</Button>
+      <Button className="mt-5" onClick={onBack}>Go to overview</Button>
     </div>);
 }
 export function Workspace({ page, sub, renderCustomPage }: {
@@ -368,7 +368,7 @@ function SidebarNav({ onClose, collapsed, onToggleCollapse }: {
 
     return (<>
       <div className={cn("flex h-[68px] shrink-0 items-center gap-2", collapsed ? "justify-center px-2" : "px-4")}>
-        <button onClick={() => { onClose(); go("overview"); }} aria-label="Go to home" title={collapsed ? "SproutSync · Overview" : undefined}>
+        <button onClick={() => { onClose(); go("overview"); }} aria-label="Go to overview" title={collapsed ? "SproutSync · Overview" : undefined}>
           <Logo size={34} light withText={!collapsed} subtitle={collapsed ? undefined : WORKSPACE_NAME[role]}/>
         </button>
         {!collapsed && (

@@ -14,8 +14,8 @@ export function AuthLayout({ aside, children, wide }: {
       <aside className="relative hidden overflow-hidden bg-forest-900 ss-grain lg:block">{aside}</aside>
       <main className="flex min-h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-between px-4 py-4 sm:px-10 sm:py-5">
-          <button onClick={() => navigate("/")} aria-label="SproutSync home" className="lg:invisible"><Logo size={36}/></button>
-          <button onClick={() => navigate("/")} className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900 sm:h-10"><ArrowLeft className="h-4 w-4"/>Back to home</button>
+          <button type="button" onClick={() => navigate("/")} aria-label="SproutSync home" className="inline-flex min-h-11 items-center lg:hidden"><Logo size={36}/></button>
+          <button type="button" onClick={() => navigate("/")} className="ml-auto inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-stone-600 transition hover:bg-white hover:text-forest-900"><ArrowLeft className="h-4 w-4"/>Back to home</button>
         </div>
         <div className="flex flex-1 items-start justify-center px-4 pb-8 pt-2 sm:px-10 sm:pb-10 lg:items-center lg:pt-0">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className={cn("w-full", wide ? "max-w-[540px]" : "max-w-[440px]")}>{children}</motion.div>

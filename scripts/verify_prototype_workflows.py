@@ -37,9 +37,9 @@ def verify():
                 "0027_prototype_workflows", "0028_workspace_integrity",
                 "0029_session_assurance", "0030_security_advisor_fixes",
                 "0031_phone_sms_verification", "0032_separate_admins_table",
-                "0034_mobile_bff_support",
+                "0034_mobile_bff_support", "0035_mobile_google_guard",
             }:
-                raise RuntimeError("Expected a supported workflow revision from 0026 through 0034. No changes committed.")
+                raise RuntimeError("Expected a supported workflow revision from 0026 through 0035. No changes committed.")
             if original in {"0026_store_directory", "0027_prototype_workflows"}:
                 path = Path(__file__).resolve().parents[1] / "backend/api/migrations/versions/0028_workspace_integrity.sql"
                 connection.exec_driver_sql(path.read_text(encoding="utf-8").replace("%", "%%"))

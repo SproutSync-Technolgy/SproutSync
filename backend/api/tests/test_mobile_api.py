@@ -4,13 +4,14 @@ from uuid import uuid4
 from datetime import timedelta
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app import auth, devices, workflows
+from app import auth, devices, mobile_api, workflows
 from app.db import Base, get_db
 from app.main import app
 from app.models import (
@@ -121,6 +122,37 @@ def test_login_only(phone, identity, code):
     r = phone.call("session", identity)
     assert r.status_code == 403 and r.json()["detail"]["code"] == code
     assert phone.db.scalar(select(func.count(User.id))) == 6
+
+
+def test_google_config_requires_database_guard(phone, monkeypatch):
+    monkeypatch.setattr(mobile_api.settings, "mobile_google_existing_only", True)
+    assert phone.call("config").json()["google_existing_only"] is False
+    assert phone.call("session").json()["config"]["google_existing_only"] is False
+    postgres = SimpleNamespace(
+        get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")),
+        scalar=lambda query: True,
+    )
+    assert mobile_api.config(postgres)["google_existing_only"] is True
+    monkeypatch.setattr(mobile_api.settings, "mobile_google_existing_only", False)
+    assert mobile_api.config(postgres)["google_existing_only"] is False
+
+
+@pytest.mark.parametrize("auth_status,expected", [(401, 401), (403, 401), (503, 503)])
+def test_session_rejection_is_distinct_from_auth_outage(
+    monkeypatch, auth_status, expected
+):
+    monkeypatch.setattr(auth.settings, "supabase_url", "https://example.invalid")
+    monkeypatch.setattr(auth.settings, "supabase_anon_key", "anonymous-test")
+
+    async def rejected(self, url, **kwargs):
+        return httpx.Response(auth_status, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", rejected)
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/mobile/session", headers={"Authorization": "Bearer test-only"}
+        )
+    assert response.status_code == expected
 
 
 def test_admin_identity_takes_priority_over_staff(phone):

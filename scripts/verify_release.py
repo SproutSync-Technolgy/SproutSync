@@ -56,6 +56,8 @@ def check(sha, local):
         require(headers.get("X-SproutSync-Revision") == sha, "Mobile API revision mismatch")
         require(json.loads(mobile).get("latest_version") == manifest["version"],
                 "Mobile API and Android package versions differ")
+        require(json.loads(mobile).get("google_existing_only") is True,
+                "Mobile Google sign-in disabled or missing the database guard")
         require(json.loads(fetch(HOME + MANIFEST)[0]) == manifest, "Stale release manifest")
         body, headers = fetch(HOME + APK, manifest["size_bytes"])
         require(headers.get_content_type() == "application/vnd.android.package-archive", "APK MIME type")

@@ -5,8 +5,10 @@ Run again after saving Supabase Authentication > URL Configuration.
 """
 
 import base64
+import hashlib
 import json
 import os
+import secrets
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 from uuid import UUID
@@ -26,11 +28,24 @@ def main():
     key = settings.get("SUPABASE_ANON_KEY") or settings.get("VITE_SUPABASE_ANON_KEY")
     if not base or not key or urlsplit(base).scheme != "https":
         raise SystemExit("Configure the public hosted Supabase URL and client key.")
+    # Match the Android SDK's PKCE flow. Discard the verifier immediately.
+    challenge = (
+        base64.urlsafe_b64encode(
+            hashlib.sha256(secrets.token_urlsafe(48).encode()).digest()
+        )
+        .decode()
+        .rstrip("=")
+    )
     with httpx.Client(follow_redirects=False, timeout=30) as client:
         response = client.get(
             base.rstrip("/") + "/auth/v1/authorize",
             headers={"apikey": key},
-            params={"provider": "google", "redirect_to": CALLBACK},
+            params={
+                "provider": "google",
+                "redirect_to": CALLBACK,
+                "code_challenge": challenge,
+                "code_challenge_method": "s256",
+            },
         )
         if response.status_code not in (302, 303):
             raise SystemExit(
@@ -59,8 +74,11 @@ def main():
             with engine.connect() as connection, connection.begin():
                 connection.execute(text("SET TRANSACTION READ ONLY"))
                 referrer = connection.execute(
-                    text("SELECT referrer FROM auth.flow_state WHERE id = :id"),
-                    {"id": flow_id},
+                    text(
+                        "SELECT referrer FROM auth.flow_state WHERE id = :id "
+                        "AND provider_type = 'google' AND code_challenge = :challenge"
+                    ),
+                    {"id": flow_id, "challenge": challenge},
                 ).scalar_one_or_none()
         finally:
             engine.dispose()

@@ -56,6 +56,36 @@ test("admin sign-in does not fetch operational pages before authentication", asy
   expect(requests).toHaveLength(0);
 });
 
+test("admin login and recovery stay inside the console on phones and desktop", async ({ page }) => {
+  await mock(page);
+  await page.goto(adminOrigin + "/admin/overview");
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(page.getByRole("heading", { name: "Administrator sign-in" })).toBeVisible();
+    await expect(page.getByText(/public\.admins/)).toHaveCount(0);
+    await expect(page.getByRole("link")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /back to home|sproutsync home/i })).toHaveCount(0);
+    await checkWidth(page);
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await expect(page).toHaveURL(adminOrigin + "/forgot");
+    await expect(page.getByRole("link")).toHaveCount(0);
+    await checkWidth(page);
+    await page.getByRole("button", { name: "Back to administrator sign in" }).click();
+    await expect(page).toHaveURL(adminOrigin + "/");
+  }
+});
+
+test("an account without admin access can sign out without a public site shortcut", async ({ page }) => {
+  await mock(page, "admin");
+  await page.route("**/api/v1/admin/me", route => route.fulfill({ status: 403, json: { detail: "Administrator access required" } }));
+  await page.goto(adminOrigin + "/admin/overview");
+  await expect(page.getByRole("heading", { name: "Administrator access required" })).toBeVisible();
+  await expect(page.getByRole("link")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Administrator sign-in" })).toBeVisible();
+  expect(new URL(page.url()).origin).toBe(adminOrigin);
+});
+
 test("a failed workspace download offers a working reload after admin verification", async ({ page }) => {
   await mock(page, "admin");
   await page.route("**/AdminWorkspace*", route => route.abort(), { times: 1 });

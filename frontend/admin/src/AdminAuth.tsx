@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, KeyRound, Lock, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { ArrowRight, KeyRound, Lock, LogOut, ShieldAlert } from 'lucide-react';
 import { supabase } from '@shared/supabase';
 import { useStore } from '@shared/design/lib/store';
 import { navigate } from '@shared/design/lib/hooks';
@@ -170,17 +170,13 @@ export function AdminSignInPage() {
           : 'Invite-only access protected with mandatory two-factor authentication.'
       }
       footer={
-        factorId ? (
+        factorId && (
           <div className="flex items-center justify-between text-xs text-stone-500">
             <span className="truncate font-medium text-forest-900">{adminBootstrap?.email || email}</span>
             <button type="button" onClick={useAnotherAccount} className="shrink-0 font-semibold text-emerald-700 hover:underline">
               Switch account
             </button>
           </div>
-        ) : (
-          <p className="text-center text-xs text-stone-500">
-            Growers and quality evaluators sign in on the main SproutSync portal.
-          </p>
         )
       }
     >
@@ -449,11 +445,10 @@ export function AdminForgotPasswordPage({ recovery = false }: { recovery?: boole
 
 export function AdminAccessDeniedBarrier() {
   const { actions } = useStore();
-  const publicUrl = (import.meta.env.VITE_PUBLIC_WEB_URL ?? (import.meta.env.PROD ? 'https://sprout-sync-home.vercel.app' : 'http://localhost:5173')).trim();
   return (
     <AdminAuthShell
       title="Administrator access required"
-      subtitle="This account does not have administrator permissions. Growers and quality evaluators use the main SproutSync web app."
+      subtitle="This account does not have administrator permissions. Sign out to use a different account."
     >
       <div className="flex flex-col items-center rounded-2xl bg-amber-50/70 p-4 text-center ring-1 ring-amber-500/20">
         <ShieldAlert className="h-8 w-8 text-amber-600" />
@@ -472,15 +467,6 @@ export function AdminAccessDeniedBarrier() {
         >
           Sign out
         </Button>
-        {publicUrl && (
-          <a
-            href={publicUrl}
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-5 text-sm font-semibold text-white transition hover:bg-emerald-800"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            Open main SproutSync site
-          </a>
-        )}
       </div>
     </AdminAuthShell>
   );
